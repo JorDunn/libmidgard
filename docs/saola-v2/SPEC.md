@@ -1,0 +1,1673 @@
+# Saola v2: the theme system
+
+**Status:** draft for owner review, 2026-12-12
+**Crates:** `saola-tokens` 2.0.0, `saola-theme` 2.0.0, `saola-export-alacritty` 0.2.0, new `saola-appearance` 0.1.0
+**Decision record:** [`docs/decisions/saola-v2-theme-system.md`](../decisions/saola-v2-theme-system.md)
+
+This is a specification. It changes no code. Values marked **(proposed)** have no
+design source yet and need the owner's sign-off before they ship; every other value
+comes from v1 (`design/saola-tokens.json`, `themes/saola.toml`) or from the Index
+mockup (`nodetwo_io/docs/design/2026-12-restyle/05-index-v2/index.html`).
+
+---
+
+## Contents
+
+1. [Goals and non-goals](#1-goals-and-non-goals)
+2. [Theme files](#2-theme-files)
+3. [Roles, type, geometry, elevation, motion](#3-roles-type-geometry-elevation-motion)
+4. [The two themes: values and contrast](#4-the-two-themes-values-and-contrast)
+5. [Live switching](#5-live-switching)
+6. [The saola-theme helper API](#6-the-saola-theme-helper-api)
+7. [Breaking changes and releasing 2.0.0](#7-breaking-changes-and-releasing-200)
+8. [App migration guide](#8-app-migration-guide)
+9. [Style guide rewrite](#9-style-guide-rewrite)
+10. [Risks and open questions](#10-risks-and-open-questions)
+11. [Epic and tasks](#11-epic-and-tasks)
+
+---
+
+## 1. Goals and non-goals
+
+### What Saola fixes, and what a theme may change
+
+The split comes from the owner and governs every section below.
+
+| Saola fixes (every theme, every mode) | A theme may change |
+|---|---|
+| Role names (section 3) and what each role means | Every color |
+| Layout sizes: panel heights, widths, gaps, hit targets, row heights, paddings | Type: families, sizes, weights, tracking, case |
+| Accessibility minimums: contrast, focus visibility, touch targets (`design/TOUCH.md`), reduced motion | Geometry: radii, borders, stroke widths, icon stroke |
+| Behaviour: what may animate, notification timing, the session semaphore's breathing split, popover rules, the marquee | Elevation: shadows and outlines |
+| The two contexts (shell, window) and the two modes (light, dark) | Motion: durations, easing, travel distances |
+
+### Goals
+
+1. **Two themes, each with a light and a dark mode.** Index (the new default) and
+   Classic (v1, ported). Modes replace v1's `Surface::Ink` / `Surface::Paper` axis.
+2. **One role vocabulary.** Apps style against roles (`text.secondary`,
+   `status.danger`, `interaction.focus`), never against a theme's named colors. A
+   widget written once looks right in all four theme-and-mode combinations.
+3. **Live switching.** Changing the theme, the mode, or the system color scheme
+   restyles every running Saola app within one frame of the change being read, with no
+   restart.
+4. **Theme files are the source of truth.** `themes/index.toml` and
+   `themes/classic.toml` are the canonical values, embedded in `saola-tokens` with
+   `include_str!`. The v1 chain (JSON → hand-written Rust → regenerated TOML) ends.
+5. **Accessibility is checked, not promised.** `saola-tokens` carries the contrast
+   rules as code; both built-in themes pass them in both modes, and a user theme that
+   fails them is refused (section 2.6).
+6. **One canonical style guide.** `design/SAOLA-STYLE-GUIDE.md` in this repo, linked
+   (not copied) from every app.
+
+### Non-goals for 2.0
+
+- **Migrating the six apps.** saola-panel, saola-capture, saola-files, saola-greeter,
+  saola-lockscreen and saola-notifications stay on `saola-theme-v0.15.0` until each
+  is migrated in its own repo, later. Section 8 is their guide.
+- **A web exporter.** nodetwo.io keeps its own Index tokens; see section 4.6.
+- **Following the system accent color** (`org.freedesktop.appearance accent-color`).
+  A Saola theme defines its own interaction colors.
+- **High-contrast variants.** The portal's `contrast` key is read and exposed, but no
+  theme ships a high-contrast mode in 2.0 (open question Q7).
+- **Per-app theme overrides.** One selection applies to the whole session.
+- **GTK, Qt, GRUB, Plymouth exporters.** Alacritty stays the only exporter.
+- **Index's web motifs on the desktop.** The desktop takes only Plex Mono labels and
+  `§` section markers from Index. The 12-column grid rules, the blinking typed cursor,
+  and the worn-print texture are **web-only**: they belong to nodetwo.io and never
+  appear in a Saola app.
+- **Letter-spacing on the desktop.** iced 0.14 has no tracking control (same gap as
+  OpenType features in `docs/decisions/tabular-numerals.md`). The `tracking` field is
+  stored for parity with the web and ignored by `saola-theme` until iced grows it.
+
+---
+
+## 2. Theme files
+
+### 2.1 Layout of a theme file
+
+A theme file is TOML. It defines a few **grounds** (complete sets of color roles for
+one background tone), then says which ground each **context** uses in each **mode**.
+
+- A **mode** is `light` or `dark`. Every theme defines both.
+- A **context** is `shell` (panel, popovers, launcher, notifications, lock, greeter,
+  overlays) or `window` (an application window and its content). This is v1's
+  `Chrome::Shell` / `Chrome::Window` idea, kept as the second axis.
+- A **ground** is a named table of every color role in section 3. Two contexts may
+  share a ground (Index does), or point at different ones (Classic does: its shell is
+  ink in both modes).
+
+Top-level keys:
+
+| Key | Type | Required | Meaning |
+|---|---|---|---|
+| `schema` | integer | yes | Theme schema major version. `2` for Saola v2. |
+| `id` | string `[a-z0-9-]+` | yes | Must equal the file stem (`index.toml` → `index`). |
+| `name` | string | yes | Display name ("Index"). |
+| `description` | string | no | One line for a theme picker. |
+| `extends` | string | no | Id of another theme. Every table and key this file leaves out is taken from it. One level only. |
+| `default_mode` | `"light"` \| `"dark"` | yes | Used when the selection says `auto` and the system states no preference. |
+| `[families]` | table | yes | `ui`, `display`, `mono` font family names. |
+| `[palette]` | table | no | Named raw colors that roles can reference. |
+| `[grounds.<name>]` | tables | yes, at least one | Color roles (section 3.1). |
+| `[modes.light]`, `[modes.dark]` | tables | yes | `shell`, `window` (ground names) and `terminal` (terminal palette name). |
+| `[type.<role>]` | tables | yes | Type roles (section 3.2). |
+| `[geometry]` | tables | yes | `radius.*` and `stroke.*` (section 3.3). |
+| `[motion]` | table | yes | Themeable durations and easing (section 3.5). |
+| `[motifs]` | table | no | `section_mark`, `label_case` (section 3.6). |
+| `[terminals.<name>]` | tables | yes | Terminal palettes for the Alacritty exporter. |
+
+A ground may also carry `extends = "<other ground>"` (same file, one level): it then
+lists only the roles that differ. Classic uses this for its two ink grounds.
+
+### 2.2 Value grammar
+
+A color value is one of:
+
+| Form | Example | Meaning |
+|---|---|---|
+| `#RRGGBB` | `"#111111"` | Opaque color. Case-insensitive. |
+| `#RRGGBBAA` | `"#0000000A"` | Color with alpha (same wire format as v1). |
+| `@name` | `"@ink"` | A `[palette]` entry. |
+| `@name/alpha` | `"@ivory/0.72"` | A palette entry with its alpha set to `alpha` (0 to 1, stored as `round(alpha × 255)`, exactly v1's rule). |
+| `none` | `"none"` | Fully transparent. |
+
+That is the whole grammar: no arithmetic, no references between roles, no cycles.
+Composited values (a hover fill laid over an opaque rest fill) are computed by the
+resolver with `Color::over`, as v1 helpers did by hand (section 3.1, "Derived roles").
+
+Lengths are logical pixels (floats). Durations are milliseconds (integers). Easing is
+one of `linear`, `ease`, `ease-in`, `ease-out`, `ease-in-out` (the v1 vocabulary; the
+math stays in `saola_theme::motion`).
+
+### 2.3 A full annotated theme file (Index)
+
+This is the complete proposed `themes/index.toml`. Classic's file has the same shape;
+its values are in section 4.3.
+
+```toml
+# Saola theme file, schema 2. The schema number changes only for a breaking
+# change to this format (section 2.5).
+schema = 2
+id = "index"                     # must match the file stem
+name = "Index"
+description = "Monochrome, square, hairlines. Plex Sans and Mono."
+default_mode = "light"           # used when mode = "auto" and the system has no preference
+
+[families]
+ui = "IBM Plex Sans"
+display = "IBM Plex Sans"        # Index has no serif: display roles use the sans
+mono = "IBM Plex Mono"
+
+# Named raw colors. Roles below reference these as "@name" or "@name/alpha".
+# Values come from the nodetwo.io Index mockup's :root and .dark blocks.
+[palette]
+white = "#FFFFFF"
+black = "#000000"
+mute = "#4D4D4D"
+faint = "#707070"
+hair = "#DEDEDE"
+panel = "#F7F7F6"
+night = "#111111"
+bone = "#ECE9E3"
+night-mute = "#B3AFA8"
+night-faint = "#8F8B85"
+night-hair = "#2A2A28"
+night-panel = "#151514"
+terracotta = "#B5583A"
+terracotta-night = "#D98A6C"
+sage = "#56745A"
+sage-night = "#9CB89E"
+blue = "#3D6A8F"
+blue-night = "#7FA6C6"
+
+# ---------------------------------------------------------------- grounds --
+# A ground is every color role for one background tone. Index has two.
+
+[grounds.light.surface]
+base = "@white"                  # the ground itself: window background, panel bar
+raised = "@white"                # popovers, menus, cards, dialogs (flat: an outline separates them)
+sunken = "@panel"                # wells, inset panels, sidebars, code blocks
+
+[grounds.light.text]
+primary = "@black"
+secondary = "@mute"
+tertiary = "@faint"              # metadata; still body-contrast (4.5:1)
+placeholder = "@faint"
+disabled = "#A8A8A8"             # (proposed) exempt from contrast, never the only cue
+
+[grounds.light.rule]
+hairline = "@hair"               # dividers, card and popover outlines
+strong = "@black"                # the 1px rule above a section, as on the site
+
+[grounds.light.fill]
+subtle = "@black/0.04"           # hover on a bare element, zebra rows   (proposed)
+default = "@black/0.08"          # pressed bare element, chips             (proposed)
+strong = "@black/0.14"           # strongest neutral fill                  (proposed)
+track = "@hair"                  # slider and progress tracks
+
+[grounds.light.control]
+rest = "none"                    # a control at rest: no fill...
+rest_text = "@black"
+border = "#8A8A8A"               # ...field, checkbox, radio and toggle boundary, 3:1 (proposed)
+# rest_hover and rest_pressed are derived (section 3.1)
+
+[grounds.light.interaction]
+focus = "@black"                 # keyboard focus ring
+active = "@black"                # on / live / primary action fill
+on_active = "@white"
+selection = "@black"             # selected row, tile, segment
+on_selection = "@white"
+text_highlight = "@black"        # selected text in an input, as the site's ::selection
+on_text_highlight = "@white"
+accent_text = "@black"           # hint text and links (underlined)
+
+[grounds.light.status]
+info = "@blue"
+success = "@sage"
+warning = "#8A6100"              # (proposed) amber
+danger = "#B0173F"               # (proposed) crimson, held 30 ΔE from terracotta
+# on_info, on_success, on_warning, on_danger are derived from surface.base
+
+[grounds.light.category]         # free slots an app gives meaning to
+c1 = "@terracotta"
+c2 = "@sage"
+c3 = "@blue"
+
+[grounds.light.scrim]
+tint = "@white"                  # every scrim is this color at Saola's alpha ladder
+# per-scrim alpha overrides are allowed, e.g. lock_awake = 0.62
+
+[grounds.light.elevation.popover]
+shadow = "none"
+outline = "@hair"
+[grounds.light.elevation.overlay]  # dialogs, launcher, notification cards
+shadow = { color = "@black/0.16", y = 12, blur = 32 }   # (proposed)
+outline = "@hair"
+[grounds.light.elevation.window]
+shadow = "none"
+outline = "none"
+
+# The dark ground: same keys, night values.
+[grounds.dark.surface]
+base = "@night"
+raised = "@night"
+sunken = "@night-panel"
+
+[grounds.dark.text]
+primary = "@bone"
+secondary = "@night-mute"
+tertiary = "@night-faint"
+placeholder = "@night-faint"
+disabled = "#5C5955"             # (proposed)
+
+[grounds.dark.rule]
+hairline = "@night-hair"
+strong = "@bone"
+
+[grounds.dark.fill]
+subtle = "@bone/0.06"            # (proposed)
+default = "@bone/0.10"           # (proposed)
+strong = "@bone/0.16"            # (proposed)
+track = "@night-hair"
+
+[grounds.dark.control]
+rest = "none"
+rest_text = "@bone"
+border = "#6E6A64"               # (proposed)
+
+[grounds.dark.interaction]
+focus = "@bone"
+active = "@bone"
+on_active = "@night"
+selection = "@bone"
+on_selection = "@night"
+text_highlight = "@bone"
+on_text_highlight = "@night"
+accent_text = "@bone"
+
+[grounds.dark.status]
+info = "@blue-night"
+success = "@sage-night"
+warning = "#D9B25F"              # (proposed)
+danger = "#EE6F85"               # (proposed)
+
+[grounds.dark.category]
+c1 = "@terracotta-night"
+c2 = "@sage-night"
+c3 = "@blue-night"
+
+[grounds.dark.scrim]
+tint = "@night"
+lock_awake = 0.64                # raised from 0.62 so the prompt clears 4.5:1 on a white wallpaper
+
+[grounds.dark.elevation.popover]
+shadow = "none"
+outline = "@night-hair"
+[grounds.dark.elevation.overlay]
+shadow = { color = "@black/0.55", y = 12, blur = 32 }   # (proposed)
+outline = "@night-hair"
+[grounds.dark.elevation.window]
+shadow = "none"
+outline = "none"
+
+# ------------------------------------------------------------------ modes --
+[modes.light]
+shell = "light"
+window = "light"
+terminal = "light"
+
+[modes.dark]
+shell = "dark"
+window = "dark"
+terminal = "dark"
+
+# ------------------------------------------------------------------- type --
+# family is a key of [families]; case is "none" or "upper"; tracking is in em
+# (stored, not rendered by iced 0.14).
+[type.clock]       # lock and greeter clock
+family = "display"
+size = 168
+weight = 500
+tracking = -0.035
+
+[type.title]       # screen title ("Starting niri…")
+family = "display"
+size = 44
+weight = 500
+tracking = -0.03
+
+[type.heading]     # panel heading, dialog title
+family = "display"
+size = 22
+weight = 500
+tracking = -0.01
+
+[type.section]     # section heading in a window; takes the § marker in Index
+family = "display"
+size = 20
+weight = 500
+
+[type.input_large] # launcher field
+family = "ui"
+size = 22
+weight = 400
+
+[type.body]
+family = "ui"
+size = 13.5
+weight = 400
+
+[type.body_strong] # row titles
+family = "ui"
+size = 13.5
+weight = 500
+
+[type.bar]         # panel and bar text; Saola floor is 13 px
+family = "ui"
+size = 13
+weight = 500
+
+[type.secondary]
+family = "ui"
+size = 12.5
+weight = 400
+
+[type.meta]        # dates, sizes, counts: mono in Index
+family = "mono"
+size = 12
+weight = 400
+
+[type.label]       # section label
+family = "mono"
+size = 11
+weight = 400
+case = "none"
+tracking = 0.02
+
+[type.keycap]
+family = "mono"
+size = 11
+weight = 500
+
+[type.code]        # paths, hex, D-Bus names
+family = "mono"
+size = 12.5
+weight = 400
+
+[type.date]        # lock-screen date line, avatar initials
+family = "ui"
+size = 22
+weight = 400
+
+[type.metrics]
+line_height = 1.25
+
+# --------------------------------------------------------------- geometry --
+[geometry.radius]
+control = 2        # buttons, chips, fields, toggle tracks, segmented controls
+row = 0            # list rows, menu rows
+checkbox = 2
+knob = 1           # toggle knob, slider handle
+tile = 2           # grid tiles, icon tiles, keycaps
+inset = 0          # inset panels
+card = 0           # notification cards
+popover = 0
+popover_wide = 0
+window = 0         # Saola-drawn window corners and niri's corner radius
+selection = 0      # capture selection rectangle
+indicator = 999    # status dots and category dots stay round
+avatar = 2
+
+[geometry.stroke]
+hairline = 1
+rule_strong = 1
+ring = 2           # focus ring width; Saola floor is 2
+ring_offset = 2    # positive = drawn outside the widget with a gap (site: outline-offset 3px)
+window_border = 2  # niri focus border; Saola floor is 2 (it is the focus indicator)
+control_border = 1 # buttons at rest get a hairline outline in Index
+checkbox_border = 1
+icon = 1.5         # Lucide stroke width, as on the site
+
+# ----------------------------------------------------------------- motion --
+# Only the themeable part. Saola fixes what may animate and the behaviour
+# timings (section 3.5).
+[motion]
+hover = { duration = 120, easing = "ease-out" }                   # (proposed)
+popover = { duration = 120, easing = "ease-out", travel = 4, scale = 1.0 }  # (proposed)
+wake = { duration = 300, easing = "ease-out", scale = 1.0 }       # (proposed)
+toast_in = { duration = 250, easing = "ease-out" }                # (proposed)
+toast_out = { duration = 600, easing = "linear" }                 # (proposed)
+flash = { duration = 150, easing = "linear" }
+
+# ----------------------------------------------------------------- motifs --
+[motifs]
+section_mark = "§"   # prefixed to numbered section headings: "§2 Display"
+label_case = "none"
+
+# -------------------------------------------------------------- terminals --
+[terminals.light]
+background = "#FFFFFF"
+foreground = "#000000"
+cursor = "#000000"
+cursor_text = "#FFFFFF"
+selection = "#0000002E"
+normal = { black = "#000000", red = "#B3261E", green = "#4F6B53", yellow = "#7A5600", blue = "#3D6A8F", magenta = "#8A4F6A", cyan = "#2F6E6A", white = "#4D4D4D" }
+bright = { black = "#707070", red = "#A0331F", green = "#56745A", yellow = "#8A6100", blue = "#335E80", magenta = "#7A4560", cyan = "#2A625E", white = "#707070" }
+
+[terminals.dark]
+background = "#111111"
+foreground = "#ECE9E3"
+cursor = "#ECE9E3"
+cursor_text = "#111111"
+selection = "#ECE9E333"
+normal = { black = "#111111", red = "#F08A7E", green = "#9CB89E", yellow = "#D9B25F", blue = "#7FA6C6", magenta = "#C99AB0", cyan = "#8CBDB6", white = "#B3AFA8" }
+bright = { black = "#5C5955", red = "#F6A59B", green = "#B4CDB6", yellow = "#E6C67F", blue = "#9DBCD6", magenta = "#DBB3C5", cyan = "#A8D0CA", white = "#ECE9E3" }
+```
+
+All the Index terminal values are **(proposed)**: the site has no ANSI palette. Each
+chromatic slot is derived from an Index accent or status hue and passes the terminal
+rule in section 4.4.
+
+A user theme that only adjusts Index is short:
+
+```toml
+schema = 2
+id = "index-warm"
+name = "Index, warm paper"
+extends = "index"
+default_mode = "light"
+
+[grounds.light.surface]
+base = "#FBF8F2"
+raised = "#FBF8F2"
+```
+
+### 2.4 Finding themes
+
+**Theme ids.** A theme's id is its file stem. `index` and `classic` are reserved for
+the built-ins compiled into `saola-tokens`; a file named `index.toml` on disk is
+ignored with a warning (use `extends = "index"` and a new id instead). This keeps
+"Index" meaning one thing on every machine.
+
+**Search path**, first match by id wins:
+
+1. `<config>/themes/<id>.toml`, where `<config>` is the Saola config directory,
+   resolved exactly as saola-panel does today (`PanelConfig::resolve_path`):
+   `--config-dir` where an app offers it, then `$SAOLA_CONFIG_DIR`, then
+   `$XDG_CONFIG_HOME/saola`, then `~/.config/saola`. An empty variable counts as
+   unset, as in the panel.
+2. `$XDG_DATA_HOME/saola/themes/<id>.toml` (default `~/.local/share/saola/themes`).
+3. `<dir>/saola/themes/<id>.toml` for each entry of `$XDG_DATA_DIRS`
+   (default `/usr/local/share:/usr/share`). Packagers install extra themes here.
+4. The built-ins: `index`, `classic`.
+
+The config-dir chain moves from saola-panel into `saola_tokens::paths::config_dir()`
+so every app and the watcher resolve the same directory (the panel then calls it
+instead of its own copy; that is part of the panel's migration).
+
+**The selection file** is `<config>/theme.toml`. When it is absent, the loader tries
+each `$XDG_CONFIG_DIRS` entry (default `/etc/xdg`) as `<dir>/saola/theme.toml`, so a
+distribution or the greeter's packaging can set a system default. With no file at all,
+the selection is the default below.
+
+```toml
+# ~/.config/saola/theme.toml
+schema = 2
+theme = "index"          # a theme id
+mode = "auto"            # "auto" | "light" | "dark"
+reduce_motion = "auto"   # "auto" | "on" | "off"
+```
+
+Missing keys take these defaults. `auto` means "follow the system" (section 5.2).
+
+### 2.5 Versioning the schema
+
+- `schema` is a single integer, the **schema major**. Saola v2 reads `schema = 2`.
+- **Compatible changes keep `schema = 2`** and ship in a minor `saola-tokens`
+  release: adding an *optional* role that has a derivation rule (so older files still
+  resolve), adding a type role with a fallback, adding a key to `[motifs]`.
+- **Breaking changes need `schema = 3`** and a major `saola-tokens` release:
+  removing or renaming a role, adding a *required* role, changing the value grammar,
+  changing what a role means.
+- **No `schema` key** means a v1 file (v1 files never had one). The loader refuses it
+  with `ThemeError::V1File`, whose message names section 8 of this spec. There is no
+  automatic v1-to-v2 conversion: v1's single `[palette]` cannot say what a light mode
+  should be.
+- **A newer schema** (`schema = 3` read by a 2.x library) is refused with
+  `ThemeError::SchemaTooNew { found, supported }`.
+- **Unknown keys** produce warnings, not errors, so a file written for 2.3 still loads
+  in 2.1 (the newer optional role is just ignored). The key walk is hand-written
+  against the known role list: `saola-tokens` keeps its three dependencies
+  (serde, toml, thiserror), so no `serde_ignored`.
+
+### 2.6 Validation and refusal
+
+Loading a theme runs, in order: parse, `extends` merge, reference resolution, mode
+mapping checks (every mode names existing grounds and a terminal), required-role
+checks, then the accessibility rules in section 4.4 for every ground in use.
+
+- The built-ins are tested against all rules in `cargo test` (both modes, both
+  contexts). A failing built-in is a build failure, not a runtime warning.
+- A user theme that breaks a **hard rule** (any text, focus or control-boundary
+  minimum) is **refused**: the loader returns the error, the app keeps its current
+  theme (or Index, at start-up), and the error is reported through the live channel
+  (section 5.4). Accessibility is part of what Saola fixes; a theme is not allowed to
+  opt out of it.
+- Warnings (unknown keys, a category pair closer than ΔE 20) never block loading.
+
+---
+
+## 3. Roles, type, geometry, elevation, motion
+
+### 3.1 Color roles (per ground)
+
+Every ground defines these. "Derived" roles may be omitted; the resolver fills them
+with the rule shown. Everything else is required.
+
+#### Surfaces
+
+| Role | Meaning | Derived from |
+|---|---|---|
+| `surface.base` | The ground itself: window background, panel bar, the island pills | required |
+| `surface.raised` | Popovers, menus, cards, dialogs, tooltips | `surface.base` |
+| `surface.sunken` | Wells, inset panels, sidebars, code blocks | `fill.subtle` over `surface.base` |
+
+#### Text tiers
+
+| Role | Meaning | Minimum (section 4.4) |
+|---|---|---|
+| `text.primary` | Titles, labels, everything you read first | 4.5:1 |
+| `text.secondary` | Body and row text | 4.5:1 |
+| `text.tertiary` | Metadata, captions | 4.5:1 |
+| `text.placeholder` | Empty-field hint (derived: `text.tertiary`) | 4.5:1 |
+| `text.disabled` | Disabled labels and glyphs | exempt (WCAG 1.4.3) |
+
+v1 had a fifth tier, `quaternary` (0.40). It is dropped: at its v1 alpha it failed
+4.5:1 on both grounds, and its uses were placeholders. Those now read
+`text.placeholder`.
+
+#### Rules and dividers
+
+| Role | Meaning |
+|---|---|
+| `rule.hairline` | Dividers, list separators, popover and card outlines |
+| `rule.strong` | A heavy rule: the line above a section (Index), the strong edge of a table header |
+
+Rules are decoration, so no contrast minimum applies, except where an outline is the
+only boundary of a control (that is `control.border`).
+
+#### Fills (the neutral state ladder)
+
+| Role | Meaning |
+|---|---|
+| `fill.subtle` | Hover on a bare element; zebra rows |
+| `fill.default` | Pressed bare element; chips; secondary controls at rest where the theme fills them |
+| `fill.strong` | Strongest neutral fill |
+| `fill.track` | Slider, progress and meter tracks |
+
+Hover and press move through these steps, never through new hues (v1's rule, kept for
+every theme).
+
+#### Controls at rest
+
+| Role | Meaning | Derived from |
+|---|---|---|
+| `control.rest` | Fill of a control at rest (may be `none`) | required |
+| `control.rest_text` | Its label | required |
+| `control.rest_hover` | Hover fill | `fill.subtle` over `control.rest` (composited if `rest` is opaque, else `fill.subtle`) |
+| `control.rest_pressed` | Pressed fill | `fill.default` over `control.rest`, same rule |
+| `control.border` | Boundary of fields, checkboxes, radios, toggle tracks: anything without a text label | required, 3:1 |
+
+#### Interaction (fixed roles every theme fills)
+
+| Role | Meaning | Derived from |
+|---|---|---|
+| `interaction.focus` | Keyboard focus ring (width and offset from `geometry.stroke`) | required |
+| `interaction.active` | On, live, the primary action: toggle on, primary button, progress fill, the focused workspace dash | required |
+| `interaction.on_active` | Text and glyphs on `active` | required |
+| `interaction.active_hover` | | `on_active` at 0.07 over `active` (v1's recipe) |
+| `interaction.active_pressed` | | `on_active` at 0.12 over `active` |
+| `interaction.selection` | Selected row, tile, segment, breadcrumb | `active` |
+| `interaction.on_selection` | | `on_active` |
+| `interaction.text_highlight` | Selected text in fields and editors | `selection` at 0.30 |
+| `interaction.on_text_highlight` | | `text.primary` |
+| `interaction.accent_text` | Hint copy, prompt highlights, links | required |
+
+#### Status (fixed roles every theme fills)
+
+| Role | Meaning | Derived from |
+|---|---|---|
+| `status.info`, `status.success`, `status.warning`, `status.danger` | Marks, icons, badge fills, and text in that status | required |
+| `status.on_info` … `status.on_danger` | Text on a status fill | `surface.base` |
+
+One value per status serves as both mark and text, so every status value must clear
+**4.5:1** against `surface.base` and `surface.raised` (stricter than the 3:1 a mark
+alone needs). This keeps the role list short; if a future theme needs separate mark
+and text values, `status.<x>_text` is a compatible addition (derived from
+`status.<x>`).
+
+Status colors are for marks, icons, badges, banners and status text. **Controls still
+use `interaction.active` for the live action**, including a destructive confirm
+button: the wording and a second step carry the danger (v1's rule, kept), and the
+dialog may add a `status.danger` icon beside the text.
+
+#### Category (free slots)
+
+| Role | Meaning |
+|---|---|
+| `category.c1`, `category.c2`, `category.c3` | Colors an app gives meaning to: a file-type dot, a calendar, a tag |
+
+Categories are **marks only** (dots, chips, swatches, a 2 px edge). Their label text
+stays `text.*`. Minimum 3:1 against the ground; mutually at least ΔE 20.
+
+#### Scrims
+
+| Role | Meaning |
+|---|---|
+| `scrim.tint` | The color every scrim is made of |
+| `scrim.boot`, `scrim.shutdown`, `scrim.lock_awake`, `scrim.launcher`, `scrim.overview`, `scrim.capture`, `scrim.modal`, `scrim.canvas`, `scrim.translucent_panel` | Alpha overrides; default is the v1 ladder: 0.78, 0.88, 0.62, 0.52, 0.55, 0.62, 0.62, 0.55, 0.60 |
+| `scrim.lock_rest` | The rest gradient; default is v1's three stops (0.18 at 0, 0.02 at 0.34, 0.34 at 1, angle 180) |
+
+The wallpaper never changes between shell states; only the scrim does (v1 rule, kept).
+
+#### The session semaphore, mapped
+
+v1's five `status_*` tokens were a scoped exception to "three colors". v2 has status
+roles, so the semaphore draws from them. The mapping is fixed by Saola, so every theme
+gets it for free:
+
+| v1 token | v1 hex | State | v2 role | Motion |
+|---|---|---|---|---|
+| `status_working` | `#DDA23F` | Agent generating | `status.warning` | breathes |
+| `status_subagents` | `#A481C7` | Subagents running | `status.info` | breathes |
+| `status_attention` | `#D0544A` | Blocked on you | `status.danger` | steady |
+| `status_done` | `#6D9EC6` | Finished, awaiting review | `status.success` | steady |
+| `status_idle` | `#82A878` | Open, nothing happening | `text.tertiary`, drawn as a **ring** (hollow dot, `stroke.ring` wide) | steady |
+
+Why this shape:
+
+- The two breathing states get the two hues that are not "something went right or
+  wrong" (warning amber, info blue); the three settled states get danger, success and
+  a neutral.
+- Idle as a hollow neutral ring is the quietest possible mark, and the shape
+  difference (ring against dot) keeps idle apart from `success` even where the hues
+  are close: sage and grey are only ΔE 20 to 25 apart in both themes, which fails the
+  semaphore's own ΔE 25 rule as two filled dots.
+- Violet leaves the system. The Index brief rules out indigo and violet, and
+  subagents now reads as info blue.
+- In Classic, three of the four filled hues are exactly the v1 values; only their
+  state assignment moves (done turns sage, subagents turns blue). See open question
+  Q2.
+
+The breathing rule is unchanged: 2.4 s, opacity 0.45 to 1 to 0.45, the two running
+states only. Under reduced motion see section 3.5.
+
+### 3.2 Typography roles
+
+Each role is `{ family, size, weight, tracking, case }`; `family` names a key of
+`[families]`. Role names are fixed by Saola; values are the theme's.
+
+| Role | v1 name | Used for |
+|---|---|---|
+| `clock` | `lock_clock` | Lock and greeter clock |
+| `title` | `screen_title` | Full-screen titles |
+| `heading` | `panel_heading`, `dialog_title` | Panel headings, dialog titles |
+| `section` | `section_heading` | Section heading inside a window |
+| `input_large` | `launcher_input` | Launcher field |
+| `body` | `body` (400) | Body text |
+| `body_strong` | `body` (500), row title | Row titles, emphasized body |
+| `bar` | `bar` | Panel and bar text |
+| `secondary` | `secondary` | Secondary row text |
+| `meta` | `meta` | Metadata |
+| `label` | `label` | Section labels |
+| `keycap` | `keycap` | Keycaps |
+| `code` | (mono uses) | Paths, hex, D-Bus names |
+| `date` | `lock_date`, `avatar_initials` | Lock date line, avatar initials |
+
+Saola-fixed type rules:
+
+- `bar` is at least **13 px**; no role is below **11 px**.
+- `clock`, `bar`, `meta` and anything counting must use a face whose default figures
+  are tabular (IBM Plex, verified in `docs/decisions/tabular-numerals.md`), or the
+  mono family. The loader cannot check font metrics, so this is a style-guide rule and
+  a theme-review checklist item.
+- `type.metrics.line_height` is a theme value; v1's 1.25 is kept in both themes.
+
+### 3.3 Geometry
+
+All geometry is themeable. Saola fixes only the floors noted.
+
+| Token | Meaning | Floor |
+|---|---|---|
+| `radius.control` | Buttons, chips, fields, toggle tracks, segmented controls | |
+| `radius.row` | List and menu rows | |
+| `radius.checkbox` | | |
+| `radius.knob` | Toggle knob, slider handle | |
+| `radius.tile` | Grid tiles, icon tiles, keycaps | |
+| `radius.inset` | Inset panels, media rows | |
+| `radius.card` | Notification cards | |
+| `radius.popover`, `radius.popover_wide` | Popovers, quick settings, launcher, power menu | |
+| `radius.window` | Saola window corners (and the niri config Saola writes) | |
+| `radius.selection` | Capture selection | |
+| `radius.indicator` | Status and category dots | |
+| `radius.avatar` | Avatar disc or square | |
+| `stroke.hairline` | Divider width | |
+| `stroke.rule_strong` | Heavy rule width | |
+| `stroke.ring` | Focus ring width | **2 px** |
+| `stroke.ring_offset` | Gap between widget and ring; negative draws inside (v1: −2, inset) | |
+| `stroke.window_border` | niri focus border | **2 px** |
+| `stroke.control_border` | Outline on buttons at rest (0 = none) | |
+| `stroke.checkbox_border` | Checkbox and radio ring | |
+| `stroke.icon` | Lucide stroke width | |
+
+Layout sizes are **not** geometry. They stay Saola-fixed in a `Sizes` constant
+(`saola_tokens::SIZES`), with the same field names and values as v1's `Sizes` minus
+the four that move here (`hairline`, `ring`, `window_border`, `icon_stroke`) and the
+three scrim blurs (which stay in `Sizes`: blur is a compositor concern, not a theme
+one). `Paddings` stay fixed too.
+
+### 3.4 Elevation
+
+Per ground, three levels, each `{ shadow, outline }`:
+
+| Level | Used by |
+|---|---|
+| `popover` | Popovers, menus, tooltips, pick-list menus |
+| `overlay` | Dialogs, the launcher, notification cards |
+| `window` | Saola-drawn windows (usually none; niri draws the border) |
+
+A shadow is `{ color, y, blur }` or `"none"`; an outline is a color or `"none"`, drawn
+at `stroke.hairline`. Shadows only on true overlays stays a Saola rule; a theme may
+use outlines instead (Index does).
+
+### 3.5 Motion
+
+**Themeable** (`[motion]`): `hover`, `popover` (with `travel` px and `scale`), `wake`
+(with `scale`), `toast_in`, `toast_out`, `flash`. Each is `{ duration, easing }`.
+
+**Saola-fixed behaviour** (constants in `saola_tokens::BEHAVIOUR`, not in theme files):
+
+| Constant | Value | Why fixed |
+|---|---|---|
+| `frame` | 32 ms | One redraw cadence for every animated shell surface |
+| `toast_idle` | 5000 ms | How long a notification stays is behaviour, not look |
+| `toast_max_stack` | 3 | |
+| `toast_pause_on_hover`, `urgent_auto_dismiss` | true, false | |
+| `breathe` | 2400 ms, floor 0.45 | The semaphore's meaning depends on it |
+| `marquee_speed`, `marquee_dwell` | 24 px/s, 2000 ms | |
+| `progress` | 1000 ms linear | A countdown's tick |
+| `boot_rule` | 1800 ms ease-in-out | |
+
+`toast_total` is no longer a token: it is `toast_in + toast_idle + toast_out` for the
+resolved theme (6350 ms in Classic, as in v1).
+
+**Reduced motion** is applied by the resolver, so apps cannot forget it. When the
+effective reduced-motion preference is on:
+
+- every themeable duration resolves to 0, `travel` to 0 and `scale` to 1;
+- the marquee resolves to `truncate` whatever the app config says;
+- the indeterminate rule is drawn static (a full-width `fill.track` rule with a
+  centred `interaction.active` segment);
+- the semaphore's running states stop breathing and draw at full opacity with a
+  `surface.base` centre hole one third of the dot's diameter, so "running" is still
+  told apart from "settled" without motion (open question Q4);
+- notification timing (5 s at rest, hover pause) is unchanged: it is not motion.
+
+### 3.6 Motifs
+
+`[motifs]` holds the few non-token look features a theme carries onto the desktop.
+
+| Key | Index | Classic | Effect |
+|---|---|---|---|
+| `section_mark` | `"§"` | `""` | `widget::section_heading(t, cx, Some(2), "Display")` renders "§2 Display" in Index and "Display" in Classic. The mark is `text.tertiary`. |
+| `label_case` | `"none"` | `"upper"` | Section labels are upper-cased by the helper (Classic, as v1) or left as written (Index). |
+
+Those two, plus Plex Mono labels (a `type.label` value, not a motif), are all the
+Index motifs on the desktop. The grid, the typed cursor and the worn texture are
+web-only (section 1).
+
+---
+
+## 4. The two themes: values and contrast
+
+All ratios are WCAG 2.x relative-luminance contrast, measured on the composited color
+(translucent roles laid over their ground first, as v1's tests do). ΔE is CIE76 in
+L\*a\*b\* (D65), the same formula v1's semaphore test uses.
+
+### 4.1 Index, light mode (shell and window share the `light` ground)
+
+| Role | Value | Contrast | Need | |
+|---|---|---|---|---|
+| `surface.base` / `raised` | `#FFFFFF` | | | |
+| `surface.sunken` | `#F7F7F6` | | | |
+| `text.primary` | `#000000` | 21.00 | 4.5 | pass |
+| `text.secondary` | `#4D4D4D` | 8.45 (7.89 on sunken) | 4.5 | pass |
+| `text.tertiary`, `placeholder` | `#707070` | 4.95 (4.62 on sunken) | 4.5 | pass |
+| `text.disabled` | `#A8A8A8` (proposed) | 2.38 | exempt | |
+| `rule.hairline` | `#DEDEDE` | 1.35 | none | |
+| `rule.strong` | `#000000` | | | |
+| `control.border` | `#8A8A8A` (proposed) | 3.45 | 3.0 | pass |
+| `interaction.focus` | `#000000` | 21.00 | 3.0 | pass |
+| `interaction.active` / `on_active` | `#000000` / `#FFFFFF` | 21.00 | 4.5 | pass |
+| `interaction.selection` / `on_selection` | `#000000` / `#FFFFFF` | 21.00 | 4.5 | pass |
+| `interaction.accent_text` | `#000000` | 21.00 | 4.5 | pass |
+| `status.info` | `#3D6A8F` | 5.74 | 4.5 | pass |
+| `status.success` | `#56745A` | 5.20 | 4.5 | pass |
+| `status.warning` | `#8A6100` (proposed) | 5.54 (5.17 on sunken) | 4.5 | pass |
+| `status.danger` | `#B0173F` (proposed) | 6.91 | 4.5 | pass |
+| `on_<status>` (white on each status) | `#FFFFFF` | 5.20 to 6.91 | 4.5 | pass |
+| `category.c1` terracotta | `#B5583A` | 4.75 | 3.0 | pass |
+| `category.c2` sage | `#56745A` | 5.20 | 3.0 | pass |
+| `category.c3` blue | `#3D6A8F` | 5.74 | 3.0 | pass |
+
+### 4.2 Index, dark mode (shell and window share the `dark` ground)
+
+| Role | Value | Contrast | Need | |
+|---|---|---|---|---|
+| `surface.base` / `raised` | `#111111` | | | |
+| `surface.sunken` | `#151514` | | | |
+| `text.primary` | `#ECE9E3` | 15.58 | 4.5 | pass |
+| `text.secondary` | `#B3AFA8` | 8.64 | 4.5 | pass |
+| `text.tertiary`, `placeholder` | `#8F8B85` | 5.57 (5.39 on sunken) | 4.5 | pass |
+| `text.disabled` | `#5C5955` (proposed) | 2.71 | exempt | |
+| `rule.hairline` | `#2A2A28` | 1.31 | none | |
+| `control.border` | `#6E6A64` (proposed) | 3.51 | 3.0 | pass |
+| `interaction.focus` | `#ECE9E3` | 15.58 | 3.0 | pass |
+| `interaction.active` / `on_active` | `#ECE9E3` / `#111111` | 15.58 | 4.5 | pass |
+| `interaction.selection` / `on_selection` | `#ECE9E3` / `#111111` | 15.58 | 4.5 | pass |
+| `status.info` | `#7FA6C6` | 7.35 | 4.5 | pass |
+| `status.success` | `#9CB89E` | 8.78 | 4.5 | pass |
+| `status.warning` | `#D9B25F` (proposed) | 9.43 | 4.5 | pass |
+| `status.danger` | `#EE6F85` (proposed) | 6.52 | 4.5 | pass |
+| `on_<status>` (`#111111` on each) | `#111111` | 6.52 to 9.43 | 4.5 | pass |
+| `category.c1` | `#D98A6C` | 7.02 | 3.0 | pass |
+| `category.c2` | `#9CB89E` | 8.78 | 3.0 | pass |
+| `category.c3` | `#7FA6C6` | 7.35 | 3.0 | pass |
+
+**Index design notes.**
+
+- **Interaction is monochrome.** Focus, active and selection are the foreground
+  color with inverted text, exactly as the site's `:focus-visible` and `::selection`.
+  Color in Index only ever means a status or a category. This also keeps
+  `category.c1` (terracotta) from reading as "live". The alternative, terracotta as
+  `active`, is open question Q1.
+- **Status and category share hues.** `success` is the same sage as `c2`, and `info`
+  the same blue as `c3`. Index has three accent hues by design. The style guide rule
+  is: in one view, do not use a status and a category as the same kind of mark.
+- **Danger is crimson, not brick.** A brick red sat ΔE 12 from the dark terracotta
+  (`#F08A7E` against `#D98A6C`); `#EE6F85` is ΔE 29 and `#B0173F` is ΔE 30 from their
+  terracottas.
+- **Flat elevation.** Popovers are the base color with a hairline outline and no
+  shadow; overlays add a small shadow so a dialog separates from a same-colored
+  window.
+
+### 4.3 Classic
+
+Classic is v1. Its three grounds:
+
+- `ink-shell`: v1's ink surface with full-ivory rest pills (v1 `Chrome::Shell`).
+- `ink-window`: `extends`-style copy of `ink-shell` whose `control.rest` is the
+  translucent ivory ladder (v1 `Chrome::Window` on ink).
+- `paper`: v1's ivory window.
+
+| Mode | `shell` | `window` | `terminal` |
+|---|---|---|---|
+| light | `ink-shell` | `paper` | `light` (proposed) |
+| dark | `ink-shell` | `ink-window` | `dark` (v1) |
+
+So **Classic light is exactly v1's default** (ink shell, ivory windows) and **Classic
+dark is v1's "ink window" preference** promoted to a mode. The shell is ink in both
+modes, as v1 required.
+
+Within a ground, ground-local references let one ground reuse another's values:
+`[grounds.ink-window] extends = "ink-shell"` is allowed inside a file (one level), in
+addition to the file-level `extends`.
+
+#### Classic `ink-shell` and `ink-window` (base `#0C0A00`)
+
+| Role | Value | Composited | Contrast | Need | |
+|---|---|---|---|---|---|
+| `surface.base` / `raised` | `#0C0A00` | | | | |
+| `surface.sunken` | ivory 0.07 | `#1D1B11` | | | |
+| `text.primary` | `#FFFFF0` | | 19.65 | 4.5 | pass |
+| `text.secondary` | ivory 0.72 | `#BBBAAD` | 10.14 | 4.5 | pass |
+| `text.tertiary` | ivory 0.55 | `#929184` | 6.24 | 4.5 | pass |
+| `text.placeholder` | ivory **0.46** (v1 `quaternary` 0.40 = 3.74, fail) | `#7C7B6E` | 4.64 | 4.5 | pass |
+| `text.disabled` | ivory 0.35 | `#616054` | 3.12 | exempt | |
+| `rule.hairline` | ivory 0.12 | `#29271D` | 1.32 | none | |
+| `rule.strong` | ivory 0.55 | `#929184` | | | |
+| `fill.subtle` / `default` / `strong` / `track` | ivory 0.07 / 0.12 / 0.16 / 0.16 | | | | |
+| `control.rest` (`ink-shell`) | `#FFFFF0`, label `#0C0A00` | | 19.65 | 4.5 | pass |
+| `control.rest` (`ink-window`) | ivory 0.12, label `#FFFFF0` | | 14.84 | 4.5 | pass |
+| `control.border` | ivory **0.40** (v1 ring 0.30 = 2.59, fail) | `#6D6C60` | 3.74 | 3.0 | pass |
+| `interaction.focus` | `#A85A28` (see below) | | 3.93 | 3.0 | pass |
+| `interaction.active` / `on_active` | `#A85A28` / `#FFFFF0` | | 5.01 | 4.5 | pass |
+| `interaction.selection` / `on_selection` | `#A85A28` / `#FFFFF0` | | 5.01 | 4.5 | pass |
+| `interaction.text_highlight` | `#A85A28` at 0.30 | | | | |
+| `interaction.accent_text` | `#F6A06B` (v1 `accent_light`) | | 9.59 | 4.5 | pass |
+| `status.info` | `#6D9EC6` (v1 done) | | 6.95 | 4.5 | pass |
+| `status.success` | `#82A878` (v1 idle) | | 7.39 | 4.5 | pass |
+| `status.warning` | `#DDA23F` (v1 working) | | 8.80 | 4.5 | pass |
+| `status.danger` | `#D0544A` (v1 attention) | | 4.77 | 4.5 | pass |
+| `on_<status>` (ink on each) | `#0C0A00` | | 4.77 to 8.80 | 4.5 | pass |
+| `category.c1` | `#9CB077` (v1 terminal bright green) | | 8.39 | 3.0 | pass |
+| `category.c2` | `#7C9CAE` (v1 terminal bright blue) | | 6.82 | 3.0 | pass |
+| `category.c3` | `#C08A99` (v1 terminal bright magenta) | | 6.93 | 3.0 | pass |
+| scrims | v1 values, tint `#0C0A00` | | | | |
+| elevation | v1 shadows: popover 0/18/48 ink 0.50; overlay 0/24/64 ink 0.60; window 0/24/64 ink 0.50; no outlines | | | | |
+
+#### Classic `paper` (base `#FFFFF0`)
+
+| Role | Value | Composited | Contrast | Need | |
+|---|---|---|---|---|---|
+| `surface.base` / `raised` | `#FFFFF0` | | | | |
+| `surface.sunken` | ink 0.04 | `#F5F5E6` | | | |
+| `text.primary` | `#0C0A00` | | 19.65 | 4.5 | pass |
+| `text.secondary` | ink 0.70 | `#555448` | 7.57 | 4.5 | pass |
+| `text.tertiary` | ink **0.56** (v1 0.55 = 4.41, fail) | `#77766A` | 4.54 | 4.5 | pass |
+| `text.placeholder` | ink **0.56** (v1 `quaternary` 0.45 = 3.15, fail) | `#77766A` | 4.54 | 4.5 | pass |
+| `text.disabled` | ink 0.35 | `#AAA99C` | 2.35 | exempt | |
+| `rule.hairline` | ink 0.10 | `#E7E6D8` | 1.25 | none | |
+| `rule.strong` | ink 0.56 | | | | |
+| `fill.subtle` / `default` / `strong` / `track` | ink 0.04 / 0.08 / 0.14 / 0.14 | | | | |
+| `control.rest` | ink 0.08, label `#0C0A00` | | | | |
+| `control.border` | ink **0.45** (v1 ring 0.30 = 2.03, fail) | `#929184` | 3.15 | 3.0 | pass |
+| `interaction.focus` | `#A85A28` | | 5.01 | 3.0 | pass |
+| `interaction.active` / `on_active` | `#A85A28` / `#FFFFF0` | | 5.01 | 4.5 | pass |
+| `interaction.accent_text` | `#8C491A` (v1 `accent_dark`) | | 6.75 | 4.5 | pass |
+| `status.info` | `#3F6E94` (proposed) | | 5.38 | 4.5 | pass |
+| `status.success` | `#4F7046` (proposed) | | 5.57 | 4.5 | pass |
+| `status.warning` | `#8A6416` (proposed) | | 5.32 | 4.5 | pass |
+| `status.danger` | `#A93A30` (proposed) | | 6.24 | 4.5 | pass |
+| `on_<status>` (ivory on each) | `#FFFFF0` | | 5.32 to 6.24 | 4.5 | pass |
+| `category.c1` | `#7A8A5E` (v1 terminal green) | | 3.70 | 3.0 | pass |
+| `category.c2` | `#5E7A8A` (v1 terminal blue) | | 4.50 | 3.0 | pass |
+| `category.c3` | `#9E6B7A` (v1 terminal magenta) | | 4.30 | 3.0 | pass |
+| scrims | tint `#0C0A00` (v1: scrims are ink even over ivory windows) | | | | |
+
+#### The terracotta problem
+
+v1's identity terracotta `#C67139` with an ivory label measures **3.57:1**. v1's test
+only asked 3:1 ("large text"), but every label on it is 13 to 13.5 px, which is normal
+text and needs 4.5:1. Saola v2 fixes that minimum, so Classic cannot keep both
+`#C67139` and ivory labels.
+
+The proposed fix keeps ivory labels and darkens the fill to **`#A85A28`**: 5.01:1 with
+ivory, 3.93:1 against ink as a mark, 5.01:1 against ivory as a focus ring, ΔE 10 from
+`#C67139` (visibly the same family, a little deeper). The alternatives are open
+question Q3.
+
+`status.warning` (`#DDA23F`, the v1 working amber) stays ΔE 32.7 from the new
+terracotta, above v1's 20 rule against the accent.
+
+#### Classic type, geometry, motion
+
+v1 values, unchanged:
+
+- Families: Plex Sans (ui), **Plex Serif** (display), Plex Mono.
+- Type: `clock` Serif 400 168 (−0.025 em); `title` Serif 400 44; `heading` Serif 400
+  22; `section` Serif 400 20; `input_large` Sans 400 22; `body` Sans 400 13.5;
+  `body_strong` Sans 500 13.5; `bar` Sans 500 13; `secondary` Sans 400 12.5; `meta`
+  Sans 400 12; `label` Mono 500 11, upper, 0.12 em; `keycap` Mono 500 11; `code` Mono
+  400 12.5; `date` Sans 400 22. (v1's `dialog_title` 24 folds into `heading` at 22;
+  open question Q8.)
+- Radii: control, row 999; checkbox 7; knob 999; tile 13; inset 20; card 26; popover
+  30; popover_wide 34; window 24; selection 6; indicator 999; avatar 999.
+- Stroke: hairline 1; rule_strong 1; ring 2; ring_offset −2; window_border 2;
+  control_border 0; checkbox_border 2; icon 2.75.
+- Motion: hover 140 ease; popover 160 ease-out, travel 6, scale 0.985; wake 450 ease,
+  scale 0.97; toast_in 350 ease-out; toast_out 1000 linear; flash 150 linear.
+- Motifs: `section_mark = ""`, `label_case = "upper"`.
+- Classic-only rules carried in Part II of the style guide: the serif appears at most
+  twice per screen and never in the bar; one terracotta element per surface.
+
+### 4.4 The accessibility rules (Saola-fixed, checked in code)
+
+`saola_tokens::rules::check(&Theme) -> Vec<Violation>` runs these for both contexts of
+a resolved theme. Built-ins are tested in all four combinations.
+
+| # | Rule | Minimum | Hard |
+|---|---|---|---|
+| A1 | `text.primary`, `secondary`, `tertiary`, `placeholder` on `surface.base`, `raised`, `sunken` | 4.5:1 | yes |
+| A2 | `control.rest_text` on `control.rest` (composited on base) | 4.5:1 | yes |
+| A3 | `on_active` on `active`; `on_selection` on `selection`; `on_<status>` on `status.<x>` | 4.5:1 | yes |
+| A4 | `interaction.accent_text` and each `status.<x>` on base and raised | 4.5:1 | yes |
+| A5 | `interaction.focus` on base, and on `selection` where the ring offset is ≤ 0 | 3:1 | yes |
+| A6 | `control.border` on base | 3:1 | yes |
+| A7 | `interaction.active` on base (toggle-on track, slider fill) | 3:1 | yes |
+| A8 | `category.c1..c3` on base | 3:1 | yes |
+| A9 | `stroke.ring` ≥ 2 and `stroke.window_border` ≥ 2 | 2 px | yes |
+| A10 | `type.bar.size` ≥ 13; every type size ≥ 11 | | yes |
+| A11 | Status hues mutually ΔE ≥ 25; each ΔE ≥ 20 from `active` when `active` is not neutral | | yes |
+| A12 | `text.primary` over `scrim.boot`, `shutdown`, `lock_awake` laid over the worst-case wallpaper (pure white for a dark tint, pure black for a light one) | 4.5:1 | yes |
+| A13 | Category hues mutually ΔE ≥ 20 | | warning |
+| A14 | Terminal: `foreground` and normal red..cyan on `background` ≥ 4.5; bright red..cyan ≥ 3.0 | | warning |
+
+Measured for A12 (worst-case wallpaper, `lock_awake`): Classic 5.62, Index light 7.84,
+Index dark 4.67 at the raised 0.64. `launcher`, `overview`, `capture`, `modal` carry
+no text on the scrim itself (their text sits on an opaque surface), so A12 skips them.
+The lock **rest** gradient is 0.02 behind the clock and fails on any bright wallpaper
+in every theme, as it did in v1; see risk R6.
+
+Measured for A14: v1's Classic terminal normal blue `#5E7A8A` is 4.37:1 on ink.
+Proposed fix `#62808F` (4.72). All other v1 slots pass. Index and Classic-light
+terminal palettes (all proposed) pass with every normal slot ≥ 5.7 and every bright
+chromatic slot ≥ 5.2.
+
+ΔE checks on the proposed statuses: Index light info/success 38.1, warning/danger
+60.1, danger/terracotta 30.4; Index dark info/success 32.6, danger/terracotta 29.3;
+Classic ink info/success 49.3, warning/danger 48.4, danger/active 23.6; Classic paper
+warning/active 20.5, danger/active 20.9. All clear A11.
+
+### 4.5 Classic light terminal (proposed)
+
+| Slot | Normal | Bright |
+|---|---|---|
+| black | `#0C0A00` | `#79786C` |
+| red | `#A3432A` | `#8E3A24` |
+| green | `#4F6B3C` | `#455E35` |
+| yellow | `#7E5F16` | `#6E5313` |
+| blue | `#3F6274` | `#375666` |
+| magenta | `#7E4D5C` | `#6E4350` |
+| cyan | `#3E6A60` | `#365D54` |
+| white | `#555448` | `#3A342A` |
+
+Background `#FFFFF0`, foreground `#0C0A00`, cursor `#0C0A00`, selection `#A85A284D`.
+On a light ground "bright" means *more contrast*, so the bright slots are darker.
+Terracotta stays out of the sixteen slots, as v1 requires.
+
+### 4.6 nodetwo.io and the desktop Index theme
+
+nodetwo.io keeps its own Index tokens and gets no exporter. The site's values and
+`themes/index.toml` are **kept in step by hand**: a change to either side's shared
+values (the eleven palette entries in section 2.3, the two families) is mirrored in
+the other in the same week, with a commit on each side naming the other.
+
+Today the only copy of the site's Index tokens is the mockup
+(`nodetwo_io/docs/design/2026-12-restyle/05-index-v2/index.html`, `:root` and
+`.dark`). The production file will live under `nodetwo_io/src/styles/` (not under
+`src/styles/tokens/`, which is generated from saola-design-system and must not be
+hand-edited). Its path is recorded here when the restyle lands; task T15 tracks that.
+
+---
+
+## 5. Live switching
+
+### 5.1 Where the code goes
+
+| Crate | Gets | Dependencies | Why here |
+|---|---|---|---|
+| `saola-tokens` | Theme file parsing, `extends`, resolution, rules, discovery (`paths`), the selection file type, `Mode`, `SystemAppearance` | serde, toml, thiserror (unchanged) | Pure data. Exporters, CLIs and build scripts resolve themes without a GUI, a D-Bus connection or an async runtime. `cargo tree` stays the proof. |
+| **`saola-appearance`** (new) | Watching: inotify on the config dir and the active user theme file, the settings portal over D-Bus, debounce, and a `Stream` of resolved themes. A blocking `current()` for start-up. | saola-tokens, zbus 5 (`tokio` feature), inotify 0.11 (`stream`), tokio (`net`, `time`), futures-core | No iced, so a daemon (saola-session) or a future `--watch` exporter can follow the theme too. Keeps zbus and inotify out of both other crates. |
+| `saola-theme` | Feature `live` (off by default): an iced `Subscription` over `saola-appearance`'s stream | saola-appearance (optional) | The only place iced meets the stream. An app without a session bus (the greeter) can still use file-only watching, or skip `live`. |
+
+zbus with `tokio` and inotify through tokio's `AsyncFd` are exactly what saola-panel
+already uses (its `Cargo.toml` and `src/config_watch.rs`), so the six apps add no new
+runtime. This reverses the v1 boundary "No zbus in this repo; live D-Bus theme
+switching lives in consumers"; the owner's v2 decision is the authority, and the
+`CLAUDE.md` Boundaries section changes with task T1.
+
+### 5.2 Choosing the effective mode and motion
+
+Inputs: the selection file, and what the portal says (`SystemAppearance`).
+
+```text
+mode = selection.mode                      if light or dark
+     = portal color-scheme 1 -> dark       if selection.mode = auto
+       portal color-scheme 2 -> light
+       portal color-scheme 0, absent, or no portal -> theme.default_mode
+
+reduce_motion = selection.reduce_motion    if on or off
+              = portal reduced-motion == 1 if auto (absent or no portal -> off)
+```
+
+Portal details (verified against the local
+`/usr/share/dbus-1/interfaces/org.freedesktop.portal.Settings.xml`, xdg-desktop-portal
+1.22.1, interface version 2):
+
+- Service `org.freedesktop.portal.Desktop`, path `/org/freedesktop/portal/desktop`,
+  interface `org.freedesktop.portal.Settings`.
+- Read with `ReadOne("org.freedesktop.appearance", key)` (version 2); fall back to the
+  deprecated `Read` when the `version` property is 1.
+- Keys used: `color-scheme` (`u`: 0 none, 1 prefer dark, 2 prefer light),
+  `reduced-motion` (`u`: 0 none, 1 reduce), `contrast` (`u`: 0 normal, 1 higher;
+  exposed in `SystemAppearance`, not acted on in 2.0).
+- Changes arrive as the `SettingChanged(namespace, key, value)` signal, matched on
+  namespace `org.freedesktop.appearance`.
+
+Saola does not write `color-scheme`. A future Saola settings app that offers a
+light/dark switch writes `mode` in `theme.toml`; making the session's *system* preference
+follow Saola (so GTK apps switch too) is open question Q6.
+
+### 5.3 The watcher
+
+`saola_appearance::watch(options) -> impl Stream<Item = AppearanceEvent>`:
+
+1. Resolve `<config>` with `saola_tokens::paths::config_dir()`.
+2. **inotify on `<config>/`** (the directory, not the file: atomic saves replace the
+   inode; the panel's `config_watch.rs` explains this) for `CLOSE_WRITE`,
+   `MOVED_TO`, `CREATE`, `DELETE` on `theme.toml`.
+3. **inotify on the active theme file's directory** when the active theme is a user
+   file, so editing a theme restyles live. Re-targeted when the selection changes.
+   Built-ins need no watch.
+4. **Portal signal** subscription for `SettingChanged`.
+5. **Debounce**: the first relevant event opens a 100 ms window; later events in the
+   window are drained; then the selection and theme are re-read once and re-resolved.
+6. **Emit only on change**: the resolved `Theme` is compared with the last one
+   (`PartialEq`) and nothing is emitted for a no-op save.
+7. **Absent services**: no config directory → file watching is off and a single
+   stderr line says so (the panel's rule); no session bus or no portal → mode falls
+   back as in 5.2 and the stream carries on with file events only. Nothing here polls.
+
+For start-up, `saola_appearance::current(options) -> Loaded` does the same reads
+synchronously (blocking zbus with a 250 ms timeout), so an app's first frame already
+has the right theme and mode. No flash of the default theme.
+
+### 5.4 The API
+
+In `saola-tokens`:
+
+```rust
+pub enum Mode { Light, Dark }
+pub enum Chrome { Shell, Window }          // the v1 enum, kept as the context axis
+pub enum Preference<T> { Auto, Fixed(T) }  // serialized "auto" / the value
+
+pub struct Selection {                      // theme.toml
+    pub theme: String,
+    pub mode: Preference<Mode>,
+    pub reduce_motion: Preference<bool>,
+}
+
+pub struct SystemAppearance {               // what the portal said; None = no preference / unavailable
+    pub color_scheme: Option<Mode>,
+    pub reduced_motion: Option<bool>,
+    pub high_contrast: Option<bool>,
+}
+
+pub struct ThemeFile { /* the parsed file, both modes, before resolution */ }
+impl ThemeFile {
+    pub fn index() -> &'static ThemeFile;   // built-in, parsed once (OnceLock)
+    pub fn classic() -> &'static ThemeFile;
+    pub fn from_toml_str(s: &str) -> Result<ThemeFile, ThemeError>;
+    pub fn from_path(p: impl AsRef<Path>) -> Result<ThemeFile, ThemeError>;
+}
+
+pub struct Catalog { /* ids -> sources, built from the search path */ }
+impl Catalog {
+    pub fn discover() -> Catalog;                      // section 2.4 search path
+    pub fn ids(&self) -> impl Iterator<Item = &str>;   // for a theme picker
+    pub fn load(&self, id: &str) -> Result<ThemeFile, ThemeError>;  // merges `extends`
+}
+
+pub struct ResolveOptions { pub mode: Mode, pub reduce_motion: bool }
+
+/// One theme in one mode, every derived role filled, rules checked.
+pub struct Theme {
+    pub id: String,
+    pub name: String,
+    pub mode: Mode,
+    pub reduce_motion: bool,
+    pub shell: Ground,
+    pub window: Ground,
+    pub typography: Typography,
+    pub geometry: Geometry,
+    pub motion: Motion,          // already zeroed under reduced motion
+    pub motifs: Motifs,
+    pub terminal: Terminal,
+    pub sizes: Sizes,            // a copy of the fixed SIZES, for v1-style `t.sizes.x` access
+}
+impl Theme {
+    pub fn resolve(file: &ThemeFile, opts: ResolveOptions) -> Result<Theme, ThemeError>;
+    pub fn index(mode: Mode) -> Theme;     // convenience for tests and the gallery
+    pub fn classic(mode: Mode) -> Theme;
+    pub fn ground(&self, c: Chrome) -> &Ground;
+}
+impl Default for Theme { /* Theme::index(Mode::Light) */ }
+
+pub struct Ground {
+    pub surface: Surfaces, pub text: TextRoles, pub rule: Rules, pub fill: Fills,
+    pub control: Controls, pub interaction: Interaction, pub status: Status,
+    pub category: Category, pub scrim: Scrim, pub elevation: Elevation,
+}
+
+/// The one-call loader the watcher and the exporter use.
+pub fn load(sel: &Selection, sys: &SystemAppearance) -> Loaded;
+pub struct Loaded { pub theme: Theme, pub error: Option<ThemeError>, pub warnings: Vec<Warning> }
+```
+
+`load` never fails: on any error it returns Index in the effective mode plus the
+error, so a broken user theme cannot leave an app unstyled.
+
+In `saola-appearance`:
+
+```rust
+pub struct WatchOptions { pub config_dir: Option<PathBuf>, pub portal: bool }
+pub fn current(o: &WatchOptions) -> Loaded;
+pub fn watch(o: WatchOptions) -> impl Stream<Item = AppearanceEvent> + Send;
+pub enum AppearanceEvent {
+    Changed(Arc<Theme>),
+    Rejected { error: Arc<ThemeError>, kept: Arc<Theme> },
+}
+```
+
+In `saola-theme` with feature `live`:
+
+```rust
+pub mod live {
+    pub fn initial() -> Arc<Theme>;                          // wraps saola_appearance::current
+    pub fn subscription() -> iced::Subscription<AppearanceEvent>;
+}
+```
+
+Apps hold `Arc<Theme>` in their state, map the subscription to a message, and replace
+the `Arc` on `Changed`. Every style helper reads `&Theme` during `view()` and copies
+values into its closure (section 6), so the next `view()` after the swap is fully
+restyled. The app's `theme()` function returns `to_iced_theme(&self.theme, chrome)`
+so iced's own palette follows too.
+
+---
+
+## 6. The saola-theme helper API
+
+### 6.1 The pattern
+
+v1: `fn helper(t: &Theme, s: Surface[, c: Chrome]) -> impl Fn(&iced::Theme, Status) -> Style + Clone`.
+
+v2: `fn helper(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + Clone`.
+
+- `Surface` is removed. The ground a widget sits on is `t.ground(cx)`; the mode is
+  already inside `t`.
+- `Chrome` (kept from v1, same two variants) is the only context argument.
+- Helpers that took both `Surface` and `Chrome` take only `Chrome`.
+- Helpers that were ink-only in v1 (`popover`, `bar_pill`, `tooltip`,
+  `notification_card`, `status_dot`, `dash`, `badge`, `icon_placeholder`) take
+  `Chrome` too, because shell is no longer always dark.
+- The copy-before-`move` rule, the `+ Clone` bound and the container-shaped
+  `impl Fn(&iced::Theme) -> Style` shape are unchanged.
+- Every radius read moves from `t.radii.pill` and friends to `t.geometry.radius.*`;
+  every hard-coded "pill" becomes `radius.control` or `radius.row`.
+- Opaque-fill pre-compositing moves out of helpers into the resolver
+  (`control.rest_hover`, `interaction.active_hover`, and so on are finished colors).
+
+### 6.2 Before and after
+
+| v1 | v2 |
+|---|---|
+| `button::rest(t, Surface, Chrome)` | `button::rest(t, Chrome)` |
+| `button::rest_faded(t, Surface, Chrome, alpha)` | `button::rest_faded(t, Chrome, alpha)` |
+| `button::active(t, Surface)` | `button::active(t, Chrome)` |
+| `button::muted`, `bare`, `list_row`, `selection_tile`, `app_tile`, `menu_row`, `emphasis`, `breadcrumb` `(t, Surface, …)` | same names, `(t, Chrome, …)` |
+| `container::ink_surface(t)` | `container::surface(t, Chrome)` (ink no longer exists as a name) |
+| `container::popover(t)`, `bar_pill(t)`, `tooltip(t)` | `(t, Chrome)` |
+| `container::window(t, Surface)`, `card`, `tile`, `inset`, `keycap`, `chip`, `disc` | `(t, Chrome)` |
+| `container::status_dot(t, SessionStatus, breath)` | `container::status_dot(t, Chrome, SessionStatus, breath)` with the section 3.1 mapping |
+| (none) | `container::indicator(t, Chrome, Indicator)`, `Indicator::{Info, Success, Warning, Danger, Category(1..=3)}` |
+| `container::scrim(t, ScrimKind)` | `container::scrim(t, Chrome, ScrimKind)` |
+| `notification::*(t, alpha)` | `(t, Chrome, alpha)` |
+| `text_input::rest/rejected/prompt/search(t, Surface)` | `(t, Chrome)`; `rejected` reads `status.danger` |
+| `widget::text::error(t, Surface, …)` | `(t, Chrome, …)`, colored `status.danger` (v1: accent text) |
+| `widget::text::hint(t, Surface, …)` | `(t, Chrome, …)`, colored `interaction.accent_text` |
+| `widget::section_label(t, Surface, …)` | `(t, Chrome, …)`, honours `motifs.label_case` |
+| (none) | `widget::section_heading(t, Chrome, number: Option<u32>, title)` honours `motifs.section_mark` |
+| (none) | `widget::focus_frame(t, Chrome, focused: bool, content)` draws an outset ring when `stroke.ring_offset > 0` |
+| `style::focus_border(t, radius)`, `accent_ring(t, radius)` | `(t, Chrome, radius)` |
+| `convert::to_iced_theme(t)` | `to_iced_theme(t, Chrome)`; `success`, `warning`, `danger` now map to the status roles |
+| `convert::ui_font(t)`, `ui_font_regular`, `display_font`, `mono_font`, `mono_font_medium` | kept; plus `convert::font(t, TypeRole)` and `widget::text::role(t, Chrome, TypeRole, TextTier, content)` |
+| `t.palette.ink` / `paper` / `accent` | `t.ground(cx).surface.base` / `control.rest` / `interaction.active` |
+| `t.on(Surface::Ink).secondary` | `t.ground(Chrome::Shell).text.secondary` |
+| `Theme::saola()`, `Theme::with_palette(p)` | `Theme::index(mode)`, `Theme::classic(mode)`, `live::initial()`; `with_palette` is removed (write a theme with `extends`) |
+
+A worked example, the most-used helper:
+
+```rust
+// v1
+pub fn rest(t: &Theme, s: Surface, c: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + Clone
+
+// v2
+pub fn rest(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + Clone {
+    let g = t.ground(cx);
+    // Copy everything before the move closure (E0700 otherwise).
+    let (rest, hover, press, label) =
+        (g.control.rest, g.control.rest_hover, g.control.rest_pressed, g.control.rest_text);
+    let (disabled_bg, disabled_fg) = (g.fill.subtle, g.text.disabled);
+    let (outline, outline_width) = (g.rule.hairline, t.geometry.stroke.control_border);
+    let radius = t.geometry.radius.control;
+    move |_, status| { /* match status, as v1 */ }
+}
+```
+
+The v1 `match (s, c)` on four arms disappears: the theme file now says what a rest
+control looks like in each context.
+
+### 6.3 The `Box::leak` site in `convert.rs`
+
+v1 leaks a font family name on **every call** of `ui_font` and friends, and documents
+"call once per theme load". With live switching, theme loads are no longer once per
+process, and apps already call these inside `view()`.
+
+v2 keeps exactly one `Box::leak`, still in `convert.rs`, behind an interner:
+
+```rust
+/// The only Box::leak in the crate. Each distinct family name is leaked once per
+/// process; later calls return the same &'static str.
+fn intern_font_name(name: &str) -> &'static str {
+    static NAMES: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
+    let mut names = NAMES.get_or_init(Default::default).lock().expect("font interner");
+    if let Some(n) = names.get(name) { return n; }
+    let leaked: &'static str = Box::leak(name.to_owned().into_boxed_str());
+    names.insert(leaked);
+    leaked
+}
+```
+
+- `leak_font_name` becomes `intern_font_name` (private). Its public use was only
+  inside `convert.rs`; apps that called `leak_font_name` directly switch to
+  `convert::font`.
+- Memory is bounded by the number of **distinct** family names ever loaded: three for
+  Index and Classic together. A user editing a theme file through many different
+  family names leaks each once; that is the accepted cost.
+- Calling `ui_font` in `view()` becomes cheap and safe, so the "call once" warning is
+  removed from the docs.
+
+---
+
+## 7. Breaking changes and releasing 2.0.0
+
+### 7.1 Breaking changes
+
+`saola-tokens`:
+
+- `Palette`, `OnSurface`, `Surface`, `Radii` are removed; `Ground`, `Geometry`,
+  `Mode`, `Selection`, `SystemAppearance`, `ThemeFile`, `Catalog` are added.
+- `Theme` is now a resolved theme-in-a-mode; `Theme::saola()`, `Theme::on()` and
+  `Theme::with_palette()` are removed.
+- `Sizes` loses `hairline`, `ring`, `window_border`, `icon_stroke`; `Motion` loses the
+  fixed behaviour fields (now `BEHAVIOUR`) and `toast_total`.
+- `FontSizes`/`FontWeights` become `Typography { families, roles }`.
+- Theme files need `schema = 2`; v1 files are refused.
+- `themes/saola.toml` is replaced by `themes/index.toml` and `themes/classic.toml`.
+- `design/saola-tokens.json` is retired (kept in git history and at tag
+  `saola-tokens-v0.10.0`).
+
+`saola-theme`:
+
+- Every helper's signature changes (section 6.2). `Surface` is no longer re-exported.
+- `leak_font_name` is removed from the public API.
+- `to_iced_theme` takes a `Chrome`.
+- New optional feature `live`.
+
+`saola-export-alacritty`: CLI gains `--theme` and `--mode`; the output depends on the
+mode.
+
+### 7.2 Where the work happens
+
+- A long-lived integration branch **`v2`**, cut from `main`. v2 task branches are
+  `task/<n>-<slug>` cut from `v2`, and their PRs squash-merge into `v2`. CI already
+  runs on every pull request whatever its base; `push` gains `v2` (task T2) so the
+  integration branch's own head is checked.
+- `main` keeps serving the six apps on 0.x: `theme-request` work for v1 consumers
+  carries on there and releases as 0.21, 0.22, … as today.
+- release-plz runs only on `main`, so nothing on `v2` is released early, and the 0.x
+  line never sees a half-built v2.
+- `main` is merged into `v2` after each 0.x release, so v1 fixes are not lost.
+
+### 7.3 Reaching 2.0.0
+
+release-plz on its own cannot produce 2.0.0: pre-1.0 a breaking change bumps the
+minor, so it would propose `saola-tokens` 0.11.0 and `saola-theme` 0.21.0.
+
+1. Open the `v2` → `main` PR titled `feat!: introduce Saola v2 themes, modes and live
+   switching`, with a `BREAKING CHANGE:` footer that links this spec and section 8.
+2. In that PR, set the versions with release-plz's own command rather than by hand:
+   `release-plz set-version saola-tokens@2.0.0 saola-theme@2.0.0`. In the same
+   commit, update every path dependency's `version` requirement to `"2.0.0"`
+   (`saola-theme` → `saola-tokens`, `saola-export-alacritty` → `saola-tokens`,
+   `saola-appearance` → `saola-tokens`). Without that, `cargo package --workspace`
+   fails at the tag and every later release-pr run breaks (commit 957ee68).
+3. **Verify before relying on it:** on a scratch clone, run `release-plz update` after
+   step 2 and confirm it keeps 2.0.0 (it should treat a local version above the last
+   tag as already bumped in `git_only` mode) and writes one `## [2.0.0]` changelog
+   section per crate. If it does not, the fallback is the same edit made by hand in
+   that one PR, recorded as the single sanctioned exception to "never bump versions
+   by hand".
+4. Merge. The rule in this repo is squash-only, which turns the whole v2 history into
+   one changelog line. Recommended instead: a **merge commit for this one PR**, so
+   each v2 task's `feat:`/`fix:` line reaches the 2.0.0 changelog. That needs the
+   owner's exception (open question Q5).
+5. release-plz opens the `chore: release` PR on `main`; merge it when green. Tags:
+   `saola-tokens-v2.0.0`, `saola-theme-v2.0.0`, `saola-export-alacritty-v0.2.0`,
+   `saola-appearance-v0.1.0`.
+6. Update `release-plz.toml`'s comment on `features_always_increment_minor` (it says
+   "Pre-1.0"). From 2.0 on, release-plz's normal semver applies: `feat:` → minor,
+   `fix:` → patch, `!`/`BREAKING CHANGE` → major (3.0.0).
+
+### 7.4 Semver after 2.0
+
+- Adding a theme, adding an optional derived role, adding a helper: minor.
+- Changing a built-in theme's *values* (a color, a radius): minor, with the change in
+  the changelog, because apps do not break but screenshots do.
+- Removing or renaming a role or helper, changing a helper signature, a new schema
+  major: major.
+- `saola-appearance` and the exporter version independently (pre-1.0, minor for
+  breaking). `saola-theme` does not re-export `saola-appearance` types except
+  `AppearanceEvent`, so a breaking change there forces a `saola-theme` major only if
+  that enum changes.
+
+---
+
+## 8. App migration guide
+
+For saola-panel, saola-capture, saola-files, saola-greeter, saola-lockscreen and
+saola-notifications, each currently pinned to `saola-theme-v0.15.0`. Each app migrates
+in its own repo, in its own PR, after `saola-theme-v2.0.0` is tagged. There is no need
+to pass through 0.16 to 0.20 first.
+
+### 8.1 Steps for every app
+
+1. **Bump the pin.**
+   ```toml
+   saola-theme = { git = "https://github.com/JorDunn/saola-theme", tag = "saola-theme-v2.0.0", version = "2.0.0", features = ["live"] }
+   ```
+   Make sure the app's iced uses the `tokio` executor (`live` needs it; the panel
+   already does).
+2. **Hold the theme in state.** Replace `Theme::saola()` (or a `Theme` built from
+   config) with `live::initial()` stored as `Arc<Theme>`; add
+   `live::subscription().map(Message::Appearance)` to `subscription()`; on
+   `AppearanceEvent::Changed(t)` replace the `Arc`; on `Rejected` keep it and surface
+   the error the way the app surfaces config errors.
+3. **Replace `Surface` with `Chrome`.**
+
+   | v1 call site | v2 |
+   |---|---|
+   | `Surface::Ink` in shell code (panel, popovers, launcher, notifications, lock, greeter, overlays) | `Chrome::Shell` |
+   | `Surface::Paper` in a window | `Chrome::Window` |
+   | `Surface::Ink` inside an app window (ink window) | `Chrome::Window`; dark comes from the mode now |
+   | `(Surface::X, Chrome::Y)` pairs | `Chrome::Y` |
+
+4. **Replace token reads** using the table at the end of section 6.2 and these:
+
+   | v1 | v2 |
+   |---|---|
+   | `palette.status_working` / `subagents` / `attention` / `done` / `idle` | use `status_dot(t, cx, SessionStatus::…, breath)`; never read the colors directly |
+   | `on_*.quaternary` | `text.placeholder` |
+   | `on_*.fill_subtle`, `fill`, `fill_strong`, `track` | `fill.subtle`, `fill.default`, `fill.strong`, `fill.track` |
+   | `radii.pill` | `geometry.radius.control` (controls) or `radius.row` (rows) or `radius.indicator` (dots) |
+   | `sizes.hairline`, `ring`, `window_border`, `icon_stroke` | `geometry.stroke.hairline`, `ring`, `window_border`, `icon` |
+   | `motion.toast_total` | `motion::toast_total(t)` |
+   | `typography.size.lock_clock` etc. | `typography.role(TypeRole::Clock).size` (names in section 3.2) |
+   | `palette.accent_light` / `accent_dark` | `ground(cx).interaction.accent_text` |
+   | the window clear color `palette.ink` / `paper` | `ground(Chrome::Window).surface.base` |
+
+5. **Remove hard-coded shape assumptions.** Search for `999.0`, `radii.pill`, and any
+   code that assumes rounded ends (for example padding chosen to clear a pill's curve).
+   Index is square; layout sizes are unchanged, so nothing should move, but anything
+   tuned to a curve will look off.
+6. **Remove local color decisions.** Anything that decided "dark background, so light
+   text" by itself now reads the ground. Search for `ink`, `paper`, `ivory`,
+   `#0C0A00`, `#FFFFF0`, `#C67139`.
+7. **Delete the vendored style guide.** Remove `docs/SAOLA-STYLE-GUIDE.md` (and any
+   vendored `TOUCH.md`). Replace references in `CLAUDE.md`/`AGENTS.md`/`README.md`
+   with links to the canonical files **at the pinned tag**:
+   `https://github.com/JorDunn/saola-theme/blob/saola-theme-v2.0.0/design/SAOLA-STYLE-GUIDE.md`
+   and `…/design/TOUCH.md`. Update the link with every pin bump, so the guide an app
+   reads always matches the API it builds against.
+8. **Check all four combinations** (Index and Classic, light and dark) by editing
+   `~/.config/saola/theme.toml` while the app runs; each must restyle without restart.
+9. **Gate:** the app's own fmt, clippy, tests, and a visual check of the four
+   combinations.
+
+### 8.2 Notes per app
+
+- **saola-panel.** Move config-dir resolution to `saola_tokens::paths::config_dir()`.
+  The `[colors]` table in `panel.toml` (built on `Theme::with_palette`) is removed:
+  warn once at start-up when it is present, and point to writing a theme with
+  `extends`. The semaphore now uses `status_dot(t, Chrome::Shell, …)`; idle draws as a
+  ring. The panel's own inotify watcher for `panel.toml` stays; theme watching comes
+  from `live`.
+- **saola-capture.** `canvas::ScrimPainter::new(t, ScrimKind)` gains `Chrome::Shell`.
+  The dashed selection edge and handles read `interaction.active`; the selection
+  radius reads `radius.selection` (0 in Index). The editor window is `Chrome::Window`.
+- **saola-files.** A window app: `Chrome::Window` throughout. Selection rows, tiles,
+  breadcrumbs and the status bar meter change look per theme without code changes once
+  migrated. File-type dots, if any, move to `category.c1..c3`. Check that grid tile
+  truncation still fits (sizes are fixed, so it should).
+- **saola-greeter.** Runs as the greeter user with no user session bus: use `live`
+  with `WatchOptions { portal: false, .. }` or skip `live` and call
+  `saola_tokens::load` once. The greeter's selection comes from its own config dir or
+  the system default `/etc/xdg/saola/theme.toml` (section 2.4). Avatar shape reads
+  `radius.avatar`.
+- **saola-lockscreen.** `Chrome::Shell`. The rest and awake scrims come from the
+  shell ground. Under reduced motion the wake resolves to an instant change. Keep the
+  pre-decoded wallpaper handling as is. Switching theme while locked must not unlock
+  or drop the prompt: test it.
+- **saola-notifications.** `notification_card(t, Chrome::Shell, alpha)`; the life
+  rule reads `interaction.active`; toast timing reads `t.motion` (themeable in/out)
+  plus `BEHAVIOUR.toast_idle`. Urgent cards keep v1's ring at `stroke.ring`, now
+  colored `interaction.active` (urgency is "live", not "danger"; the card's wording
+  carries severity).
+
+---
+
+## 9. Style guide rewrite
+
+The canonical guide stays at `design/SAOLA-STYLE-GUIDE.md` (same path, so existing
+links keep working) and is rewritten for v2. v1's text stays readable at tag
+`saola-theme-v0.20.0`. `design/TOUCH.md` stays as is, apart from its "vendor this file"
+line, which becomes "link to this file".
+
+Outline:
+
+**Front matter.** What Saola is; how to read the guide (Part I binds every theme,
+Part II describes each theme); "link, do not copy" for app repos; where theme files
+live.
+
+**Part I: Saola (every theme, every mode)**
+
+1. Structure: modes, contexts (shell and window), grounds, and the full role list
+   with meanings (section 3.1 of this spec, in prose).
+2. The state rules: rest, hover, pressed, disabled, selected, focused, live, in role
+   terms; one live element per surface; hover and press move through fills, never new
+   hues; a destructive action is still `active` plus wording.
+3. Status and category: when to use each, the "not the same mark kind in one view"
+   rule, the session semaphore mapping and breathing split.
+4. Accessibility: the A1 to A14 table, focus visibility, touch targets (links
+   `TOUCH.md`), reduced motion behaviour, tabular numerals, minimum type sizes.
+5. Layout sizes: the fixed `SIZES` table (v1 section 4 "Sizes", unchanged values).
+6. Behaviour and motion: what may animate (v1's list), the fixed behaviour constants,
+   notification timing, the marquee, popovers (one open at a time, grow away from the
+   trigger, hug content).
+7. Surface inventory (v1 section 7, reworded from "ink"/"ivory" to shell/window
+   grounds).
+8. Components (v1 section 6), every recipe written in roles, not hex.
+9. niri specifics, the mark (v1 sections 7 and 8).
+10. Configuration: `theme.toml`, theme files and the search path, `panel.toml`.
+11. Checklist for any new surface, rewritten in role terms.
+
+**Part II: The themes**
+
+12. Index: values (light and dark tables), monochrome interaction, the § and Plex Mono
+    motifs, what stays web-only (grid, typed cursor, worn texture), the hand-kept link
+    to nodetwo.io.
+13. Classic: v1's identity (three colors, ivory rest and terracotta live, pills and
+    over-rounded rectangles, the serif at most twice), the light and dark mapping, the
+    darkened terracotta and why.
+
+**Appendices.** A: terminal palettes (four). B: v1 to v2 glossary (`ink` → shell
+ground in Classic, `on_paper.secondary` → `text.secondary`, …). C: dated decision log
+(v1's dated entries kept, v2 entries added).
+
+Rules that are Classic's look rather than Saola's structure move from Part I to
+Part II: "three colours, never a fourth", "everything is a pill", "serif at most
+twice", "icons at stroke 2.75".
+
+---
+
+## 10. Risks and open questions
+
+### Risks
+
+| # | Risk | Mitigation |
+|---|---|---|
+| R1 | iced 0.14 has no letter-spacing and no outset border; Index's tracking and the site's offset focus ring cannot be drawn exactly. | Tracking is stored, not rendered (section 1). The outset ring is `widget::focus_frame` (a padded container); apps must wrap focusable controls in it, which the migration checklist covers. |
+| R2 | A live theme change mid-interaction (a dialog open, a drag) could jump layout. | Layout sizes are fixed by Saola, so a switch changes color, type and shape but not sizes. Type size changes between themes are the exception; Index and Classic share sizes for every role but `heading` (open question Q8). |
+| R3 | The settings portal is missing (greeter, bare niri session without xdg-desktop-portal-gtk/gnome). | Mode falls back to the selection, then `default_mode`; documented, tested with no bus. |
+| R4 | All six apps need tokio for `live`. | The panel uses it already; each app's migration starts by checking. Without tokio, an app can call `load` once and miss live updates. |
+| R5 | Many proposed values (Index statuses, fills, disabled, motion, all new terminal palettes, Classic paper statuses) have no design source. | Every one is marked; T4 is an owner sign-off before the theme files are frozen. |
+| R6 | The lock-screen rest gradient (0.02 behind the clock) fails contrast on a bright wallpaper in every theme, as in v1. | Not fixed by v2. Open question Q9. |
+| R7 | Classic's terracotta darkens (`#C67139` → `#A85A28`); the identity shifts slightly. | Needed to meet 4.5:1 for labels. Q3 lists the alternatives. |
+| R8 | The `v2` branch drifts from `main` while v1 requests continue. | Merge `main` into `v2` after every 0.x release (section 7.2). |
+| R9 | release-plz behaviour with a hand-set 2.0.0 in `git_only` mode is unverified. | Dry run on a scratch clone before the merge (section 7.3 step 3). |
+| R10 | Theme files on disk change under a running app at any time; a half-written save could flash a broken theme. | Debounce, then validate; refusal keeps the last good theme (section 2.6, 5.3). |
+
+### Open questions for the owner
+
+| # | Question | Default in this spec |
+|---|---|---|
+| Q1 | Index `interaction.active`: monochrome (foreground fill) or terracotta? | Monochrome, matching the site's focus, selection and buttons; terracotta stays a category. |
+| Q2 | Semaphore mapping changes Classic's state colors (done turns sage, subagents turns blue, idle becomes a grey ring). Accept, or keep v1's five hues as a Classic-only special case? | Accept the mapping. |
+| Q3 | Classic terracotta fails 4.5:1 under ivory labels. (a) darken to `#A85A28`; (b) keep `#C67139` and use ink labels on it (5.50:1), breaking "terracotta takes ivory"; (c) keep both and record an exception, which contradicts "Saola fixes contrast". | (a) |
+| Q4 | Reduced motion and the semaphore: is a centre hole the right static stand-in for breathing? | Centre hole. |
+| Q5 | Merge `v2` into `main` with a merge commit (keeps per-task changelog lines) as a one-off exception to squash-only? | Yes, merge commit. |
+| Q6 | Should Saola ever write the system `color-scheme` (so GTK and Qt apps follow a Saola mode switch), for example from a future settings app? | Not in 2.0. |
+| Q7 | High contrast: act on the portal's `contrast` key in a later 2.x (a third mode per theme, or a contrast boost in the resolver)? | Read and expose only in 2.0. |
+| Q8 | Classic `heading` merges v1's 22 px panel heading and 24 px dialog title. Keep one role at 22, or add a `dialog_title` role? | One role at 22. |
+| Q9 | Lock-screen rest scrim: raise the clock band's alpha so the clock clears 3:1 (large text) on any wallpaper, at the cost of a less-clear wallpaper? | Unchanged from v1; listed as a known failure. |
+| Q10 | Version of the new `saola-appearance` crate: 0.1.0 (its own track) or 2.0.0 (aligned)? | 0.1.0. |
+| Q11 | Sign off the proposed values (R5), including the four terminal palettes. | Needed before T5 and T6 merge. |
+
+---
+
+## 11. Epic and tasks
+
+**Epic: Saola v2 theme system.** Done when `saola-tokens-v2.0.0` and
+`saola-theme-v2.0.0` are tagged, Index and Classic ship in both modes, live switching
+works in the gallery, the Alacritty exporter takes a theme and mode, and the canonical
+style guide is rewritten. App migrations are separate epics in the app repos.
+
+Ordered; each task names what blocks it. Labels follow `docs/DISPATCH.md`. Base branch
+for every task is `v2` (section 7.2).
+
+| # | Task | Blocked by | Labels | Acceptance check |
+|---|---|---|---|---|
+| T0 | Owner decisions: answer Q1 to Q11 | | `needs-jordan` | Every question in section 10 has a recorded answer in the ADR. |
+| T1 | Update `CLAUDE.md` Design language and Boundaries for v2 (modes, roles, zbus allowed in `saola-appearance`) | T0 | `needs-jordan`, `area:docs` | `CLAUDE.md` no longer says "No zbus in this repo" or "Surface contexts replace dark/light". |
+| T2 | Cut the `v2` integration branch; add `v2` to CI `push` branches | T0 | `area:ci` | A push to `v2` runs fmt, clippy, test and gallery jobs. |
+| T3 | `saola-tokens`: schema types, value grammar, `@ref` resolution, `extends` (file and ground), unknown-key warnings | T2 | `area:tokens`, `lock:tokens`, `model:opus` | Round-trip and refusal tests pass for v1 files, `schema = 3`, unknown keys, cycles-free `extends`. |
+| T4 | `saola-tokens`: `Theme`, `Ground`, derivation rules, `Sizes`/`BEHAVIOUR` constants, reduced-motion resolution | T3 | `area:tokens`, `lock:tokens`, `model:opus` | A test resolves a minimal file and checks every derived role against its rule. |
+| T5 | `themes/index.toml`, embedded built-in | T4, T0 | `area:tokens`, `lock:tokens` | `Theme::index(Light)` and `(Dark)` resolve and pass `rules::check`. |
+| T6 | `themes/classic.toml`, embedded built-in; delete `themes/saola.toml`, retire `design/saola-tokens.json` | T4, T0 | `area:tokens`, `lock:tokens` | `Theme::classic(Light)` equals v1 values in every role except those section 4.3 marks as changed. |
+| T7 | `saola-tokens::rules`: A1 to A14 as code, run over both built-ins in all four combinations | T5, T6 | `area:tokens` | `cargo test -p saola-tokens` fails if any built-in value is edited below its minimum. |
+| T8 | `saola-tokens`: `paths::config_dir`, `Catalog` search path, `Selection`, `load()` with fallback | T4 | `area:tokens` | Tests with temp `SAOLA_CONFIG_DIR`/`XDG_*` find user, data-dir and built-in themes in order; reserved ids are ignored. |
+| T9 | New crate `saola-appearance`: inotify, portal, debounce, `current()`, `watch()` | T8 | `area:tokens`, `model:opus`, new dependency (`needs-jordan` per DISPATCH) | An integration test edits `theme.toml` in a temp dir and receives exactly one `Changed`; without a bus, `current()` returns within 300 ms. |
+| T10 | `saola-theme`: migrate `convert.rs` (interner, `font`, `to_iced_theme(t, Chrome)`) | T5 | `area:style`, `lock:tokens` | `grep -c Box::leak` over the crate is 1; a test calls `ui_font` 1000 times and the interner holds one entry. |
+| T11 | `saola-theme`: migrate every style helper and widget to `(&Theme, Chrome)` | T10 | `area:style`, `solo`, `model:opus` | No `Surface` symbol remains in the crate; `style_closures_are_clone` passes for all helpers. |
+| T12 | `saola-theme`: new helpers (`indicator`, `section_heading`, `focus_frame`, `text::role`) and the semaphore mapping | T11 | `area:style` | Gallery Widgets page shows each new helper in all four combinations. |
+| T13 | `saola-theme` feature `live` | T9, T11 | `area:style` | The gallery restyles within one frame of an edit to `theme.toml`, with no restart. |
+| T14 | Gallery: theme picker, mode picker, "follow system", shell and window side by side, a 2×2 matrix page | T12, T13 | `area:gallery` | `cargo run --example gallery` shows Index and Classic in light and dark; switching the system color scheme flips "follow system". |
+| T15 | Record the nodetwo.io Index token file path in section 4.6 and the guide | site restyle lands | `area:docs`, `needs-jordan` | Section 4.6 names a file that exists in nodetwo_io. |
+| T16 | `saola-export-alacritty`: `--theme`, `--mode`, reading `theme.toml` by default | T5, T6, T8 | `area:export` | Exporting each theme in each mode matches a checked-in fixture. |
+| T17 | Rewrite `design/SAOLA-STYLE-GUIDE.md` to the section 9 outline; `TOUCH.md` "link, don't vendor" | T5, T6, T12 | `area:docs`, `needs-jordan` (Design language change) | Every Part I rule is stated in roles; no hex value appears in Part I. |
+| T18 | README and crate docs for v2 (no "three colors only" in the crate-level docs) | T17 | `area:docs` | `cargo doc` builds with no broken intra-doc links. |
+| T19 | Release: `v2` → `main` PR, `release-plz set-version`, path-dep versions, dry run, merge | all above | `solo`, `needs-jordan` | Tags `saola-tokens-v2.0.0` and `saola-theme-v2.0.0` exist and `cargo package --workspace` passes at them. |
+| T20 | File one migration epic per app repo pointing at section 8 | T19 | `area:docs` | Six epics exist, one per app, each linking section 8 at the 2.0.0 tag. |
