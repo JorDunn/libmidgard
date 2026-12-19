@@ -19,7 +19,7 @@ use futures_core::Stream;
 use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask, Watches};
 use saola_tokens::paths::Env;
 use saola_tokens::resolved::Theme;
-use saola_tokens::{load_with, Catalog, Selection, SystemAppearance};
+use saola_tokens::{Catalog, Selection, SystemAppearance};
 use tokio::sync::mpsc;
 
 use crate::{portal, AppearanceEvent, Snapshot, WatchOptions};
@@ -51,10 +51,16 @@ enum Poke {
         mask: EventMask,
         name: Option<OsString>,
     },
-    /// The portal's values when the listener started. Adopted without an
-    /// event: the app's starting theme from `current()` already used them.
-    SystemInitial(SystemAppearance),
-    /// The portal's values after a `SettingChanged`.
+    /// The portal's values: first when the listener starts, then after
+    /// each `SettingChanged`.
+    ///
+    /// The first answer is handled like any change, against a baseline
+    /// resolved with no system preference. So if `current()` timed out and
+    /// fell back while this read succeeds, the app still gets the right
+    /// theme. When `current()` did read the portal, the theme is resolved
+    /// again but compares equal, so nothing is emitted unless the
+    /// no-preference baseline differs; then one redundant `Changed` carries
+    /// the theme the app already has.
     System(SystemAppearance),
     /// The consumer dropped the stream.
     Stop,
@@ -200,7 +206,7 @@ async fn listen_portal(tx: mpsc::UnboundedSender<Poke>) {
         }
     };
     let mut system = portal::read(&proxy).await;
-    if tx.send(Poke::SystemInitial(system)).is_err() {
+    if tx.send(Poke::System(system)).is_err() {
         return;
     }
     while let Some(message) = next(&mut signals).await {
@@ -238,9 +244,8 @@ struct ThemeTarget {
 struct State {
     env: Env,
     system: SystemAppearance,
-    /// The catalog and selection of the last reload, so the portal's first
-    /// answer can be adopted without reading the files again (which could
-    /// swallow a file change still in the queue).
+    /// The catalog and selection of the last reload, for following the
+    /// active theme's file.
     catalog: Catalog,
     selection: Selection,
     theme: Arc<Theme>,
@@ -342,14 +347,6 @@ impl State {
                 self.system = system;
                 Some(true)
             }
-            Poke::SystemInitial(system) => {
-                self.system = system;
-                let loaded = load_with(&self.catalog, &self.selection, &system);
-                if loaded.error.is_none() {
-                    self.theme = Arc::new(loaded.theme);
-                }
-                Some(false)
-            }
         }
     }
 
@@ -404,5 +401,50 @@ impl State {
                 Some(AppearanceEvent::Changed(self.theme.clone()))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use saola_tokens::Mode;
+
+    /// The watcher's first portal answer restyles when it differs from the
+    /// no-preference baseline, so a `current()` that timed out to the
+    /// fallback does not leave the app on the wrong mode.
+    #[test]
+    fn the_first_portal_answer_restyles_a_fallback_start() {
+        let dir =
+            std::env::temp_dir().join(format!("saola-appearance-initial-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("theme.toml"),
+            "theme = \"index\"\nmode = \"auto\"\n",
+        )
+        .unwrap();
+        let env = Env {
+            saola_config_dir: Some(dir.clone().into_os_string()),
+            ..Env::default()
+        };
+        let mut state = State::new(env);
+        let other = match state.theme.mode {
+            Mode::Light => Mode::Dark,
+            Mode::Dark => Mode::Light,
+        };
+        let system = SystemAppearance {
+            color_scheme: Some(other),
+            ..SystemAppearance::default()
+        };
+
+        assert_eq!(state.take(Poke::System(system)), Some(true));
+        match state.reload() {
+            Some(AppearanceEvent::Changed(theme)) => assert_eq!(theme.mode, other),
+            event => panic!("expected Changed, got {event:?}"),
+        }
+        // The same answer again changes nothing.
+        assert_eq!(state.take(Poke::System(system)), Some(true));
+        assert!(state.reload().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

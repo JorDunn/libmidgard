@@ -130,12 +130,73 @@ fn a_burst_of_writes_is_debounced_into_one_changed() {
     let rt = runtime();
     let mut events = watch(tmp.options(false));
 
-    // Three saves well inside one 100 ms window; only the last one counts.
+    // Three saves meant to land inside one 100 ms window; only the last
+    // one counts.
+    let start = Instant::now();
     tmp.write("theme.toml", DARK);
     tmp.write("theme.toml", LIGHT);
     tmp.write("theme.toml", DARK);
-    assert_eq!(expect_changed(&rt, &mut events).mode, Mode::Dark);
-    expect_quiet(&rt, &mut events);
+    let took = start.elapsed();
+
+    if took < BURST_BUDGET {
+        // The writes all landed inside the window opened by the first one,
+        // so the burst must collapse into exactly one event.
+        assert_eq!(expect_changed(&rt, &mut events).mode, Mode::Dark);
+        expect_quiet(&rt, &mut events);
+    } else {
+        // The machine stalled between writes, so they may span two windows
+        // and the strict count proves nothing. Still require that the
+        // watcher settles on the last value.
+        eprintln!("burst writes took {took:?}; checking only the final value");
+        let mut last = None;
+        while let Some(event) = next_within(&rt, &mut events, QUIET) {
+            last = Some(event);
+        }
+        match last {
+            Some(AppearanceEvent::Changed(theme)) => assert_eq!(theme.mode, Mode::Dark),
+            other => panic!("expected a final Changed, got {other:?}"),
+        }
+    }
+}
+
+/// Writes that finish within this time are inside one debounce window by
+/// construction: the window is 100 ms from the first event, and the margin
+/// covers the delay between a write and its inotify event being read.
+const BURST_BUDGET: Duration = Duration::from_millis(50);
+
+/// A bus socket that accepts connections and never answers, as a hung
+/// session bus would. The listener thread holds every stream open.
+fn silent_bus(dir: &std::path::Path) -> String {
+    let path = dir.join("silent-bus");
+    let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for stream in listener.incoming().flatten() {
+            held.push(stream);
+        }
+    });
+    format!("unix:path={}", path.display())
+}
+
+#[test]
+fn current_gives_up_on_a_bus_that_never_answers_within_300_ms() {
+    let _env = lock();
+    let tmp = Tmp::new("silent-bus");
+    std::env::set_var("DBUS_SESSION_BUS_ADDRESS", silent_bus(&tmp.0));
+    tmp.write("theme.toml", "theme = \"classic\"\nmode = \"dark\"\n");
+
+    let start = Instant::now();
+    let loaded = current(&tmp.options(true));
+    let took = start.elapsed();
+
+    // The 250 ms portal timeout must actually be what ends the wait.
+    assert!(
+        took >= Duration::from_millis(200),
+        "current() took only {took:?}"
+    );
+    assert!(took < Duration::from_millis(300), "current() took {took:?}");
+    assert!(loaded.error.is_none(), "{:?}", loaded.error);
+    assert_eq!(loaded.theme.id, "classic");
 }
 
 #[test]
