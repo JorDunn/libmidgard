@@ -1582,7 +1582,11 @@ mode.
   lost.
 - Because v1 `theme-request` work also lands on `dev`, a `dev` → `main` release cut
   after the first v2 task merges would ship half-built v2 to the six apps on 0.x
-  (risk R8). How v1 fixes ship during that window is the owner's call.
+  (risk R8). The owner decided on 2026-12-19: no `dev` → `main` release PR opens until
+  T19. An urgent 0.x fix, or a request a consumer needs before 2.0, takes the hotfix
+  lane (`docs/DISPATCH.md`): a `hotfix/<n>-<slug>` branch off `main`, squash-merged into
+  `main` and released from there as 0.21, 0.22, …; then `main` is merged into `dev`
+  with a merge commit, so the T19 merge stays clean.
 
 ### 7.3 Reaching 2.0.0
 
@@ -1807,7 +1811,7 @@ Task T1 makes that edit; T17 does the same for the style guide.
 | R5 | Many values had no design source (the list under Q11). | Every one was marked **(proposed)**. The owner signed them all off on 2026-12-19 (Q11) from a values sheet, with two outcomes: V39 raised to ink 0.57, and the Classic dark terminal selection kept at `#C671394D`. The theme files in T5 and T6 are no longer gated on sign-off. |
 | R6 | The lock-screen rest scrim is darker than v1's (flat 0.45 in Classic, 0.40 in Index light, 0.55 in Index dark), so the wallpaper reads less clearly at rest, most of all in Index dark. | Accepted by the owner (Q9) so the clock clears 3:1 on any wallpaper; the alphas are the computed minimums rounded up to 0.05 (section 4.4) and are part of the Q11 sign-off. |
 | R7 | Classic's terracotta darkens (`#C67139` → `#A85A28`); the identity shifts slightly. | Needed to meet 4.5:1 for labels; the owner chose it (Q3). |
-| R8 | v2 and v1 work share `dev`, so a `dev` → `main` release between the first v2 merge and T19 would ship half-built v2 to apps on 0.x. | Owner decides how v1 fixes ship in that window (section 7.2). `dev` is levelled with `main` after every release, so the two branches do not drift. |
+| R8 | v2 and v1 work share `dev`, so a `dev` → `main` release between the first v2 merge and T19 would ship half-built v2 to apps on 0.x. Decided 2026-12-19: `dev` releases are held until T19; urgent 0.x fixes take the hotfix lane off `main`, and `main` is merged into `dev` with a merge commit after each one (section 7.2). |
 | R9 | release-plz behaviour with a hand-set 2.0.0 in `git_only` mode is unverified, for both the bumped crates and the new `saola-appearance`, whose first tag is a hand-set 2.0.0. | Dry run on a scratch clone before the merge (section 7.3 step 3). |
 | R10 | Theme files on disk change under a running app at any time; a half-written save could flash a broken theme. | Debounce, then validate; refusal keeps the last good theme (section 2.6, 5.3). |
 | R11 | The semaphore keeps breathing when the user asks for reduced motion (Q4). Someone who needs reduced motion may still find a looping fade unwelcome, and WCAG 2.2.2 asks that blinking content running longer than 5 s can be paused. | The owner chose this. The reduced curve is a quarter as fast and much shallower (section 3.5), opacity only, and only while an agent runs. If it proves a problem, a `semaphore_motion = "static"` key in `theme.toml` is a compatible addition. |

@@ -82,6 +82,9 @@ Answers to the spec's open questions, recorded on issue #48:
   `src/styles/site.css`, not the mockup's `#B5583A`.
 - Rewriting the `CLAUDE.md` rule "three colours, never a fourth" into the spec's role
   vocabulary is approved; T1 makes the edit.
+- Releases from `dev` are held until the 2.0 release (T19, #67). Until then urgent 0.x
+  fixes and requests a consumer needs sooner take a hotfix lane off `main`, and `main`
+  is merged back into `dev` with a merge commit after each one.
 - The 2.0.0 release keeps waiting on T15 (recording the nodetwo.io token file path).
 
 ## Consequences

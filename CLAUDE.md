@@ -36,6 +36,12 @@ on a PR, CI also runs `pr-title`.
   squash commit reaches the changelog). release-plz then opens its `chore: release` PR on
   `main`; the dispatcher squash-merges it once its checks are green and then brings `dev`
   level with `main`.
+- **Until 2.0 ships, `dev` is not released** (decided 2026-12-19): no `dev` → `main`
+  release PR opens before the v2 release task (#67). An urgent 0.x fix, or a
+  theme-request a consumer needs sooner, goes through the hotfix lane: a
+  `hotfix/<issue>-<slug>` branch off `main`, squash-merged into `main` and released from
+  there, then `main` merged back into `dev` with a merge commit. Details: the "Hotfix
+  lane" procedure in `docs/DISPATCH.md`.
 - Dispatching, review, merge and release mechanics: `docs/DISPATCH.md`.
 
 ## Architecture

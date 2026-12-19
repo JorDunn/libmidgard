@@ -17,7 +17,7 @@ jobs:
   # The PR title becomes the squash commit, and release-plz derives the
   # version bump and changelog from it, so it must be a Conventional Commit.
   # Runs on every pull_request event of this workflow (never left pending);
-  # on push to main it is skipped, where it is not required.
+  # on push to main or dev it is skipped, where it is not required.
   pr-title:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest

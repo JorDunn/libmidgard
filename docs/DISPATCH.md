@@ -70,6 +70,29 @@ Comment a worded result on the closed issue. If no graphical session is
 available, say so in that comment instead of skipping silently. A failed
 check becomes a `bug` issue described in words.
 
+## Procedures
+
+### Hotfix lane
+
+For an urgent 0.x fix, or a `theme-request` a consumer needs before 2.0,
+while `dev` releases are held (see Release notes). The main session works
+this lane by hand; the board loop never dispatches it.
+
+1.  The issue body carries the line `Hotfix lane: yes`, and the issue stays
+    in `Backlog` so the ready queue never returns it. When work starts, the
+    main session assigns itself and sets `In Progress`.
+2.  Cut `hotfix/<issue>-<slug>` from `origin/main`. Run the gate as usual.
+3.  Open a PR into `main`. Its title is the Conventional Commit and its body
+    says `Closes #<n>`. Squash-merge it on green.
+4.  release-plz opens or updates its `chore: release` PR on `main`;
+    squash-merge it on green and confirm the tags with
+    `git fetch --tags origin`.
+5.  Bring `main` back into `dev`: open a PR from `main` (or from a
+    `sync/main-into-dev-<date>` branch cut at `main`'s head) into `dev`, and
+    merge it with a merge commit, never a squash, so `dev` keeps `main`'s
+    history and the final `dev` → `main` merge stays clean. The `dev`
+    ruleset allows merge commits for this.
+
 ## Sibling repos
 
 | Repo                  | Path                      | Worked by     |
@@ -78,9 +101,15 @@ check becomes a `bug` issue described in words.
 
 ## Release notes
 
+-   **Releases from `dev` are held until 2.0** (Jordan, 2026-12-19). No
+    `dev` → `main` release PR is opened until the v2 release task T19
+    (#67); until then release triggers open nothing and changes collect on
+    `dev`. After 2.0 ships the hold ends and the normal `dev` → `main` flow
+    applies. The hotfix lane (Procedures) stays available either way.
 -   Consumers pin saola-theme by release tag, so a change reaches them when
-    its tag exists. `theme-request` issues still close at merge (`Closes
-    #n`); the release comments the tag on the epic as usual.
+    its tag exists. `theme-request` issues close at merge (`Closes #n`). A
+    request a consumer needs before 2.0 goes through the hotfix lane, since
+    a merge into `dev` does not ship until 2.0.
 -   release-plz runs only on `main`, in `git_only` mode: versions come from
     git tags, not crates.io. Config is `release-plz.toml`; the workflow is
     `.github/workflows/release-plz.yml`. Never bump a version or edit a
