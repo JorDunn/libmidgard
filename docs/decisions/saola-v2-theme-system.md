@@ -2,8 +2,8 @@
 
 **Date:** 2026-12-12
 **Status:** accepted in outline by the owner; details in
-[`docs/saola-v2/SPEC.md`](../saola-v2/SPEC.md). Q1 to Q10 decided by the owner on
-2026-12-19 (recorded on issue #48); Q11, the sign-off of the proposed values, pending.
+[`docs/saola-v2/SPEC.md`](../saola-v2/SPEC.md). Q1 to Q11 all decided by the owner on
+2026-12-19 (recorded on issue #48); owner decisions complete.
 
 ## Context
 
@@ -71,8 +71,12 @@ Answers to the spec's open questions, recorded on issue #48:
 - **Q9 (changed)** The lock-screen rest scrim is raised so the clock clears 3:1 on any
   wallpaper (proposed flat alphas: Classic 0.45, Index light 0.40, Index dark 0.55).
 - **Q10 (changed)** `saola-appearance` starts at 2.0.0.
-- **Q11 (open)** The proposed values, listed in spec section 10, are reviewed later on
-  a values sheet; that sign-off closes T0 and gates T5 and T6.
+- **Q11 (approved)** All proposed values, listed in spec section 10, are approved as
+  listed, with two outcomes. **V39:** Classic paper `text.tertiary` and `placeholder`
+  rise from ink 0.56 to 0.57, because 0.56 is 4.54:1 on `surface.base` but only 4.46:1
+  on `surface.sunken`, below rule A1's 4.5:1. **V33:** the Classic dark terminal
+  selection stays v1 terracotta `#C671394D` on purpose, the one place v1's terracotta
+  survives. These values had no design source; the owner approved them on 2026-12-19.
 - Index light `category.c1` is `#AD5438`, the value nodetwo.io ships in
   `src/styles/site.css`, not the mockup's `#B5583A`.
 - Rewriting the `CLAUDE.md` rule "three colours, never a fourth" into the spec's role
