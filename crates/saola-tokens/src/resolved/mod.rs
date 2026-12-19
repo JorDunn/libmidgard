@@ -20,8 +20,13 @@ pub use ground::{
 };
 pub use sizes::{Sizes, SIZES};
 
+use std::sync::OnceLock;
+
 use crate::schema::{self, Case, Easing, Families, FamilyRole};
 use crate::{AnsiColors, Chrome, Color, Mode, Terminal, ThemeError, ThemeFile};
+
+/// The source of the built-in Index theme, embedded from `themes/index.toml`.
+pub const INDEX_TOML: &str = include_str!("../../themes/index.toml");
 
 /// What to resolve a theme file for: the effective mode and whether the
 /// effective reduced-motion preference is on.
@@ -29,6 +34,13 @@ use crate::{AnsiColors, Chrome, Color, Mode, Terminal, ThemeError, ThemeFile};
 pub struct ResolveOptions {
     pub mode: Mode,
     pub reduce_motion: bool,
+}
+
+/// Index in light mode, as spec section 5.4 says.
+impl Default for Theme {
+    fn default() -> Self {
+        Theme::index(Mode::Light)
+    }
 }
 
 /// One theme in one mode, every derived role filled.
@@ -100,6 +112,24 @@ impl Theme {
             terminal: resolve_terminal(&map.terminal, terminal)?,
             sizes: SIZES,
         })
+    }
+
+    /// The built-in Index theme (`themes/index.toml`) in `mode`, with
+    /// reduced motion off. For reduced motion, resolve [`INDEX_TOML`]
+    /// yourself with [`Theme::resolve`].
+    pub fn index(mode: Mode) -> Theme {
+        static FILE: OnceLock<ThemeFile> = OnceLock::new();
+        let file = FILE.get_or_init(|| {
+            ThemeFile::from_toml_str(INDEX_TOML).expect("the embedded Index theme loads (tested)")
+        });
+        Theme::resolve(
+            file,
+            ResolveOptions {
+                mode,
+                reduce_motion: false,
+            },
+        )
+        .expect("the embedded Index theme resolves in both modes (tested)")
     }
 
     /// The ground a widget in context `c` sits on.
