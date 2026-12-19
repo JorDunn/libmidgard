@@ -34,6 +34,7 @@
 mod color;
 mod palette;
 pub mod resolved;
+pub mod rules;
 pub mod schema;
 mod tokens;
 mod warning;
@@ -50,7 +51,7 @@ pub use tokens::{
     AnsiColors, FontSizes, FontWeights, Motion, Paddings, Radii, Shadow, Shadows, Sizes, Terminal,
     Typography,
 };
-pub use warning::Warning;
+pub use warning::{Unit, Warning};
 
 /// A complete Saola theme: the color identity, both on-surface role sets,
 /// scrims, and every other structured token group.
