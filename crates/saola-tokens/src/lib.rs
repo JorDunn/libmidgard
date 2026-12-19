@@ -33,7 +33,9 @@
 
 mod color;
 mod palette;
+pub mod schema;
 mod tokens;
+mod warning;
 
 use std::path::Path;
 
@@ -41,10 +43,12 @@ use serde::{Deserialize, Serialize};
 
 pub use color::{Color, ColorParseError};
 pub use palette::{Chrome, GradientStop, OnSurface, Palette, Scrim, ScrimGradient, Surface};
+pub use schema::{Mode, ThemeFile, ThemeSource};
 pub use tokens::{
     AnsiColors, FontSizes, FontWeights, Motion, Paddings, Radii, Shadow, Shadows, Sizes, Terminal,
     Typography,
 };
+pub use warning::Warning;
 
 /// A complete Saola theme: the color identity, both on-surface role sets,
 /// scrims, and every other structured token group.
@@ -174,6 +178,65 @@ pub enum ThemeError {
     Parse(#[from] toml::de::Error),
     #[error("failed to serialize theme to TOML: {0}")]
     Serialize(#[from] toml::ser::Error),
+    /// The file has no `schema` key (or one below 2): a Saola v1 theme.
+    #[error(
+        "this is a Saola v1 theme file (no `schema = 2` key); Saola v2 cannot read it \
+         and does not convert it: see section 8 of docs/saola-v2/SPEC.md"
+    )]
+    V1File,
+    /// The file's schema major is newer than this library reads.
+    #[error("theme schema {found} is newer than the supported schema {supported}")]
+    SchemaTooNew { found: i64, supported: u32 },
+    /// A required key or table is absent (after `extends` merging).
+    #[error("missing required key `{path}`")]
+    MissingKey { path: String },
+    /// A value has the wrong type or breaks the value grammar.
+    #[error("invalid value at `{path}`: {reason}")]
+    InvalidValue { path: String, reason: String },
+    /// An `@name` reference names no `[palette]` entry.
+    #[error("`{path}` references `@{name}`, which is not in [palette]")]
+    UnresolvedReference { path: String, name: String },
+    /// A theme file's `id` differs from its file stem.
+    #[error("theme id `{id}` does not match the file name `{stem}.toml`")]
+    IdMismatch { id: String, stem: String },
+    /// The theme named by `extends` was not supplied or not found.
+    #[error("theme `{id}` extends `{extends}`, which was not found")]
+    ExtendsNotFound { id: String, extends: String },
+    /// A theme names itself in `extends`.
+    #[error("theme `{id}` extends itself")]
+    ExtendsSelf { id: String },
+    /// `extends` is one level only: the parent may not extend anything.
+    #[error(
+        "theme `{id}` extends `{parent}`, which extends `{grandparent}`; \
+         extends is one level only"
+    )]
+    ExtendsChain {
+        id: String,
+        parent: String,
+        grandparent: String,
+    },
+    /// A ground's `extends` names no ground of the same file.
+    #[error("ground `{ground}` extends `{extends}`, which is not a ground of this theme")]
+    GroundExtendsNotFound { ground: String, extends: String },
+    /// A ground names itself in `extends`.
+    #[error("ground `{ground}` extends itself")]
+    GroundExtendsSelf { ground: String },
+    /// Ground `extends` is one level only.
+    #[error(
+        "ground `{ground}` extends `{parent}`, which extends `{grandparent}`; \
+         extends is one level only"
+    )]
+    GroundExtendsChain {
+        ground: String,
+        parent: String,
+        grandparent: String,
+    },
+    /// A mode maps a context to a ground that does not exist.
+    #[error("`{path}` names ground `{ground}`, which does not exist")]
+    UnknownGround { path: String, ground: String },
+    /// A mode names a terminal palette that does not exist.
+    #[error("`{path}` names terminal `{terminal}`, which does not exist")]
+    UnknownTerminal { path: String, terminal: String },
 }
 
 #[cfg(test)]
