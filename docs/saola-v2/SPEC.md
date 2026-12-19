@@ -35,13 +35,15 @@ restyled site's `nodetwo_io/src/styles/site.css` (section 4.6).
 
 ### What Saola fixes, and what a theme may change
 
-The split comes from the owner and governs every section below.
+The split comes from the owner and governs every section below. Contrast, colours and
+similar choices belong to the theme author (decided 2026-12-19): Saola measures
+contrast and reports it, and never refuses a theme for it.
 
 | Saola fixes (every theme, every mode) | A theme may change |
 |---|---|
 | Role names (section 3) and what each role means | Every color |
 | Layout sizes: panel heights, widths, gaps, hit targets, row heights, paddings | Type: families, sizes, weights, tracking, case |
-| Accessibility minimums: contrast, focus visibility, touch targets (`design/TOUCH.md`), reduced motion | Geometry: radii, borders, stroke widths, icon stroke |
+| Accessibility behaviour: focus visibility, touch targets (`design/TOUCH.md`), reduced motion. Contrast is not fixed: it is measured and reported (section 4.4) | Geometry: radii, borders, stroke widths, icon stroke |
 | Behaviour: what may animate, notification timing, the session semaphore's breathing split, popover rules, the marquee | Elevation: shadows and outlines |
 | The two contexts (shell, window) and the two modes (light, dark) | Motion: durations, easing, travel distances |
 
@@ -59,9 +61,11 @@ The split comes from the owner and governs every section below.
 4. **Theme files are the source of truth.** `themes/index.toml` and
    `themes/classic.toml` are the canonical values, embedded in `saola-tokens` with
    `include_str!`. The v1 chain (JSON → hand-written Rust → regenerated TOML) ends.
-5. **Accessibility is checked, not promised.** `saola-tokens` carries the contrast
-   rules as code; both built-in themes pass them in both modes, and a user theme that
-   fails them is refused (section 2.6).
+5. **Contrast is measured and reported, not enforced.** `saola-tokens` carries the
+   contrast rules (A1 to A14) as code. A theme that fails one loads with a warning that
+   names the rule and the measured contrast; it is never refused (sections 2.6 and
+   4.4). This holds for every theme, the built-ins included. The built-ins' values were
+   chosen to meet the rules, and nothing enforces that.
 6. **One canonical style guide.** `design/SAOLA-STYLE-GUIDE.md` in this repo, linked
    (not copied) from every app.
 
@@ -564,14 +568,20 @@ Loading a theme runs, in order: parse, `extends` merge, reference resolution, mo
 mapping checks (every mode names existing grounds and a terminal), required-role
 checks, then the accessibility rules in section 4.4 for every ground in use.
 
-- The built-ins are tested against all rules in `cargo test` (both modes, both
-  contexts). A failing built-in is a build failure, not a runtime warning.
-- A user theme that breaks a **hard rule** (any text, focus or control-boundary
-  minimum) is **refused**: the loader returns the error, the app keeps its current
-  theme (or Index, at start-up), and the error is reported through the live channel
-  (section 5.4). Accessibility is part of what Saola fixes; a theme is not allowed to
-  opt out of it.
-- Warnings (unknown keys, a category pair closer than ΔE 20) never block loading.
+- **Errors refuse a theme.** A schema or parse error (a bad value, a missing required
+  role, an unresolved reference, a mode that names a missing ground, `schema` too
+  new) is refused: the loader returns the error, the app keeps its current theme (or
+  Index, at start-up), and the error is reported through the live channel (section
+  5.4).
+- **Contrast rules never refuse a theme.** The rules A1 to A14 (section 4.4) are
+  advisory. A failure is a warning that names the rule and the measured contrast, and
+  the theme loads. Contrast is the theme author's call (decided 2026-12-19). This
+  applies to every theme, including Index and Classic.
+- Warnings never block loading: unknown keys, any A1 to A14 failure, a category pair
+  closer than ΔE 20. They are reported through the same live channel as errors.
+- `cargo test` runs the rules over the built-ins in all four combinations and checks
+  that the rules work (a value edited below a minimum produces the right warning). It
+  does not fail because a built-in has a warning.
 
 ---
 
@@ -658,7 +668,7 @@ every theme).
 | `status.info`, `status.success`, `status.warning`, `status.danger` | Marks, icons, badge fills, and text in that status | required |
 | `status.on_info` … `status.on_danger` | Text on a status fill | `surface.base` |
 
-One value per status serves as both mark and text, so every status value must clear
+One value per status serves as both mark and text, so every status value should clear
 **4.5:1** against `surface.base` and `surface.raised` (stricter than the 3:1 a mark
 alone needs). This keeps the role list short; if a future theme needs separate mark
 and text values, `status.<x>_text` is a compatible addition (derived from
@@ -690,10 +700,11 @@ The wallpaper never changes between shell states; only the scrim does (v1 rule, 
 
 v1's rest gradient (0.18 at the top, 0.02 at 0.34, 0.34 at the bottom) left the clock
 on an almost clear band, which fails 3:1 on any bright wallpaper. The owner decided
-(Q9) that the clock must clear 3:1 on any wallpaper, so every stop is raised to at
-least the theme's computed minimum (rule A12, section 4.4). Because the clock may sit
-anywhere in that band depending on screen height, no stop may fall below the minimum,
-so the built-in rest scrims become flat. A theme may still make the edges heavier
+(Q9) that the clock should clear 3:1 on any wallpaper, so the built-in stops are
+raised to at least the computed minimum (rule A12, section 4.4, guidance for authors).
+Because the clock may sit anywhere in that band depending on screen height, no stop
+should fall below the minimum for that goal to hold, so the built-in rest scrims become
+flat. The alphas are the theme author's call. A theme may still make the edges heavier
 than the middle.
 
 #### The session semaphore, mapped
@@ -1039,8 +1050,9 @@ addition to the file-level `extends`.
 
 v1's identity terracotta `#C67139` with an ivory label measures **3.57:1**. v1's test
 only asked 3:1 ("large text"), but every label on it is 13 to 13.5 px, which is normal
-text and needs 4.5:1. Saola v2 fixes that minimum, so Classic cannot keep both
-`#C67139` and ivory labels.
+text and would need 4.5:1. Rule A3 reports that as a warning. The owner chose to meet
+it rather than carry a warning, so Classic does not keep both `#C67139` and ivory
+labels.
 
 The proposed fix keeps ivory labels and darkens the fill to **`#A85A28`**: 5.01:1 with
 ivory, 3.93:1 against ink as a mark, 5.01:1 against ivory as a focus ring, ΔE 10 from
@@ -1073,25 +1085,30 @@ v1 values, unchanged:
 - Classic-only rules carried in Part II of the style guide: the serif appears at most
   twice per screen and never in the bar; one terracotta element per surface.
 
-### 4.4 The accessibility rules (Saola-fixed, checked in code)
+### 4.4 The contrast rules (advisory, checked in code)
 
-`saola_tokens::rules::check(&Theme) -> Vec<Violation>` runs these for both contexts of
-a resolved theme. Built-ins are tested in all four combinations.
+`saola_tokens::rules::check(&Theme) -> Vec<Warning>` runs these for both contexts of a
+resolved theme. Every rule is **advisory** (decided 2026-12-19): a theme that fails one
+loads, and the loader reports a warning that names the rule and the measured contrast,
+for example `A3: control.rest_text on control.rest is 3.57:1, minimum 4.5:1`. No rule
+refuses a theme (section 2.6). This applies to every theme, the built-ins included:
+their values were chosen to meet the rules, and nothing enforces that. A theme author
+may knowingly accept a warning.
 
-| # | Rule | Minimum | Hard |
+| # | Rule | Advisory minimum | Output |
 |---|---|---|---|
-| A1 | `text.primary`, `secondary`, `tertiary`, `placeholder` on `surface.base`, `raised`, `sunken` | 4.5:1 | yes |
-| A2 | `control.rest_text` on `control.rest` (composited on base) | 4.5:1 | yes |
-| A3 | `on_active` on `active`; `on_selection` on `selection`; `on_<status>` on `status.<x>` | 4.5:1 | yes |
-| A4 | `interaction.accent_text` and each `status.<x>` on base and raised | 4.5:1 | yes |
-| A5 | `interaction.focus` on base, and on `selection` where the ring offset is ≤ 0 | 3:1 | yes |
-| A6 | `control.border` on base | 3:1 | yes |
-| A7 | `interaction.active` on base (toggle-on track, slider fill) | 3:1 | yes |
-| A8 | `category.c1..c3` on base | 3:1 | yes |
-| A9 | `stroke.ring` ≥ 2 and `stroke.window_border` ≥ 2 | 2 px | yes |
-| A10 | `type.bar.size` ≥ 13; every type size ≥ 11 | | yes |
-| A11 | Status hues mutually ΔE ≥ 25; each ΔE ≥ 20 from `active` when `active` is not neutral | | yes |
-| A12 | `text.primary` over `scrim.boot`, `shutdown`, `lock_awake` laid over the worst-case wallpaper (pure white for a dark tint, pure black for a light one); and `text.primary` (the clock) over every stop of `scrim.lock_rest` on the same worst-case wallpaper | 4.5:1; 3:1 for `lock_rest` (the clock is large text) | yes |
+| A1 | `text.primary`, `secondary`, `tertiary`, `placeholder` on `surface.base`, `raised`, `sunken` | 4.5:1 | warning |
+| A2 | `control.rest_text` on `control.rest` (composited on base) | 4.5:1 | warning |
+| A3 | `on_active` on `active`; `on_selection` on `selection`; `on_<status>` on `status.<x>` | 4.5:1 | warning |
+| A4 | `interaction.accent_text` and each `status.<x>` on base and raised | 4.5:1 | warning |
+| A5 | `interaction.focus` on base, and on `selection` where the ring offset is ≤ 0 | 3:1 | warning |
+| A6 | `control.border` on base | 3:1 | warning |
+| A7 | `interaction.active` on base (toggle-on track, slider fill) | 3:1 | warning |
+| A8 | `category.c1..c3` on base | 3:1 | warning |
+| A9 | `stroke.ring` ≥ 2 and `stroke.window_border` ≥ 2 | 2 px | warning |
+| A10 | `type.bar.size` ≥ 13; every type size ≥ 11 | | warning |
+| A11 | Status hues mutually ΔE ≥ 25; each ΔE ≥ 20 from `active` when `active` is not neutral | | warning |
+| A12 | `text.primary` over `scrim.boot`, `shutdown`, `lock_awake` laid over the worst-case wallpaper (pure white for a dark tint, pure black for a light one); and `text.primary` (the clock) over every stop of `scrim.lock_rest` on the same worst-case wallpaper | 4.5:1; 3:1 for `lock_rest` (the clock is large text) | warning |
 | A13 | Category hues mutually ΔE ≥ 20 | | warning |
 | A14 | Terminal: `foreground` and normal red..cyan on `background` ≥ 4.5; bright red..cyan ≥ 3.0 | | warning |
 
@@ -1099,20 +1116,22 @@ Measured for A12 (worst-case wallpaper, `lock_awake`): Classic 5.62, Index light
 Index dark 4.67 at the raised 0.64. `launcher`, `overview`, `capture`, `modal` carry
 no text on the scrim itself (their text sits on an opaque surface), so A12 skips them.
 
-**The lock rest scrim (Q9).** v1's rest gradient is 0.02 behind the clock, which
-gives 1.03:1 to 1.16:1 on the worst-case wallpaper in every theme. The owner decided
-(Q9, 2026-12-19) to raise it so the clock clears 3:1 (WCAG large text) on any
-wallpaper. The arithmetic, per ground that draws the lock screen (the shell ground):
+**The lock rest scrim (Q9).** A12 is the theme author's call: a theme may set any
+scrim alpha, and a low one produces a warning, not a refusal. The arithmetic below is
+guidance for authors. v1's rest gradient is 0.02 behind the clock, which gives 1.03:1
+to 1.16:1 on the worst-case wallpaper in every theme. The owner chose (Q9, 2026-12-19)
+to raise the built-ins so the clock clears 3:1 (WCAG large text) on any wallpaper. The
+arithmetic, per ground that draws the lock screen (the shell ground):
 
 1. Composite the scrim over the worst-case wallpaper per sRGB channel:
    `bg = α × tint + (1 − α) × wallpaper`, with `α` stored as `round(α × 255) / 255`.
 2. Take the relative luminance `L` of `bg` and of the clock color (WCAG 2.x).
-3. Contrast is `(L_lighter + 0.05) / (L_darker + 0.05)`; it must be at least 3.
+3. Contrast is `(L_lighter + 0.05) / (L_darker + 0.05)`; A12 wants at least 3.
 
 For light clock text the background must satisfy `L_bg ≤ (L_text + 0.05) / 3 − 0.05`;
 for dark clock text, `L_bg ≥ 3 × (L_text + 0.05) − 0.05`.
 
-| Theme, mode | Tint | Clock (`L`) | Worst wallpaper | Needed `L_bg` | Minimum α | Proposed α | `bg` at proposed α (`L`) | Contrast |
+| Theme, mode | Tint | Clock (`L`) | Worst wallpaper | Wanted `L_bg` | Minimum α | Proposed α | `bg` at proposed α (`L`) | Contrast |
 |---|---|---|---|---|---|---|---|---|
 | Classic, light and dark (`ink-shell` in both) | `#0C0A00` | `#FFFFF0` (0.9907) | white | ≤ 0.2969 | 0.436 (byte 111) | **0.45** | `#91918C` (0.2816) | (0.9907 + 0.05) / (0.2816 + 0.05) = **3.14** |
 | Index light | `#FFFFFF` | `#000000` (0.0000) | black | ≥ 0.1000 | 0.349 (byte 90, as 0.35 rounds to byte 89 and gives 2.99) | **0.40** | `#666666` (0.1329) | (0.1329 + 0.05) / (0.0000 + 0.05) = **3.66** |
@@ -1759,7 +1778,7 @@ live.
    hues; a destructive action is still `active` plus wording.
 3. Status and category: when to use each, the "not the same mark kind in one view"
    rule, the session semaphore mapping and breathing split.
-4. Accessibility: the A1 to A14 table, focus visibility, touch targets (links
+4. Contrast: the A1 to A14 table (advisory warnings), focus visibility, touch targets (links
    `TOUCH.md`), reduced motion behaviour (including the semaphore's gentler breathing,
    which does not stop), tabular numerals, minimum type sizes.
 5. Layout sizes: the fixed `SIZES` table (v1 section 4 "Sizes", unchanged values).
@@ -1810,7 +1829,7 @@ Task T1 makes that edit; T17 does the same for the style guide.
 | R4 | All six apps need tokio for `live`. | The panel uses it already; each app's migration starts by checking. Without tokio, an app can call `load` once and miss live updates. |
 | R5 | Many values had no design source (the list under Q11). | Every one was marked **(proposed)**. The owner signed them all off on 2026-12-19 (Q11) from a values sheet, with two outcomes: V39 raised to ink 0.57, and the Classic dark terminal selection kept at `#C671394D`. The theme files in T5 and T6 are no longer gated on sign-off. |
 | R6 | The lock-screen rest scrim is darker than v1's (flat 0.45 in Classic, 0.40 in Index light, 0.55 in Index dark), so the wallpaper reads less clearly at rest, most of all in Index dark. | Accepted by the owner (Q9) so the clock clears 3:1 on any wallpaper; the alphas are the computed minimums rounded up to 0.05 (section 4.4) and are part of the Q11 sign-off. |
-| R7 | Classic's terracotta darkens (`#C67139` → `#A85A28`); the identity shifts slightly. | Needed to meet 4.5:1 for labels; the owner chose it (Q3). |
+| R7 | Classic's terracotta darkens (`#C67139` → `#A85A28`); the identity shifts slightly. | Chosen to meet 4.5:1 for labels (rule A3, advisory); the owner chose it (Q3). |
 | R8 | v2 and v1 work share `dev`, so a `dev` → `main` release between the first v2 merge and T19 would ship half-built v2 to apps on 0.x. Decided 2026-12-19: `dev` releases are held until T19; urgent 0.x fixes take the hotfix lane off `main`, and `main` is merged into `dev` with a merge commit after each one (section 7.2). |
 | R9 | release-plz behaviour with a hand-set 2.0.0 in `git_only` mode is unverified, for both the bumped crates and the new `saola-appearance`, whose first tag is a hand-set 2.0.0. | Dry run on a scratch clone before the merge (section 7.3 step 3). |
 | R10 | Theme files on disk change under a running app at any time; a half-written save could flash a broken theme. | Debounce, then validate; refusal keeps the last good theme (section 2.6, 5.3). |
@@ -1825,7 +1844,7 @@ The owner answered Q1 to Q11 on 2026-12-19 (recorded on issue #48). None is open
 |---|---|---|---|
 | Q1 | Index `interaction.active`: monochrome (foreground fill) or terracotta? | Monochrome, matching the site's focus, selection and buttons; terracotta stays a category. | **Monochrome**, as drafted. |
 | Q2 | Semaphore mapping changes Classic's state colors (done turns sage, subagents turns blue, idle becomes a grey ring). Accept, or keep v1's five hues as a Classic-only special case? | Accept the mapping. | **Accept the mapping**, as drafted. |
-| Q3 | Classic terracotta fails 4.5:1 under ivory labels. (a) darken to `#A85A28`; (b) keep `#C67139` and use ink labels on it (5.50:1), breaking "terracotta takes ivory"; (c) keep both and record an exception, which contradicts "Saola fixes contrast". | (a) | **(a) darken to `#A85A28`**, as drafted. |
+| Q3 | Classic terracotta fails 4.5:1 under ivory labels. (a) darken to `#A85A28`; (b) keep `#C67139` and use ink labels on it (5.50:1), breaking "terracotta takes ivory"; (c) keep both and record an exception, which Saola now allows, since contrast is advisory (2026-12-19), but the owner declined it. | (a) | **(a) darken to `#A85A28`**, as drafted. |
 | Q4 | Reduced motion and the semaphore: is a centre hole the right static stand-in for breathing? | Centre hole. | **Changed: no centre hole.** The semaphore still breathes under reduced motion, but gentler: `breathe_reduced`, 4.8 s, opacity 0.70 to 1 (proposed; section 3.5, risk R11). |
 | Q5 | Merge `v2` into `main` with a merge commit (keeps per-task changelog lines) as a one-off exception to squash-only? | Yes, merge commit. | **Merge commit**, as drafted (section 7.3 step 4). Since issue #69 the work is on `dev`, and every `dev` → `main` release PR merges with a merge commit, so no exception is needed. |
 | Q6 | Should Saola ever write the system `color-scheme` (so GTK and Qt apps follow a Saola mode switch), for example from a future settings app? | Not in 2.0. | **Changed: yes, in 2.0.** `saola-appearance` gets a write API (section 5.5, task T21). |
@@ -1892,7 +1911,7 @@ keeps its number, so it sits after T20 even though T14 and T19 wait on it.
 | T4 | `saola-tokens`: `Theme`, `Ground`, derivation rules, `Sizes`/`BEHAVIOUR` constants (including `breathe_reduced`), reduced-motion resolution, the `dialog_title` type role, `scrim.lock_rest` as three stop alphas | T3 | `area:tokens`, `lock:tokens`, `model:opus` | A test resolves a minimal file and checks every derived role against its rule; under reduced motion durations are 0 and the semaphore curve is `breathe_reduced` (4800 ms, floor 0.70), not static. |
 | T5 | `themes/index.toml`, embedded built-in | T4, T0 | `area:tokens`, `lock:tokens` | `Theme::index(Light)` and `(Dark)` resolve and pass `rules::check`. |
 | T6 | `themes/classic.toml`, embedded built-in; delete `themes/saola.toml`, retire `design/saola-tokens.json` | T4, T0 | `area:tokens`, `lock:tokens` | `Theme::classic(Light)` equals v1 values in every role except those section 4.3 marks as changed. |
-| T7 | `saola-tokens::rules`: A1 to A14 as code, run over both built-ins in all four combinations | T5, T6 | `area:tokens` | `cargo test -p saola-tokens` fails if any built-in value is edited below its minimum, including a `lock_rest` stop below the section 4.4 minimum (3:1 for the clock). |
+| T7 | `saola-tokens::rules`: A1 to A14 as code that reports warnings (never refusals), run over both built-ins in all four combinations | T5, T6 | `area:tokens` | `cargo test -p saola-tokens` shows `rules::check` reports a warning naming the rule and the measured contrast when a value is edited below its minimum, including a `lock_rest` stop below the section 4.4 minimum (3:1 for the clock), and that no warning ever makes a theme fail to load. Built-in warnings do not fail the tests. |
 | T8 | `saola-tokens`: `paths::config_dir`, `Catalog` search path, `Selection`, `load()` with fallback | T4 | `area:tokens` | Tests with temp `SAOLA_CONFIG_DIR`/`XDG_*` find user, data-dir and built-in themes in order; reserved ids are ignored. |
 | T9 | New crate `saola-appearance` at version 2.0.0: inotify, portal, debounce, `current()`, `watch()`. Dependency set (zbus, inotify, tokio, futures-core) approved up front by the owner on 2026-12-19 | T8 | `area:tokens`, `model:opus` | An integration test edits `theme.toml` in a temp dir and receives exactly one `Changed`; without a bus, `current()` returns within 300 ms. |
 | T10 | `saola-theme`: migrate `convert.rs` (interner, `font`, `to_iced_theme(t, Chrome)`) | T5 | `area:style`, `lock:tokens` | `grep -c Box::leak` over the crate is 1; a test calls `ui_font` 1000 times and the interner holds one entry. |
