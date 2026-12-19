@@ -3,12 +3,9 @@ The PR title is the Conventional Commit, e.g. `feat: add the split divider style
 It becomes the squash commit and the changelog line; CI checks it.
 A `BREAKING CHANGE:` footer goes at the end of this body.
 
-Use `Closes #<n>` for an ordinary task.
-Use `Refs #<n>` for a `theme-request`: that issue stays open until the release
-tag that ships it exists (docs/DISPATCH.md, "Release").
+Use `Closes #<n>` for every task, `theme-request` issues included.
 -->
 
-<!-- `Closes #<n>` for a task, `Refs #<n>` for a theme-request. -->
 Closes #
 
 ## What and why
