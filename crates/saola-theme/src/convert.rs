@@ -19,11 +19,53 @@
 //! - [`leak_font_name`] + the [`ui_font`]/[`display_font`]/[`mono_font`]
 //!   helpers — `iced::Font::with_name` demands a `&'static str`, but our
 //!   font family names are `String`s loaded from theme data. The only safe
-//!   way to make a runtime string live forever is to leak it. The leak is
-//!   deliberate, tiny (a few bytes per theme load), and isolated to this
-//!   module so nothing else in the crate needs to think about it.
+//!   way to make a runtime string live forever is to leak it. Names go
+//!   through a private interner: each distinct family name is leaked once
+//!   per process and reused, so calling a font helper in `view()` is cheap.
+//!   The leak is isolated to this module.
+//! - [`resolved`] — the same bridges for the v2 `saola_tokens::resolved::Theme`
+//!   (`to_iced_theme(t, Chrome)`, `font(t, TypeRole)` and the family helpers).
+
+use std::collections::HashSet;
+use std::sync::{Mutex, OnceLock};
 
 use saola_tokens::Theme;
+
+/// Set of font-family names already leaked, so each distinct name is leaked
+/// once per process however often a font helper runs.
+#[derive(Default)]
+struct Interner {
+    names: HashSet<&'static str>,
+}
+
+impl Interner {
+    /// The crate's only leak.
+    fn intern(&mut self, name: &str) -> &'static str {
+        if let Some(existing) = self.names.get(name) {
+            return existing;
+        }
+        let leaked: &'static str = Box::leak(name.to_owned().into_boxed_str());
+        self.names.insert(leaked);
+        leaked
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.names.len()
+    }
+}
+
+fn interner() -> &'static Mutex<Interner> {
+    static NAMES: OnceLock<Mutex<Interner>> = OnceLock::new();
+    NAMES.get_or_init(Default::default)
+}
+
+/// Turn a family name into the `&'static str` `iced::Font::with_name`
+/// requires. Each distinct name is leaked once per process; later calls
+/// return the same string, so calling a font helper in `view()` is cheap.
+fn intern_font_name(name: &str) -> &'static str {
+    interner().lock().expect("font interner").intern(name)
+}
 
 /// Conversion from `saola_tokens::Color` into `iced::Color`.
 ///
@@ -152,13 +194,11 @@ pub fn to_iced_theme(theme: &Theme) -> iced::Theme {
 }
 
 /// Turn a runtime font-family name into the `&'static str` that
-/// `iced::Font::with_name` requires, by leaking it.
-///
-/// Each call leaks the string's bytes for the lifetime of the process —
-/// call once per theme load (e.g. in `main`, or cache the resulting
-/// `Font`s in your application state), not once per frame.
+/// `iced::Font::with_name` requires. Interned: each distinct name is leaked
+/// once per process, so repeated calls are cheap. Kept for v1 callers;
+/// prefer [`resolved::font`].
 pub fn leak_font_name(name: &str) -> &'static str {
-    Box::leak(name.to_owned().into_boxed_str())
+    intern_font_name(name)
 }
 
 /// Map a CSS-numeric font weight (100..=900) onto iced's nearest named
@@ -181,8 +221,8 @@ fn iced_weight(weight: u16) -> iced::font::Weight {
 /// The UI face (`typography.family_ui`, IBM Plex Sans in the built-in theme)
 /// at `weight.medium` — the default for everything you scan: panel/bar text,
 /// body, row titles (the style guide's hard rule is Sans **500** for all of
-/// these; use [`ui_font_regular`] only for the explicitly-400 roles). Leaks
-/// the family name — see [`leak_font_name`].
+/// these; use [`ui_font_regular`] only for the explicitly-400 roles). The
+/// family name is interned — see [`leak_font_name`].
 ///
 /// Numerals: use this face for clocks/percentages too — IBM Plex's default
 /// figures are already tabular (equal-width digits, no reflow), so no
@@ -191,48 +231,130 @@ fn iced_weight(weight: u16) -> iced::font::Weight {
 pub fn ui_font(theme: &Theme) -> iced::Font {
     iced::Font {
         weight: iced_weight(theme.typography.weight.medium),
-        ..iced::Font::with_name(leak_font_name(&theme.typography.family_ui))
+        ..iced::Font::with_name(intern_font_name(&theme.typography.family_ui))
     }
 }
 
 /// The UI face at `weight.regular` — secondary row text, metadata, and the
-/// launcher input, per the style guide's scale. Leaks the family name — see
+/// launcher input, per the style guide's scale. The family name is interned — see
 /// [`leak_font_name`].
 pub fn ui_font_regular(theme: &Theme) -> iced::Font {
     iced::Font {
         weight: iced_weight(theme.typography.weight.regular),
-        ..iced::Font::with_name(leak_font_name(&theme.typography.family_ui))
+        ..iced::Font::with_name(intern_font_name(&theme.typography.family_ui))
     }
 }
 
 /// The display face (`typography.family_display`, IBM Plex Serif) at
-/// `weight.display` as an `iced::Font`. Leaks the family name — see
+/// `weight.display` as an `iced::Font`. The family name is interned — see
 /// [`leak_font_name`].
 pub fn display_font(theme: &Theme) -> iced::Font {
     iced::Font {
         weight: iced_weight(theme.typography.weight.display),
-        ..iced::Font::with_name(leak_font_name(&theme.typography.family_display))
+        ..iced::Font::with_name(intern_font_name(&theme.typography.family_display))
     }
 }
 
 /// The mono face (`typography.family_mono`, IBM Plex Mono) at
 /// `weight.regular` — file paths, hex values, terminal-style text. Keycaps
 /// and uppercase section labels are Mono 500: use [`mono_font_medium`].
-/// Leaks the family name — see [`leak_font_name`].
+/// The family name is interned — see [`leak_font_name`].
 pub fn mono_font(theme: &Theme) -> iced::Font {
     iced::Font {
         weight: iced_weight(theme.typography.weight.regular),
-        ..iced::Font::with_name(leak_font_name(&theme.typography.family_mono))
+        ..iced::Font::with_name(intern_font_name(&theme.typography.family_mono))
     }
 }
 
 /// The mono face at `weight.medium` — keycaps and uppercase section labels,
-/// per the style guide's scale. Leaks the family name — see
+/// per the style guide's scale. The family name is interned — see
 /// [`leak_font_name`].
 pub fn mono_font_medium(theme: &Theme) -> iced::Font {
     iced::Font {
         weight: iced_weight(theme.typography.weight.medium),
-        ..iced::Font::with_name(leak_font_name(&theme.typography.family_mono))
+        ..iced::Font::with_name(intern_font_name(&theme.typography.family_mono))
+    }
+}
+
+/// The v2 conversion path, for [`saola_tokens::resolved::Theme`].
+///
+/// Lives beside the v1 functions above because the v1 and v2 `Theme` types
+/// share a name and the v1 style helpers still use v1 until T11 migrates
+/// them. T11 hoists these to the `convert` root and drops the v1 versions.
+pub mod resolved {
+    use super::{iced_weight, intern_font_name, ColorExt};
+    use saola_tokens::resolved::{Theme, TypeRole};
+    use saola_tokens::schema::FamilyRole;
+    use saola_tokens::Chrome;
+
+    /// Build an [`iced::Theme`] from a v2 theme for one chrome context.
+    ///
+    /// `background` is the ground's base surface, `text` its primary text,
+    /// `primary` the active color, and `success`, `warning` and `danger`
+    /// the ground's status colors (v1 mapped all three to the accent).
+    pub fn to_iced_theme(t: &Theme, cx: Chrome) -> iced::Theme {
+        let g = t.ground(cx);
+        iced::Theme::custom(
+            t.name.clone(),
+            iced::theme::Palette {
+                background: g.surface.base.into_iced(),
+                text: g.text.primary.into_iced(),
+                primary: g.interaction.active.into_iced(),
+                success: g.status.success.into_iced(),
+                warning: g.status.warning.into_iced(),
+                danger: g.status.danger.into_iced(),
+            },
+        )
+    }
+
+    fn face(t: &Theme, family: FamilyRole, weight: u16) -> iced::Font {
+        iced::Font {
+            weight: iced_weight(weight),
+            ..iced::Font::with_name(intern_font_name(t.typography.family_name(family)))
+        }
+    }
+
+    /// The font of one type role: its family at its weight.
+    pub fn font(t: &Theme, role: TypeRole) -> iced::Font {
+        let style = t.typography.role(role);
+        face(t, style.family, style.weight)
+    }
+
+    /// The UI family at `body_strong` weight: the scan-everything default.
+    pub fn ui_font(t: &Theme) -> iced::Font {
+        font(t, TypeRole::BodyStrong)
+    }
+
+    /// The UI family at `body` weight.
+    pub fn ui_font_regular(t: &Theme) -> iced::Font {
+        font(t, TypeRole::Body)
+    }
+
+    /// The display family at `title` weight.
+    pub fn display_font(t: &Theme) -> iced::Font {
+        face(
+            t,
+            FamilyRole::Display,
+            t.typography.role(TypeRole::Title).weight,
+        )
+    }
+
+    /// The mono family at `code` weight.
+    pub fn mono_font(t: &Theme) -> iced::Font {
+        face(
+            t,
+            FamilyRole::Mono,
+            t.typography.role(TypeRole::Code).weight,
+        )
+    }
+
+    /// The mono family at `keycap` weight.
+    pub fn mono_font_medium(t: &Theme) -> iced::Font {
+        face(
+            t,
+            FamilyRole::Mono,
+            t.typography.role(TypeRole::Keycap).weight,
+        )
     }
 }
 
@@ -330,5 +452,86 @@ mod tests {
             assert_eq!(stop.offset, token_stop.position);
             assert_eq!(stop.color, token_stop.color.into_iced());
         }
+    }
+
+    #[test]
+    fn interner_holds_one_entry_per_distinct_name() {
+        let mut i = Interner::default();
+        let first = i.intern("Test Family");
+        for _ in 0..1000 {
+            assert!(std::ptr::eq(i.intern("Test Family"), first));
+        }
+        assert_eq!(i.len(), 1);
+        i.intern("Other");
+        assert_eq!(i.len(), 2);
+    }
+
+    #[test]
+    fn ui_font_reuses_one_leaked_name() {
+        use saola_tokens::resolved::Theme as V2;
+        let mut t = V2::index(saola_tokens::Mode::Light);
+        t.typography.families.ui = "Interner Probe Sans".into();
+        let name = |f: iced::Font| match f.family {
+            iced::font::Family::Name(n) => n,
+            other => panic!("expected a named family, got {other:?}"),
+        };
+        let first = name(resolved::ui_font(&t));
+        for _ in 0..1000 {
+            assert!(std::ptr::eq(name(resolved::ui_font(&t)), first));
+        }
+        // The v1 path shares the interner.
+        assert!(std::ptr::eq(leak_font_name("Interner Probe Sans"), first));
+    }
+
+    #[test]
+    fn v2_theme_maps_ground_and_status_roles() {
+        use saola_tokens::resolved::Theme as V2;
+        use saola_tokens::{Chrome, Mode};
+        let t = V2::index(Mode::Dark);
+        for cx in [Chrome::Shell, Chrome::Window] {
+            let g = t.ground(cx);
+            let p = resolved::to_iced_theme(&t, cx).palette();
+            assert_eq!(p.background, g.surface.base.into_iced());
+            assert_eq!(p.text, g.text.primary.into_iced());
+            assert_eq!(p.primary, g.interaction.active.into_iced());
+            assert_eq!(p.success, g.status.success.into_iced());
+            assert_eq!(p.warning, g.status.warning.into_iced());
+            assert_eq!(p.danger, g.status.danger.into_iced());
+        }
+    }
+
+    #[test]
+    fn v2_font_uses_role_family_and_weight() {
+        use saola_tokens::resolved::{Theme as V2, TypeRole};
+        let t = V2::classic(saola_tokens::Mode::Light);
+        let style = t.typography.role(TypeRole::Code);
+        let f = resolved::font(&t, TypeRole::Code);
+        assert_eq!(f.weight, iced_weight(style.weight));
+        match f.family {
+            iced::font::Family::Name(n) => {
+                assert_eq!(n, t.typography.family_name(style.family))
+            }
+            other => panic!("expected a named family, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_crate_has_exactly_one_leak_site() {
+        let sources = [
+            include_str!("convert.rs"),
+            include_str!("lib.rs"),
+            include_str!("avatar.rs"),
+            include_str!("canvas.rs"),
+            include_str!("chrome.rs"),
+            include_str!("icon.rs"),
+            include_str!("indeterminate.rs"),
+            include_str!("marquee.rs"),
+            include_str!("motion.rs"),
+            include_str!("overflow.rs"),
+        ];
+        let needle = ["Box", "::", "leak"].concat();
+        let count: usize = sources.iter().map(|s| s.matches(&needle).count()).sum();
+        // The needle is assembled at runtime so this test is not a match itself.
+        assert_eq!(count, 1);
     }
 }
