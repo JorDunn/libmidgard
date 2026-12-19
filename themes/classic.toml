@@ -60,7 +60,6 @@ on_active = "@ivory"
 selection = "@terracotta"
 on_selection = "@ivory"
 text_highlight = "@terracotta/0.30"
-on_text_highlight = "@ivory"
 accent_text = "@accent-light"
 
 [grounds.ink-shell.status]
@@ -136,7 +135,6 @@ on_active = "@ivory"
 selection = "@terracotta"
 on_selection = "@ivory"
 text_highlight = "@terracotta/0.30"
-on_text_highlight = "@ink"
 accent_text = "@accent-dark"
 
 [grounds.paper.status]

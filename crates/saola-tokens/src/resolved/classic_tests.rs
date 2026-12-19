@@ -3,7 +3,7 @@
 //! marks as changed. Every exception is named in the test that checks it.
 
 use super::*;
-use crate::{Color, Theme as V1};
+use crate::{AnsiColors, Color, Theme as V1};
 
 fn alpha(c: Color, a: u8) -> Color {
     c.with_alpha(a)
@@ -41,6 +41,8 @@ fn check_ink_ladder(g: &Ground, v1: &V1) {
         assert_eq!(c, accent);
     }
     assert_eq!(g.interaction.text_highlight, alpha(accent, 77)); // 0.30
+                                                                 // No v1 or spec value: the derived rule (spec 3.1), `text.primary`.
+    assert_eq!(g.interaction.on_text_highlight, g.text.primary);
     assert_eq!(g.interaction.on_active, v1.palette.paper);
     assert_eq!(g.interaction.on_selection, v1.palette.paper);
     assert_eq!(g.interaction.accent_text, v1.palette.accent_light);
@@ -188,9 +190,29 @@ fn paper_equals_v1_except_the_changed_roles() {
     assert_eq!(g.category.c1, v1.terminal.normal.green);
     assert_eq!(g.category.c2, v1.terminal.normal.blue);
     assert_eq!(g.category.c3, v1.terminal.normal.magenta);
-    // v1: scrims are ink even over ivory windows.
-    assert_eq!(g.scrim.tint, v1.palette.ink);
-    assert_eq!(g.scrim.modal, v1.scrim.modal);
+    assert_eq!(g.interaction.selection, accent);
+    assert_eq!(g.interaction.on_selection, v1.palette.paper);
+    assert_eq!(g.interaction.text_highlight, alpha(accent, 77)); // 0.30
+                                                                 // No v1 or spec value: the derived rule (spec 3.1), `text.primary`.
+    assert_eq!(g.interaction.on_text_highlight, g.text.primary);
+    // v1's terracotta hover recipe (ivory steps over the accent).
+    assert_eq!(
+        g.interaction.active_hover,
+        v1.on_ink.fill_subtle.over(accent)
+    );
+    assert_eq!(g.interaction.active_pressed, v1.on_ink.fill.over(accent));
+    // v1 put an ivory label on every semaphore hue.
+    for c in [g.status.on_info, g.status.on_success, g.status.on_warning] {
+        assert_eq!(c, v1.palette.paper);
+    }
+    // v1: scrims are ink even over ivory windows; the shadows are v1's too.
+    // Every scrim but `lock_rest` is v1's ladder.
+    check_scrim_and_shadows(g, &v1);
+    // Spec 4.3 sets 0.45 for the ink grounds only; paper takes the spec 3.1
+    // default of 0.55 flat (window grounds never draw it).
+    for stop in g.scrim.lock_rest.stops {
+        assert_eq!(stop.color, alpha(v1.palette.ink, 140));
+    }
 }
 
 #[test]
@@ -346,14 +368,26 @@ fn dark_terminal_is_v1_except_the_normal_blue() {
 #[test]
 fn light_terminal_is_the_section_4_5_palette() {
     let t = Theme::classic(Mode::Light).terminal;
-    assert_eq!(t.background, Color::rgb(0xFF, 0xFF, 0xF0));
-    assert_eq!(t.foreground, Color::rgb(0x0C, 0x0A, 0x00));
-    assert_eq!(t.cursor, Color::rgb(0x0C, 0x0A, 0x00));
-    assert_eq!(t.selection, Color::rgba(0xA8, 0x5A, 0x28, 0x4D));
-    assert_eq!(t.normal.red, Color::rgb(0xA3, 0x43, 0x2A));
-    assert_eq!(t.normal.white, Color::rgb(0x55, 0x54, 0x48));
-    assert_eq!(t.bright.black, Color::rgb(0x79, 0x78, 0x6C));
-    assert_eq!(t.bright.white, Color::rgb(0x3A, 0x34, 0x2A));
+    let hex = |s: &str| Color::parse_hex(s).unwrap();
+    assert_eq!(t.background, hex("#FFFFF0"));
+    assert_eq!(t.foreground, hex("#0C0A00"));
+    assert_eq!(t.cursor, hex("#0C0A00"));
+    // Spec 4.5 gives no cursor text; v1's convention is the background.
+    assert_eq!(t.cursor_text, t.background);
+    assert_eq!(t.selection, hex("#A85A284D"));
+    let slots = |c: &AnsiColors| {
+        [
+            c.black, c.red, c.green, c.yellow, c.blue, c.magenta, c.cyan, c.white,
+        ]
+    };
+    let normal = [
+        "#0C0A00", "#A3432A", "#4F6B3C", "#7E5F16", "#3F6274", "#7E4D5C", "#3E6A60", "#555448",
+    ];
+    let bright = [
+        "#79786C", "#8E3A24", "#455E35", "#6E5313", "#375666", "#6E4350", "#365D54", "#3A342A",
+    ];
+    assert_eq!(slots(&t.normal), normal.map(hex));
+    assert_eq!(slots(&t.bright), bright.map(hex));
 }
 
 #[test]
