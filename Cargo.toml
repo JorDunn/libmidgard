@@ -1,6 +1,11 @@
 [workspace]
 resolver = "3"
-members = ["crates/saola-tokens", "crates/saola-theme", "crates/saola-export-alacritty"]
+members = [
+  "crates/saola-tokens",
+  "crates/saola-theme",
+  "crates/saola-export-alacritty",
+  "crates/saola-appearance",
+]
 
 [workspace.package]
 license = "MIT OR Apache-2.0"
