@@ -338,6 +338,10 @@ impl Run<'_> {
             );
         }
         for role in crate::resolved::TypeRole::ALL {
+            // The bar already warned against its own 13 px minimum.
+            if role.key() == "bar" && bar < BAR_TEXT_MIN_PX {
+                continue;
+            }
             let size = f64::from(self.theme.typography.role(role).size);
             if size < TEXT_MIN_PX {
                 self.fail(

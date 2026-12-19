@@ -144,3 +144,57 @@ fn a_theme_that_fails_the_rules_still_loads_and_resolves() {
     .expect("resolves");
     assert!(!rule_warnings(&check(&theme), "A1").is_empty());
 }
+
+#[test]
+fn an_active_colour_below_3_to_1_on_base_warns_a7() {
+    let mut theme = Theme::index(Mode::Light);
+    theme.shell.interaction.active = theme.shell.surface.base;
+    let w = check(&theme);
+    let a7 = rule_warnings(&w, "A7");
+    assert_eq!(a7.len(), 1);
+    let text = a7[0].to_string();
+    assert!(
+        text.contains("interaction.active on surface.base"),
+        "{text}"
+    );
+    assert!(text.contains("1.00:1, minimum 3:1"), "{text}");
+}
+
+fn mentions_selection(w: &[Warning]) -> usize {
+    rule_warnings(w, "A5")
+        .iter()
+        .filter(|w| w.to_string().contains("on interaction.selection"))
+        .count()
+}
+
+#[test]
+fn a_ring_offset_at_or_below_zero_measures_focus_on_selection() {
+    let theme = Theme::classic(Mode::Light);
+    assert_eq!(theme.geometry.stroke.ring_offset, -2.0);
+    // Classic: focus and selection are the same terracotta.
+    assert_eq!(
+        theme.shell.interaction.focus,
+        theme.shell.interaction.selection
+    );
+    assert_eq!(mentions_selection(&check(&theme)), 2); // shell and window
+
+    let mut theme = Theme::index(Mode::Light);
+    theme.geometry.stroke.ring_offset = 0.0;
+    theme.shell.interaction.focus = theme.shell.interaction.selection;
+    assert_eq!(mentions_selection(&check(&theme)), 1);
+}
+
+#[test]
+fn a_positive_ring_offset_skips_the_selection_clause() {
+    let mut theme = Theme::index(Mode::Light);
+    assert_eq!(theme.geometry.stroke.ring_offset, 2.0);
+    theme.shell.interaction.focus = theme.shell.interaction.selection;
+    assert_eq!(mentions_selection(&check(&theme)), 0);
+}
+
+#[test]
+fn a_bar_size_under_11_px_warns_a10_once() {
+    let mut theme = Theme::index(Mode::Light);
+    theme.typography.roles.bar.size = 10.0;
+    assert_eq!(rule_warnings(&check(&theme), "A10").len(), 1);
+}
