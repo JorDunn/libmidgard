@@ -19,6 +19,12 @@ pub enum Warning {
         /// Dotted path, e.g. `grounds.light.surface.glow`.
         path: String,
     },
+    /// A theme file on a search path uses a reserved id (`index` or
+    /// `classic`). The built-in wins and the file is ignored.
+    ReservedId {
+        /// The ignored file.
+        path: String,
+    },
     /// An accessibility rule (A1 to A14, spec section 4.4) failed. The theme
     /// still loads: the rules are advisory.
     Rule {
@@ -59,6 +65,11 @@ impl fmt::Display for Warning {
             Warning::UnknownKey { theme, path } => {
                 write!(f, "theme `{theme}`: unknown key `{path}` ignored")
             }
+            Warning::ReservedId { path } => write!(
+                f,
+                "`{path}` uses a reserved theme id and is ignored; \
+                 use `extends` and a new id instead"
+            ),
             Warning::Rule {
                 theme,
                 mode,

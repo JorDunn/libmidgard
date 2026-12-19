@@ -20,6 +20,7 @@ mod load;
 mod types;
 mod value;
 
+pub(crate) use load::is_theme_id;
 pub use load::ThemeSource;
 pub use types::*;
 pub use value::{ColorValue, ValueError};
