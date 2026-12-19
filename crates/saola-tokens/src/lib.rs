@@ -31,11 +31,15 @@
 //! assert_eq!(Theme::from_toml_str("").unwrap(), Theme::saola());
 //! ```
 
+mod catalog;
 mod color;
+mod loader;
 mod palette;
+pub mod paths;
 pub mod resolved;
 pub mod rules;
 pub mod schema;
+mod selection;
 mod tokens;
 mod warning;
 
@@ -43,10 +47,13 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+pub use catalog::Catalog;
 pub use color::{Color, ColorParseError};
+pub use loader::{load, load_with, Loaded};
 pub use palette::{Chrome, GradientStop, OnSurface, Palette, Scrim, ScrimGradient, Surface};
 pub use resolved::{ResolveOptions, BEHAVIOUR, SIZES};
 pub use schema::{Mode, ThemeFile, ThemeSource};
+pub use selection::{Preference, Selection, SystemAppearance};
 pub use tokens::{
     AnsiColors, FontSizes, FontWeights, Motion, Paddings, Radii, Shadow, Shadows, Sizes, Terminal,
     Typography,
@@ -243,6 +250,9 @@ pub enum ThemeError {
     /// A mode names a terminal palette that does not exist.
     #[error("`{path}` names terminal `{terminal}`, which does not exist")]
     UnknownTerminal { path: String, terminal: String },
+    /// No theme with this id is in the catalog.
+    #[error("no theme with id `{id}` was found")]
+    ThemeNotFound { id: String },
 }
 
 #[cfg(test)]
