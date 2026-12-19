@@ -19,9 +19,12 @@
 //! - [`leak_font_name`] + the [`ui_font`]/[`display_font`]/[`mono_font`]
 //!   helpers — `iced::Font::with_name` demands a `&'static str`, but our
 //!   font family names are `String`s loaded from theme data. The only safe
-//!   way to make a runtime string live forever is to leak it. The leak is
-//!   deliberate, tiny (a few bytes per theme load), and isolated to this
-//!   module so nothing else in the crate needs to think about it.
+//!   way to make a runtime string live forever is to leak it. Names go
+//!   through a private interner: each distinct family name is leaked once
+//!   per process and reused, so calling a font helper in `view()` is cheap.
+//!   The leak is isolated to this module.
+//! - [`resolved`] — the same bridges for the v2 `saola_tokens::resolved::Theme`
+//!   (`to_iced_theme(t, Chrome)`, `font(t, TypeRole)` and the family helpers).
 
 use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
@@ -36,7 +39,7 @@ struct Interner {
 }
 
 impl Interner {
-    /// The only `Box::leak` in the crate.
+    /// The crate's only leak.
     fn intern(&mut self, name: &str) -> &'static str {
         if let Some(existing) = self.names.get(name) {
             return existing;
@@ -510,5 +513,25 @@ mod tests {
             }
             other => panic!("expected a named family, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn the_crate_has_exactly_one_leak_site() {
+        let sources = [
+            include_str!("convert.rs"),
+            include_str!("lib.rs"),
+            include_str!("avatar.rs"),
+            include_str!("canvas.rs"),
+            include_str!("chrome.rs"),
+            include_str!("icon.rs"),
+            include_str!("indeterminate.rs"),
+            include_str!("marquee.rs"),
+            include_str!("motion.rs"),
+            include_str!("overflow.rs"),
+        ];
+        let needle = ["Box", "::", "leak"].concat();
+        let count: usize = sources.iter().map(|s| s.matches(&needle).count()).sum();
+        // The needle is assembled at runtime so this test is not a match itself.
+        assert_eq!(count, 1);
     }
 }
