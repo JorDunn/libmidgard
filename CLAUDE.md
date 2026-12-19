@@ -96,12 +96,16 @@ write or rewrite. The full v2 design is `docs/saola-v2/SPEC.md`.
 - **The session semaphore draws from the status roles.** Working is `status.warning`,
   subagents `status.info`, attention `status.danger`, done `status.success`, idle a
   hollow ring in `text.tertiary`. Saola fixes this mapping for every theme. Only the two
-  running states breathe. The v1 `status_*` tokens and their exception are gone.
-- **Context axis.** `Chrome::Shell` and `Chrome::Window` are the only context argument
+  running states breathe. Under reduced motion they still breathe, on a gentler curve
+  (4.8 s, opacity 0.70 to 1); the semaphore is never made static.
+  The v1 `status_*` tokens and their exception are gone.
+- **Context axis.** Once the helper migration (every style helper moves to `Chrome`)
+  lands, `Chrome::Shell` and `Chrome::Window` are the only context argument
   to a style helper, `(&Theme, Chrome)`. The ground a widget sits on is
   `t.ground(cx)`; the mode is already inside the theme. Hover and press move through the
   neutral fill ladder (`fill.subtle`, `fill.default`, `fill.strong`) or the derived
-  hover and pressed roles, never through new hues.
+  hover and pressed roles, never through new hues. Until that migration lands, new
+  helpers keep the v1 `(&Theme, Surface)` pattern in Conventions.
 - **Shape and focus.** Radii, borders and strokes come from the theme's geometry tokens
   (`radius.control`, `radius.row`, and so on), not from a fixed pill. Keyboard focus is
   always visible, drawn as a ring in `interaction.focus` at least 2 px wide, never a
@@ -144,7 +148,9 @@ write or rewrite. The full v2 design is `docs/saola-v2/SPEC.md`.
 
 ## Conventions
 
-- **Style helper pattern** (copy it exactly for new widgets): helpers take
+- **Style helper pattern** (copy it exactly for new widgets; this is the v1 signature,
+  which stays in force until the helper migration lands, after which helpers take
+  `(&Theme, Chrome)` as the Design language section describes): helpers take
   `(&Theme, Surface)` and return an `impl Fn(&iced::Theme, Status) -> Style` closure.
   Copy every needed token value into locals *before* the `move` closure — reading `t.*`
   inside the closure body is an E0700 lifetime-capture error. Container-shaped widgets
@@ -213,7 +219,8 @@ write or rewrite. The full v2 design is `docs/saola-v2/SPEC.md`.
   any crate still needs maintainer approval.
 - **Live switching.** The `saola-appearance` crate watches the shared selection file
   (`<config>/theme.toml`) and the settings portal's `color-scheme`, and apps restyle
-  without a restart. Consumers do not run their own D-Bus theme watchers. On `main` (v1)
+  without a restart. Consumers do not run their own watchers for the theme or the color scheme
+  (watching their own config files is fine). On `main` (v1)
   this repo has no D-Bus code and live switching stays in consumers.
 - Renderer choice belongs to consumers (the lib depends on iced with
   `default-features = false`, `features = ["wayland", "thread-pool"]`; only the gallery
