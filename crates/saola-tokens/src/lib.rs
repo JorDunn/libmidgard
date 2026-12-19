@@ -33,6 +33,7 @@
 
 mod color;
 mod palette;
+pub mod resolved;
 pub mod schema;
 mod tokens;
 mod warning;
@@ -43,6 +44,7 @@ use serde::{Deserialize, Serialize};
 
 pub use color::{Color, ColorParseError};
 pub use palette::{Chrome, GradientStop, OnSurface, Palette, Scrim, ScrimGradient, Surface};
+pub use resolved::{ResolveOptions, BEHAVIOUR, SIZES};
 pub use schema::{Mode, ThemeFile, ThemeSource};
 pub use tokens::{
     AnsiColors, FontSizes, FontWeights, Motion, Paddings, Radii, Shadow, Shadows, Sizes, Terminal,
@@ -170,7 +172,10 @@ impl Default for Theme {
 /// straight into a `ThemeError` at each `?` call site above — that's what
 /// makes `from_path`'s single `?` after `read_to_string` and the `?`
 /// implied by `Ok(toml::from_str(s)?)` type-check.
+///
+/// Later tasks add variants, so match it with a wildcard arm.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum ThemeError {
     #[error("failed to read theme file: {0}")]
     Io(#[from] std::io::Error),
