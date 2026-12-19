@@ -881,14 +881,10 @@ fn sizes_are_the_fixed_constant_with_v1_values() {
 
 // ---- The spec's Index file and the drift guard ---------------------------
 
-// TODO(T5): read `themes/index.toml` instead once that file exists, so
-// editing the spec's prose cannot break a crate test.
+// The Index file is the shipped `themes/index.toml`, not the spec's prose,
+// so editing the spec cannot break a crate test.
 fn spec_index() -> String {
-    let spec_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/saola-v2/SPEC.md");
-    let spec = std::fs::read_to_string(spec_path).expect("spec on this branch");
-    let section = &spec[spec.find("### 2.3").expect("section 2.3")..];
-    let start = section.find("```toml\n").expect("toml block") + "```toml\n".len();
-    section[start..start + section[start..].find("```").unwrap()].to_string()
+    super::INDEX_TOML.to_string()
 }
 
 #[test]
@@ -930,4 +926,26 @@ fn a_file_with_every_key_loads_without_warnings_and_round_trips() {
     let again = file(&f.to_toml_string().unwrap());
     assert_eq!(again.warnings(), &[] as &[Warning]);
     assert_eq!(again, f);
+}
+
+#[test]
+fn the_built_in_index_theme_resolves_cleanly_in_both_modes() {
+    let f = file(super::INDEX_TOML);
+    assert_eq!(f.id, "index");
+    assert_eq!(f.warnings(), &[] as &[Warning]);
+    for mode in [Mode::Light, Mode::Dark] {
+        let t = Theme::index(mode);
+        assert_eq!(t.mode, mode);
+        assert_eq!(t.id, "index");
+        assert!(!t.reduce_motion);
+    }
+    assert_ne!(
+        Theme::index(Mode::Light).shell,
+        Theme::index(Mode::Dark).shell
+    );
+}
+
+#[test]
+fn the_default_theme_is_index_light() {
+    assert_eq!(Theme::default(), Theme::index(Mode::Light));
 }
