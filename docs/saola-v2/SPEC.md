@@ -144,7 +144,7 @@ A color value is one of:
 | `none` | `"none"` | Fully transparent. |
 
 That is the whole grammar: no arithmetic, no references between roles, no cycles.
-Composited values (a hover fill laid over an opaque rest fill) are computed by the
+Composited values (a hover fill laid over a rest fill) are computed by the
 resolver with `Color::over`, as v1 helpers did by hand (section 3.1, "Derived roles").
 
 Lengths are logical pixels (floats). Durations are milliseconds (integers). Easing is
@@ -642,9 +642,18 @@ every theme).
 |---|---|---|
 | `control.rest` | Fill of a control at rest (may be `none`) | required |
 | `control.rest_text` | Its label | required |
-| `control.rest_hover` | Hover fill | `fill.subtle` over `control.rest` (composited if `rest` is opaque, else `fill.subtle`) |
-| `control.rest_pressed` | Pressed fill | `fill.default` over `control.rest`, same rule |
+| `control.rest_hover` | Hover fill | `fill.subtle` laid over `control.rest` with `Color::over`, always |
+| `control.rest_pressed` | Pressed fill | `fill.default` laid over `control.rest` with `Color::over`, always |
 | `control.border` | Boundary of fields, checkboxes, radios, toggle tracks: anything without a text label | required, 3:1 |
+
+The hover and pressed rule is one compositing step whatever the rest fill is. Over an
+opaque rest the result is opaque. Over `none` it is the fill step itself. Over a
+translucent rest it is a translucent layer more opaque than the rest, so hover and press
+always read stronger than rest. (An earlier draft used plain `fill.subtle` over any
+translucent rest. That made Classic's `ink-window` and `paper` controls hover weaker
+than they rest; changed 2026-12-19, see the decision record.) The derived values are a
+default, not a promise of any exact alpha. A theme that wants exact values writes
+`rest_hover` and `rest_pressed` itself: Classic does, to match v1 (section 4.3).
 
 #### Interaction (fixed roles every theme fills)
 
@@ -1045,6 +1054,14 @@ addition to the file-level `extends`.
 | `category.c2` | `#5E7A8A` (v1 terminal blue) | | 4.50 | 3.0 | pass |
 | `category.c3` | `#9E6B7A` (v1 terminal magenta) | | 4.30 | 3.0 | pass |
 | scrims | tint `#0C0A00` (v1: scrims are ink even over ivory windows) | | | | |
+
+**Control hover and press.** Classic writes `control.rest_hover` and
+`control.rest_pressed` in all three grounds instead of taking the derived values
+(section 3.1), so it hovers and presses exactly as v1 did. `ink-shell`: ink 0.04 and
+ink 0.08 composited over ivory (v1 hovered its solid ivory pill through the on-paper
+steps, which the derivation from the ground's ivory fills cannot give). `ink-window`:
+ivory 0.16 and ivory 0.16 (v1's `fill_strong` and `track`). `paper`: ink 0.14 and ink
+0.14 (the same two steps on paper).
 
 #### The terracotta problem
 

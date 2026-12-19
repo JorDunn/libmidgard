@@ -1,0 +1,492 @@
+//! A v2 theme resolved for one mode (spec sections 3 and 5.4): every
+//! derived role filled, every required value checked, reduced motion
+//! applied, plus the Saola-fixed [`SIZES`] and [`BEHAVIOUR`].
+//!
+//! This module holds the v2 `Theme` while the v1 [`crate::Theme`] still
+//! sits at the crate root for today's consumers. The names here collide
+//! with v1 root types on purpose: once the `saola-theme` helper migration
+//! lands and v1 is removed, these types move to the root.
+
+mod behaviour;
+mod ground;
+mod sizes;
+
+pub use behaviour::{
+    Behaviour, Breathe, Indeterminate, Marquee, Motion, Timing, Transition, BEHAVIOUR,
+};
+pub use ground::{
+    Category, Controls, Elevation, ElevationLevel, Fills, Ground, Interaction, Rules, Scrim,
+    Shadow, Status, Surfaces, TextRoles,
+};
+pub use sizes::{Sizes, SIZES};
+
+use crate::schema::{self, Case, Easing, Families, FamilyRole};
+use crate::{AnsiColors, Chrome, Color, Mode, Terminal, ThemeError, ThemeFile};
+
+/// What to resolve a theme file for: the effective mode and whether the
+/// effective reduced-motion preference is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResolveOptions {
+    pub mode: Mode,
+    pub reduce_motion: bool,
+}
+
+/// One theme in one mode, every derived role filled.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Theme {
+    pub id: String,
+    pub name: String,
+    pub mode: Mode,
+    pub reduce_motion: bool,
+    /// The ground the shell context uses in this mode.
+    pub shell: Ground,
+    /// The ground the window context uses in this mode.
+    pub window: Ground,
+    pub typography: Typography,
+    pub geometry: Geometry,
+    /// Already zeroed under reduced motion.
+    pub motion: Motion,
+    pub motifs: Motifs,
+    pub terminal: Terminal,
+    /// A copy of [`SIZES`], for `t.sizes.x` access.
+    pub sizes: Sizes,
+}
+
+impl Theme {
+    /// Resolve a loaded theme file for one mode.
+    ///
+    /// Refuses the theme with [`ThemeError::MissingKey`] when a required
+    /// value is absent and with [`ThemeError::InvalidValue`] when a scrim
+    /// alpha is outside 0 to 1. Contrast is not checked here: the advisory
+    /// rules run separately and never refuse a theme.
+    pub fn resolve(file: &ThemeFile, opts: ResolveOptions) -> Result<Theme, ThemeError> {
+        let map = file.modes.get(opts.mode);
+        // `ThemeFile` loading already checked that every mode names an
+        // existing ground and terminal.
+        let ground = |name: &str| -> Result<Ground, ThemeError> {
+            let written = file
+                .grounds
+                .get(name)
+                .ok_or_else(|| ThemeError::UnknownGround {
+                    path: format!("modes.{}", mode_key(opts.mode)),
+                    ground: name.to_string(),
+                })?;
+            Ground::resolve(name, written)
+        };
+        let shell = ground(&map.shell)?;
+        let window = ground(&map.window)?;
+        let terminal =
+            file.terminals
+                .get(&map.terminal)
+                .ok_or_else(|| ThemeError::UnknownTerminal {
+                    path: format!("modes.{}.terminal", mode_key(opts.mode)),
+                    terminal: map.terminal.clone(),
+                })?;
+
+        Ok(Theme {
+            id: file.id.clone(),
+            name: file.name.clone(),
+            mode: opts.mode,
+            reduce_motion: opts.reduce_motion,
+            shell,
+            window,
+            typography: resolve_typography(file)?,
+            geometry: resolve_geometry(&file.geometry)?,
+            motion: resolve_motion(&file.motion, opts.reduce_motion)?,
+            motifs: Motifs {
+                section_mark: file.motifs.section_mark.clone().unwrap_or_default(),
+                label_case: file.motifs.label_case.unwrap_or(Case::None),
+            },
+            terminal: resolve_terminal(&map.terminal, terminal)?,
+            sizes: SIZES,
+        })
+    }
+
+    /// The ground a widget in context `c` sits on.
+    pub fn ground(&self, c: Chrome) -> &Ground {
+        match c {
+            Chrome::Shell => &self.shell,
+            Chrome::Window => &self.window,
+        }
+    }
+}
+
+fn mode_key(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Light => "light",
+        Mode::Dark => "dark",
+    }
+}
+
+fn required<T>(value: Option<T>, path: impl FnOnce() -> String) -> Result<T, ThemeError> {
+    value.ok_or_else(|| ThemeError::MissingKey { path: path() })
+}
+
+// ---- Typography ---------------------------------------------------------
+
+/// The fixed type role names (spec section 3.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TypeRole {
+    Clock,
+    Title,
+    Heading,
+    DialogTitle,
+    Section,
+    InputLarge,
+    Body,
+    BodyStrong,
+    Bar,
+    Secondary,
+    Meta,
+    Label,
+    Keycap,
+    Code,
+    Date,
+}
+
+impl TypeRole {
+    /// Every role, in spec order.
+    pub const ALL: [TypeRole; 15] = [
+        TypeRole::Clock,
+        TypeRole::Title,
+        TypeRole::Heading,
+        TypeRole::DialogTitle,
+        TypeRole::Section,
+        TypeRole::InputLarge,
+        TypeRole::Body,
+        TypeRole::BodyStrong,
+        TypeRole::Bar,
+        TypeRole::Secondary,
+        TypeRole::Meta,
+        TypeRole::Label,
+        TypeRole::Keycap,
+        TypeRole::Code,
+        TypeRole::Date,
+    ];
+
+    /// The role's key under `[type]`.
+    pub fn key(self) -> &'static str {
+        match self {
+            TypeRole::Clock => "clock",
+            TypeRole::Title => "title",
+            TypeRole::Heading => "heading",
+            TypeRole::DialogTitle => "dialog_title",
+            TypeRole::Section => "section",
+            TypeRole::InputLarge => "input_large",
+            TypeRole::Body => "body",
+            TypeRole::BodyStrong => "body_strong",
+            TypeRole::Bar => "bar",
+            TypeRole::Secondary => "secondary",
+            TypeRole::Meta => "meta",
+            TypeRole::Label => "label",
+            TypeRole::Keycap => "keycap",
+            TypeRole::Code => "code",
+            TypeRole::Date => "date",
+        }
+    }
+
+    fn written(self, t: &schema::TypeRoles) -> Option<&schema::TypeRole> {
+        match self {
+            TypeRole::Clock => t.clock.as_ref(),
+            TypeRole::Title => t.title.as_ref(),
+            TypeRole::Heading => t.heading.as_ref(),
+            TypeRole::DialogTitle => t.dialog_title.as_ref(),
+            TypeRole::Section => t.section.as_ref(),
+            TypeRole::InputLarge => t.input_large.as_ref(),
+            TypeRole::Body => t.body.as_ref(),
+            TypeRole::BodyStrong => t.body_strong.as_ref(),
+            TypeRole::Bar => t.bar.as_ref(),
+            TypeRole::Secondary => t.secondary.as_ref(),
+            TypeRole::Meta => t.meta.as_ref(),
+            TypeRole::Label => t.label.as_ref(),
+            TypeRole::Keycap => t.keycap.as_ref(),
+            TypeRole::Code => t.code.as_ref(),
+            TypeRole::Date => t.date.as_ref(),
+        }
+    }
+}
+
+/// One resolved type role.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TypeStyle {
+    pub family: FamilyRole,
+    /// Logical pixels.
+    pub size: f32,
+    /// CSS weight scale (400 regular, 500 medium).
+    pub weight: u16,
+    /// In em; 0 when the theme leaves it out. Stored, not rendered by
+    /// iced 0.14.
+    pub tracking: f32,
+    /// `none` when the theme leaves it out.
+    pub case: Case,
+}
+
+/// Every type role, by name.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TypeRoles {
+    pub clock: TypeStyle,
+    pub title: TypeStyle,
+    pub heading: TypeStyle,
+    pub dialog_title: TypeStyle,
+    pub section: TypeStyle,
+    pub input_large: TypeStyle,
+    pub body: TypeStyle,
+    pub body_strong: TypeStyle,
+    pub bar: TypeStyle,
+    pub secondary: TypeStyle,
+    pub meta: TypeStyle,
+    pub label: TypeStyle,
+    pub keycap: TypeStyle,
+    pub code: TypeStyle,
+    pub date: TypeStyle,
+}
+
+/// The theme's families and type roles.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Typography {
+    pub families: Families,
+    pub roles: TypeRoles,
+    /// Line height as a ratio of the font size, shared by every role.
+    pub line_height: f32,
+}
+
+impl Typography {
+    /// The style of one role.
+    pub fn role(&self, role: TypeRole) -> &TypeStyle {
+        let r = &self.roles;
+        match role {
+            TypeRole::Clock => &r.clock,
+            TypeRole::Title => &r.title,
+            TypeRole::Heading => &r.heading,
+            TypeRole::DialogTitle => &r.dialog_title,
+            TypeRole::Section => &r.section,
+            TypeRole::InputLarge => &r.input_large,
+            TypeRole::Body => &r.body,
+            TypeRole::BodyStrong => &r.body_strong,
+            TypeRole::Bar => &r.bar,
+            TypeRole::Secondary => &r.secondary,
+            TypeRole::Meta => &r.meta,
+            TypeRole::Label => &r.label,
+            TypeRole::Keycap => &r.keycap,
+            TypeRole::Code => &r.code,
+            TypeRole::Date => &r.date,
+        }
+    }
+
+    /// The font family name a role's `family` points at.
+    pub fn family_name(&self, family: FamilyRole) -> &str {
+        match family {
+            FamilyRole::Ui => &self.families.ui,
+            FamilyRole::Display => &self.families.display,
+            FamilyRole::Mono => &self.families.mono,
+        }
+    }
+}
+
+fn resolve_typography(file: &ThemeFile) -> Result<Typography, ThemeError> {
+    let t = &file.typography;
+    let style = |role: TypeRole| -> Result<TypeStyle, ThemeError> {
+        let key = role.key();
+        let w = required(role.written(t), || format!("type.{key}"))?;
+        Ok(TypeStyle {
+            family: required(w.family, || format!("type.{key}.family"))?,
+            size: required(w.size, || format!("type.{key}.size"))?,
+            weight: required(w.weight, || format!("type.{key}.weight"))?,
+            tracking: w.tracking.unwrap_or(0.0),
+            case: w.case.unwrap_or(Case::None),
+        })
+    };
+    let roles = TypeRoles {
+        clock: style(TypeRole::Clock)?,
+        title: style(TypeRole::Title)?,
+        heading: style(TypeRole::Heading)?,
+        dialog_title: style(TypeRole::DialogTitle)?,
+        section: style(TypeRole::Section)?,
+        input_large: style(TypeRole::InputLarge)?,
+        body: style(TypeRole::Body)?,
+        body_strong: style(TypeRole::BodyStrong)?,
+        bar: style(TypeRole::Bar)?,
+        secondary: style(TypeRole::Secondary)?,
+        meta: style(TypeRole::Meta)?,
+        label: style(TypeRole::Label)?,
+        keycap: style(TypeRole::Keycap)?,
+        code: style(TypeRole::Code)?,
+        date: style(TypeRole::Date)?,
+    };
+    let line_height = required(t.metrics.as_ref().and_then(|m| m.line_height), || {
+        "type.metrics.line_height".into()
+    })?;
+    Ok(Typography {
+        families: file.families.clone(),
+        roles,
+        line_height,
+    })
+}
+
+// ---- Geometry -----------------------------------------------------------
+
+/// Resolved geometry (spec section 3.3). All values are logical pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Geometry {
+    pub radius: Radius,
+    pub stroke: Stroke,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Radius {
+    pub control: f32,
+    pub row: f32,
+    pub checkbox: f32,
+    pub knob: f32,
+    pub tile: f32,
+    pub inset: f32,
+    pub card: f32,
+    pub popover: f32,
+    pub popover_wide: f32,
+    pub window: f32,
+    pub selection: f32,
+    pub indicator: f32,
+    pub avatar: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Stroke {
+    pub hairline: f32,
+    pub rule_strong: f32,
+    pub ring: f32,
+    /// Negative draws the ring inside the widget.
+    pub ring_offset: f32,
+    pub window_border: f32,
+    pub control_border: f32,
+    pub checkbox_border: f32,
+    pub icon: f32,
+}
+
+fn resolve_geometry(g: &schema::Geometry) -> Result<Geometry, ThemeError> {
+    let radius = |v: Option<f32>, key: &str| required(v, || format!("geometry.radius.{key}"));
+    let stroke = |v: Option<f32>, key: &str| required(v, || format!("geometry.stroke.{key}"));
+    let (r, s) = (&g.radius, &g.stroke);
+    Ok(Geometry {
+        radius: Radius {
+            control: radius(r.control, "control")?,
+            row: radius(r.row, "row")?,
+            checkbox: radius(r.checkbox, "checkbox")?,
+            knob: radius(r.knob, "knob")?,
+            tile: radius(r.tile, "tile")?,
+            inset: radius(r.inset, "inset")?,
+            card: radius(r.card, "card")?,
+            popover: radius(r.popover, "popover")?,
+            popover_wide: radius(r.popover_wide, "popover_wide")?,
+            window: radius(r.window, "window")?,
+            selection: radius(r.selection, "selection")?,
+            indicator: radius(r.indicator, "indicator")?,
+            avatar: radius(r.avatar, "avatar")?,
+        },
+        stroke: Stroke {
+            hairline: stroke(s.hairline, "hairline")?,
+            rule_strong: stroke(s.rule_strong, "rule_strong")?,
+            ring: stroke(s.ring, "ring")?,
+            ring_offset: stroke(s.ring_offset, "ring_offset")?,
+            window_border: stroke(s.window_border, "window_border")?,
+            control_border: stroke(s.control_border, "control_border")?,
+            checkbox_border: stroke(s.checkbox_border, "checkbox_border")?,
+            icon: stroke(s.icon, "icon")?,
+        },
+    })
+}
+
+// ---- Motion -------------------------------------------------------------
+
+fn resolve_motion(m: &schema::Motion, reduce: bool) -> Result<Motion, ThemeError> {
+    let transition =
+        |t: Option<&schema::Transition>, key: &str| -> Result<Transition, ThemeError> {
+            let t = required(t, || format!("motion.{key}"))?;
+            let duration = required(t.duration, || format!("motion.{key}.duration"))?;
+            let easing: Easing = required(t.easing, || format!("motion.{key}.easing"))?;
+            let travel = t.travel.unwrap_or(0.0);
+            let scale = t.scale.unwrap_or(1.0);
+            Ok(if reduce {
+                Transition {
+                    duration: 0,
+                    easing,
+                    travel: 0.0,
+                    scale: 1.0,
+                }
+            } else {
+                Transition {
+                    duration,
+                    easing,
+                    travel,
+                    scale,
+                }
+            })
+        };
+    Ok(Motion {
+        hover: transition(m.hover.as_ref(), "hover")?,
+        popover: transition(m.popover.as_ref(), "popover")?,
+        wake: transition(m.wake.as_ref(), "wake")?,
+        toast_in: transition(m.toast_in.as_ref(), "toast_in")?,
+        toast_out: transition(m.toast_out.as_ref(), "toast_out")?,
+        flash: transition(m.flash.as_ref(), "flash")?,
+        breathe: if reduce {
+            BEHAVIOUR.breathe_reduced
+        } else {
+            BEHAVIOUR.breathe
+        },
+        marquee: if reduce {
+            Marquee::Truncate
+        } else {
+            Marquee::Scroll {
+                speed: BEHAVIOUR.marquee_speed,
+                dwell: BEHAVIOUR.marquee_dwell,
+            }
+        },
+        indeterminate: if reduce {
+            Indeterminate::Static
+        } else {
+            Indeterminate::Sweep(BEHAVIOUR.boot_rule)
+        },
+    })
+}
+
+// ---- Motifs and terminal ------------------------------------------------
+
+/// The few non-token look features a theme carries (spec section 3.6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Motifs {
+    /// Prefixed to numbered section headings; empty for none.
+    pub section_mark: String,
+    /// Whether section labels are upper-cased.
+    pub label_case: Case,
+}
+
+fn resolve_terminal(name: &str, t: &schema::Terminal) -> Result<Terminal, ThemeError> {
+    let path = |key: &str| format!("terminals.{name}.{key}");
+    let color = |v: Option<Color>, key: &str| required(v, || path(key));
+    let ansi = |set: Option<&schema::Ansi>, key: &str| -> Result<AnsiColors, ThemeError> {
+        let a = required(set, || path(key))?;
+        let c = |v: Option<Color>, slot: &str| required(v, || path(&format!("{key}.{slot}")));
+        Ok(AnsiColors {
+            black: c(a.black, "black")?,
+            red: c(a.red, "red")?,
+            green: c(a.green, "green")?,
+            yellow: c(a.yellow, "yellow")?,
+            blue: c(a.blue, "blue")?,
+            magenta: c(a.magenta, "magenta")?,
+            cyan: c(a.cyan, "cyan")?,
+            white: c(a.white, "white")?,
+        })
+    };
+    Ok(Terminal {
+        background: color(t.background, "background")?,
+        foreground: color(t.foreground, "foreground")?,
+        cursor: color(t.cursor, "cursor")?,
+        cursor_text: color(t.cursor_text, "cursor_text")?,
+        selection: color(t.selection, "selection")?,
+        normal: ansi(t.normal.as_ref(), "normal")?,
+        bright: ansi(t.bright.as_ref(), "bright")?,
+    })
+}
+
+#[cfg(test)]
+mod tests;

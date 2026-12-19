@@ -102,6 +102,21 @@ Saola fixes role names, sizes and behaviour. The owner declined two alternatives
 built-in themes still having to pass every rule, and reopening Q3 and V39. Recorded on
 issue #48; task #72 amended the spec, and T7 (#55) now reports warnings.
 
+## Control hover and press derive by compositing (2026-12-19)
+
+Spec section 3.1 first derived `control.rest_hover` as `fill.subtle` laid over
+`control.rest` when the rest fill is opaque, and as plain `fill.subtle` when it is not
+(`rest_pressed` the same with `fill.default`). Over a translucent rest that made a
+control hover weaker than it rests: Classic `ink-window` (rest ivory 0.12) would hover
+at ivory 0.07 and press at 0.12, and Classic `paper` (rest ink 0.08) at ink 0.04 and
+0.08. The owner accepted the resolver's rule instead: the fill step is always laid over
+the rest fill with `Color::over`. Over `none` this equals the old rule, and over any
+translucent rest it reads stronger than rest. It does not reproduce v1's exact alphas
+(v1 stepped up its ladder: 0.16 and 0.16 on ink windows, 0.14 and 0.14 on paper), so
+Classic writes `rest_hover` and `rest_pressed` explicitly in all three grounds. The
+alternative "step to the next fill on the ladder" was not taken. Recorded on PR #80
+(task #52), which amended the spec.
+
 ## Consequences
 
 - Every `saola-theme` helper changes signature from `(&Theme, Surface[, Chrome])` to
