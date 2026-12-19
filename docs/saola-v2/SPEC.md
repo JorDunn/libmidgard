@@ -2,6 +2,7 @@
 
 **Status:** draft, 2026-12-12. Q1 to Q11 all decided by the owner on 2026-12-19
 (section 10); owner decisions complete, nothing awaits an owner answer.
+2026-12-19: the integration branch is the permanent `dev`, not a `v2` branch (issue #69).
 **Crates:** `saola-tokens` 2.0.0, `saola-theme` 2.0.0, `saola-export-alacritty` 0.2.0, new `saola-appearance` 2.0.0
 **Decision record:** [`docs/decisions/saola-v2-theme-system.md`](../decisions/saola-v2-theme-system.md)
 
@@ -1570,22 +1571,25 @@ mode.
 
 ### 7.2 Where the work happens
 
-- A long-lived integration branch **`v2`**, cut from `main`. v2 task branches are
-  `task/<n>-<slug>` cut from `v2`, and their PRs squash-merge into `v2`. CI already
-  runs on every pull request whatever its base; `push` gains `v2` (task T2) so the
-  integration branch's own head is checked.
-- `main` keeps serving the six apps on 0.x: `theme-request` work for v1 consumers
-  carries on there and releases as 0.21, 0.22, … as today.
-- release-plz runs only on `main`, so nothing on `v2` is released early, and the 0.x
-  line never sees a half-built v2.
-- `main` is merged into `v2` after each 0.x release, so v1 fixes are not lost.
+- The work lands on **`dev`**, the repo's permanent integration branch (issue #69).
+  v2 task branches are `task/<n>-<slug>` cut from `dev`, and their PRs squash-merge into
+  `dev`, like every other task. CI runs on every pull request whatever its base, and
+  `push` gains `dev` (task T2) so the integration branch's own head is checked.
+- release-plz runs only on `main`, so nothing on `dev` is released until a `dev` →
+  `main` release PR merges.
+- Every release is a `dev` → `main` release PR merged with a merge commit, and `dev` is
+  levelled with `main` after each release, so release-plz commits on `main` are not
+  lost.
+- Because v1 `theme-request` work also lands on `dev`, a `dev` → `main` release cut
+  after the first v2 task merges would ship half-built v2 to the six apps on 0.x
+  (risk R8). How v1 fixes ship during that window is the owner's call.
 
 ### 7.3 Reaching 2.0.0
 
 release-plz on its own cannot produce 2.0.0: pre-1.0 a breaking change bumps the
 minor, so it would propose `saola-tokens` 0.11.0 and `saola-theme` 0.21.0.
 
-1. Open the `v2` → `main` PR titled `feat!: introduce Saola v2 themes, modes and live
+1. Open the `dev` → `main` release PR titled `feat!: introduce Saola v2 themes, modes and live
    switching`, with a `BREAKING CHANGE:` footer that links this spec and section 8.
 2. In that PR, set the versions with release-plz's own command rather than by hand:
    `release-plz set-version saola-tokens@2.0.0 saola-theme@2.0.0`. `saola-appearance`
@@ -1605,9 +1609,9 @@ minor, so it would propose `saola-tokens` 0.11.0 and `saola-theme` 0.21.0.
    changelog section per crate. If it does not, the fallback is the same edit made by
    hand in that one PR, recorded as the single sanctioned exception to "never bump
    versions by hand".
-4. Merge with a **merge commit for this one PR**, so each v2 task's `feat:`/`fix:` line
-   reaches the 2.0.0 changelog. The repo rule is squash-only; the owner approved this
-   one exception (Q5, 2026-12-19).
+4. Merge with a **merge commit**, so each v2 task's `feat:`/`fix:` line reaches the
+   2.0.0 changelog. This is the normal `dev` → `main` release PR, which always merges
+   with a merge commit, so Q5's decision (2026-12-19) needs no exception.
 5. release-plz opens the `chore: release` PR on `main`; merge it when green. Tags:
    `saola-tokens-v2.0.0`, `saola-theme-v2.0.0`, `saola-export-alacritty-v0.2.0`,
    `saola-appearance-v2.0.0`.
@@ -1803,7 +1807,7 @@ Task T1 makes that edit; T17 does the same for the style guide.
 | R5 | Many values had no design source (the list under Q11). | Every one was marked **(proposed)**. The owner signed them all off on 2026-12-19 (Q11) from a values sheet, with two outcomes: V39 raised to ink 0.57, and the Classic dark terminal selection kept at `#C671394D`. The theme files in T5 and T6 are no longer gated on sign-off. |
 | R6 | The lock-screen rest scrim is darker than v1's (flat 0.45 in Classic, 0.40 in Index light, 0.55 in Index dark), so the wallpaper reads less clearly at rest, most of all in Index dark. | Accepted by the owner (Q9) so the clock clears 3:1 on any wallpaper; the alphas are the computed minimums rounded up to 0.05 (section 4.4) and are part of the Q11 sign-off. |
 | R7 | Classic's terracotta darkens (`#C67139` → `#A85A28`); the identity shifts slightly. | Needed to meet 4.5:1 for labels; the owner chose it (Q3). |
-| R8 | The `v2` branch drifts from `main` while v1 requests continue. | Merge `main` into `v2` after every 0.x release (section 7.2). |
+| R8 | v2 and v1 work share `dev`, so a `dev` → `main` release between the first v2 merge and T19 would ship half-built v2 to apps on 0.x. | Owner decides how v1 fixes ship in that window (section 7.2). `dev` is levelled with `main` after every release, so the two branches do not drift. |
 | R9 | release-plz behaviour with a hand-set 2.0.0 in `git_only` mode is unverified, for both the bumped crates and the new `saola-appearance`, whose first tag is a hand-set 2.0.0. | Dry run on a scratch clone before the merge (section 7.3 step 3). |
 | R10 | Theme files on disk change under a running app at any time; a half-written save could flash a broken theme. | Debounce, then validate; refusal keeps the last good theme (section 2.6, 5.3). |
 | R11 | The semaphore keeps breathing when the user asks for reduced motion (Q4). Someone who needs reduced motion may still find a looping fade unwelcome, and WCAG 2.2.2 asks that blinking content running longer than 5 s can be paused. | The owner chose this. The reduced curve is a quarter as fast and much shallower (section 3.5), opacity only, and only while an agent runs. If it proves a problem, a `semaphore_motion = "static"` key in `theme.toml` is a compatible addition. |
@@ -1819,7 +1823,7 @@ The owner answered Q1 to Q11 on 2026-12-19 (recorded on issue #48). None is open
 | Q2 | Semaphore mapping changes Classic's state colors (done turns sage, subagents turns blue, idle becomes a grey ring). Accept, or keep v1's five hues as a Classic-only special case? | Accept the mapping. | **Accept the mapping**, as drafted. |
 | Q3 | Classic terracotta fails 4.5:1 under ivory labels. (a) darken to `#A85A28`; (b) keep `#C67139` and use ink labels on it (5.50:1), breaking "terracotta takes ivory"; (c) keep both and record an exception, which contradicts "Saola fixes contrast". | (a) | **(a) darken to `#A85A28`**, as drafted. |
 | Q4 | Reduced motion and the semaphore: is a centre hole the right static stand-in for breathing? | Centre hole. | **Changed: no centre hole.** The semaphore still breathes under reduced motion, but gentler: `breathe_reduced`, 4.8 s, opacity 0.70 to 1 (proposed; section 3.5, risk R11). |
-| Q5 | Merge `v2` into `main` with a merge commit (keeps per-task changelog lines) as a one-off exception to squash-only? | Yes, merge commit. | **Merge commit**, as drafted (section 7.3 step 4). |
+| Q5 | Merge `v2` into `main` with a merge commit (keeps per-task changelog lines) as a one-off exception to squash-only? | Yes, merge commit. | **Merge commit**, as drafted (section 7.3 step 4). Since issue #69 the work is on `dev`, and every `dev` → `main` release PR merges with a merge commit, so no exception is needed. |
 | Q6 | Should Saola ever write the system `color-scheme` (so GTK and Qt apps follow a Saola mode switch), for example from a future settings app? | Not in 2.0. | **Changed: yes, in 2.0.** `saola-appearance` gets a write API (section 5.5, task T21). |
 | Q7 | High contrast: act on the portal's `contrast` key in a later 2.x (a third mode per theme, or a contrast boost in the resolver)? | Read and expose only in 2.0. | **Read and expose only**, as drafted. Writing `color-scheme` does not touch it (section 5.5). |
 | Q8 | Classic `heading` merges v1's 22 px panel heading and 24 px dialog title. Keep one role at 22, or add a `dialog_title` role? | One role at 22. | **Changed: add `dialog_title`.** Classic Serif 400 24 (v1); Index Sans 500 24 (proposed). Section 3.2. |
@@ -1872,14 +1876,14 @@ system color scheme, the Alacritty exporter takes a theme and mode, and the cano
 style guide is rewritten. App migrations are separate epics in the app repos.
 
 Ordered; each task names what blocks it. Labels follow `docs/DISPATCH.md`. Base branch
-for every task is `v2` (section 7.2). T21 was added after the owner's Q6 decision and
+for every task is `dev` (section 7.2). T21 was added after the owner's Q6 decision and
 keeps its number, so it sits after T20 even though T14 and T19 wait on it.
 
 | # | Task | Blocked by | Labels | Acceptance check |
 |---|---|---|---|---|
-| T0 | Owner decisions: Q1 to Q11 decided 2026-12-19; recorded in the ADR. Done when this lands | | `needs-jordan` | Every question in section 10 has a recorded answer in the ADR, and every value in the Q11 list is signed off or replaced (done: all approved, V39 replaced by 0.57). |
+| T0 | Owner decisions: Q1 to Q11 decided 2026-12-19; recorded in the ADR. Done when this lands | | `needs-human` | Every question in section 10 has a recorded answer in the ADR, and every value in the Q11 list is signed off or replaced (done: all approved, V39 replaced by 0.57). |
 | T1 | Update `CLAUDE.md` Design language and Boundaries for v2 (modes, roles, zbus allowed in `saola-appearance`). The rewrite of "three colours, never a fourth" into the role vocabulary was approved by the owner on 2026-12-19 | T0 | `area:docs` | `CLAUDE.md` no longer says "No zbus in this repo" or "Surface contexts replace dark/light". |
-| T2 | Cut the `v2` integration branch; add `v2` to CI `push` branches | T0 | `area:ci` | A push to `v2` runs fmt, clippy, test and gallery jobs. |
+| T2 | Add `dev` to CI `push` branches (done by issue #69) | T0 | `area:ci` | A push to `dev` runs fmt, clippy, test and gallery jobs. |
 | T3 | `saola-tokens`: schema types, value grammar, `@ref` resolution, `extends` (file and ground), unknown-key warnings | T2 | `area:tokens`, `lock:tokens`, `model:opus` | Round-trip and refusal tests pass for v1 files, `schema = 3`, unknown keys, cycles-free `extends`. |
 | T4 | `saola-tokens`: `Theme`, `Ground`, derivation rules, `Sizes`/`BEHAVIOUR` constants (including `breathe_reduced`), reduced-motion resolution, the `dialog_title` type role, `scrim.lock_rest` as three stop alphas | T3 | `area:tokens`, `lock:tokens`, `model:opus` | A test resolves a minimal file and checks every derived role against its rule; under reduced motion durations are 0 and the semaphore curve is `breathe_reduced` (4800 ms, floor 0.70), not static. |
 | T5 | `themes/index.toml`, embedded built-in | T4, T0 | `area:tokens`, `lock:tokens` | `Theme::index(Light)` and `(Dark)` resolve and pass `rules::check`. |
@@ -1892,10 +1896,10 @@ keeps its number, so it sits after T20 even though T14 and T19 wait on it.
 | T12 | `saola-theme`: new helpers (`indicator`, `section_heading`, `focus_frame`, `text::role`), the semaphore mapping and its reduced-motion curve, the dialog recipe on `TypeRole::DialogTitle` | T11 | `area:style` | Gallery Widgets page shows each new helper in all four combinations; with reduced motion on, the running semaphore dots still breathe on the gentler curve. |
 | T13 | `saola-theme` feature `live` | T9, T11 | `area:style` | The gallery restyles within one frame of an edit to `theme.toml`, with no restart. |
 | T14 | Gallery: theme picker, mode picker, "follow system", shell and window side by side, a 2×2 matrix page. The mode picker saves `theme.toml`, then calls T21's `sync_color_scheme` | T12, T13, T21 | `area:gallery` | `cargo run --example gallery` shows Index and Classic in light and dark; switching the system color scheme flips "follow system"; choosing light or dark in the picker changes `gsettings get org.gnome.desktop.interface color-scheme`. |
-| T15 | Record the nodetwo.io Index token file path in section 4.6 and the guide | site restyle lands | `area:docs`, `needs-jordan` | Section 4.6 names a file that exists in nodetwo_io. |
+| T15 | Record the nodetwo.io Index token file path in section 4.6 and the guide | site restyle lands | `area:docs`, `needs-human` | Section 4.6 names a file that exists in nodetwo_io. |
 | T16 | `saola-export-alacritty`: `--theme`, `--mode`, reading `theme.toml` by default | T5, T6, T8 | `area:export` | Exporting each theme in each mode matches a checked-in fixture. |
-| T17 | Rewrite `design/SAOLA-STYLE-GUIDE.md` to the section 9 outline; `TOUCH.md` "link, don't vendor" | T5, T6, T12 | `area:docs`, `needs-jordan` (Design language change) | Every Part I rule is stated in roles; no hex value appears in Part I. |
+| T17 | Rewrite `design/SAOLA-STYLE-GUIDE.md` to the section 9 outline; `TOUCH.md` "link, don't vendor" | T5, T6, T12 | `area:docs`, `needs-human` (Design language change) | Every Part I rule is stated in roles; no hex value appears in Part I. |
 | T18 | README and crate docs for v2 (no "three colors only" in the crate-level docs) | T17 | `area:docs` | `cargo doc` builds with no broken intra-doc links. |
-| T19 | Release: `v2` → `main` PR, `release-plz set-version`, path-dep versions, dry run, merge commit (Q5) | T0 to T18 and T21 | `solo`, `needs-jordan` | Tags `saola-tokens-v2.0.0`, `saola-theme-v2.0.0` and `saola-appearance-v2.0.0` exist and `cargo package --workspace` passes at them. |
+| T19 | Release: `dev` → `main` release PR, `release-plz set-version`, path-dep versions, dry run, merge commit (Q5) | T0 to T18 and T21 | `solo`, `needs-human` | Tags `saola-tokens-v2.0.0`, `saola-theme-v2.0.0` and `saola-appearance-v2.0.0` exist and `cargo package --workspace` passes at them. |
 | T20 | File one migration epic per app repo pointing at section 8 | T19 | `area:docs` | Six epics exist, one per app, each linking section 8 at the 2.0.0 tag. |
-| T21 | `saola-appearance`: write the system `color-scheme` (module `system`: `set_color_scheme`, `sync_color_scheme`) through dconf's writer over zbus, as section 5.5 | T9 | `area:tokens`, `model:opus`, `needs-jordan` (new direct dependency: zvariant with the `gvariant` feature) | On a private session bus with a fake `ca.desrt.dconf` writer, `sync_color_scheme` for a fixed dark selection sends one `Change` whose blob decodes to `/org/gnome/desktop/interface/color-scheme` = `'prefer-dark'`, and for `auto` sends nothing; without a bus it returns `Unavailable(NoSessionBus)` within 300 ms; the blob matches one produced by dconf itself. |
+| T21 | `saola-appearance`: write the system `color-scheme` (module `system`: `set_color_scheme`, `sync_color_scheme`) through dconf's writer over zbus, as section 5.5 | T9 | `area:tokens`, `model:opus`, `needs-human` (new direct dependency: zvariant with the `gvariant` feature) | On a private session bus with a fake `ca.desrt.dconf` writer, `sync_color_scheme` for a fixed dark selection sends one `Change` whose blob decodes to `/org/gnome/desktop/interface/color-scheme` = `'prefer-dark'`, and for `auto` sends nothing; without a bus it returns `Unavailable(NoSessionBus)` within 300 ms; the blob matches one produced by dconf itself. |

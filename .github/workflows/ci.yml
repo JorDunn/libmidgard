@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
     # `edited` re-runs CI when a PR is retitled, so `pr-title` checks the
     # current title. It also fires on body edits and re-runs every job; the

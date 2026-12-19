@@ -58,8 +58,9 @@ default, and the desktop should follow the system's light/dark preference live.
 Answers to the spec's open questions, recorded on issue #48:
 
 - **Q1** Index `interaction.active` is monochrome. **Q2** The semaphore mapping is
-  accepted. **Q3** Classic terracotta darkens to `#A85A28`. **Q5** `v2` merges into
-  `main` with a merge commit, a one-off exception to squash-only. **Q7** The portal's
+  accepted. **Q3** Classic terracotta darkens to `#A85A28`. **Q5** The v2 work merges
+  into `main` with a merge commit (since issue #69 this is the normal `dev` → `main`
+  release PR, so no exception to squash-only is needed). **Q7** The portal's
   `contrast` key is read and exposed only. (All as the draft proposed.)
 - **Q4 (changed)** Under reduced motion the semaphore still breathes, but gentler
   (proposed 4.8 s, opacity 0.70 to 1), instead of a static centre hole.
@@ -90,7 +91,8 @@ Answers to the spec's open questions, recorded on issue #48:
 - The `CLAUDE.md` Boundaries line "No zbus in this repo" is superseded for
   `saola-appearance`.
 - Reaching 2.0.0 needs `release-plz set-version` (pre-1.0 breaking changes only bump
-  the minor), developed on a `v2` integration branch so `main` keeps serving 0.x.
+  the minor), developed on the permanent `dev` integration branch (issue #69); `main` serves 0.x
+  until the release PR that carries v2 merges.
   `saola-appearance` gets its first tag at a hand-set 2.0.0.
 - Several v1 values fail WCAG minimums at desktop text sizes (Classic paper tertiary,
   placeholders, checkbox rings, terminal blue, ivory on terracotta, the clock over the

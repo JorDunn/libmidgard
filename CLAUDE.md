@@ -22,17 +22,20 @@ on a PR, CI also runs `pr-title`.
 - **The board is the plan.** Work is GitHub issues on the "Saola" user Project
   (https://github.com/users/JorDunn/projects/2): epics are milestones with sub-issues,
   ordering is "blocked by" links. PLAN.md is retired and gitignored — don't recreate it.
-- One task = one issue = one branch `task/<issue>-<slug>` = one PR. Never push to `main`;
-  PRs land by squash merge only.
+- One task = one issue = one branch `task/<issue>-<slug>` = one PR. Task branches are cut
+  from `dev`, the permanent integration branch, and their PRs squash-merge into `dev`.
+  Never push to `dev` or `main` directly.
 - The PR title is the Conventional Commit: it becomes the squash commit and the changelog
   line, and CI's `pr-title` check enforces it. The body follows the PR template; a
   `BREAKING CHANGE:` footer goes in the PR body.
 - **Consumer needs arrive as `theme-request` issues.** A request is input, not a spec —
-  check it against the design language below before building. Its PR says `Refs #<n>`,
-  not `Closes #<n>`: the issue is closed only when the release tag that ships it exists,
-  because that tag is what unblocks the consumer.
-- The dispatcher squash-merges the release-plz `chore: release` PR once its checks are
-  green and `main` holds an unreleased theme-request change.
+  check it against the design language below before building. Its PR says `Closes #<n>`
+  like any other task: the issue closes when the PR merges into `dev`.
+- An issue that waits on Jordan carries the `needs-human` label and is never dispatched.
+- A release is a `dev` → `main` PR, merged by Jordan with a merge commit (so each task's
+  squash commit reaches the changelog). release-plz then opens its `chore: release` PR on
+  `main`; the dispatcher squash-merges it once its checks are green and then brings `dev`
+  level with `main`.
 - Dispatching, review, merge and release mechanics: `docs/DISPATCH.md`.
 
 ## Architecture
@@ -117,8 +120,11 @@ Target: **stable iced 0.14** (`iced_layershell` 0.19.x tracks it). No zbus in th
 ## Releases
 
 - **PR titles must follow Conventional Commits** (`feat:`, `fix:`, `feat!:` for
-  breaking, etc.) — the title becomes the squash commit, and release-plz derives each
-  crate's semver bump and changelog from it.
+  breaking, etc.) — the title becomes the squash commit on `dev`, and release-plz derives
+  each crate's semver bump and changelog from it.
+- Releases run from `main` only. The `dev` → `main` release PR is merged with a merge
+  commit by Jordan; every push to `main` makes release-plz open or update its
+  `chore: release` PR there, and merging that PR pushes the tags.
   Pre-1.0, a breaking change bumps the minor version (Cargo semantics), and so does a
   plain `feat:` (`features_always_increment_minor` in `release-plz.toml`).
 - Never bump versions in Cargo.toml or edit CHANGELOG.md files by hand — the release-plz
