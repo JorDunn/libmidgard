@@ -72,6 +72,14 @@ check becomes a `bug` issue described in words.
 
 ## Procedures
 
+### One task in flight
+
+Board runs in this repo keep at most one task in flight, from claim to
+merge (decided 2026-12-19): run the ready queue with `--slots 1`
+(`ready_queue.py --json --slots 1`) for every queue read, and spawn one
+implement agent at a time. Review and fix agents ride inside that task's
+slot as usual.
+
 ### Hotfix lane
 
 For an urgent 0.x fix, or a `theme-request` a consumer needs before 2.0,
