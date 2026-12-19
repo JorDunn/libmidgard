@@ -795,19 +795,94 @@ fn behaviour_constants_match_the_spec() {
 
 #[test]
 fn sizes_are_the_fixed_constant_with_v1_values() {
-    let t = resolve(MINIMAL, light());
-    assert_eq!(t.sizes, SIZES);
-    // Same names and values as v1's Sizes for the fields that stay.
+    assert_eq!(resolve(MINIMAL, light()).sizes, SIZES);
+    // Same names and values as v1's Sizes for every field that stays. The
+    // destructuring names every field with no `..`, so a field added to
+    // one struct and not checked here fails to compile.
     let v1 = crate::Sizes::default();
-    assert_eq!(SIZES.panel_bar, v1.panel_bar);
-    assert_eq!(SIZES.list_row, v1.list_row);
-    assert_eq!(SIZES.hit_target_touch, v1.hit_target_touch);
-    assert_eq!(SIZES.avatar_glyph, v1.avatar_glyph);
-    assert_eq!(SIZES.scrim_blur_modal, v1.scrim_blur_modal);
+    macro_rules! same_as_v1 {
+        ($($field:ident),* $(,)?) => {
+            let Sizes { $($field),* } = SIZES;
+            $(assert_eq!($field, v1.$field, stringify!($field));)*
+        };
+    }
+    same_as_v1!(
+        panel_pill,
+        panel_bar,
+        panel_margin_islands,
+        panel_margin_ledger,
+        island_gap,
+        pill_gap,
+        pill_max_width,
+        dash_height,
+        dash_width_rest,
+        dash_width_focused,
+        dash_width_stub,
+        dash_gap,
+        popover_top,
+        shell_edge_gap,
+        popover_width,
+        popover_padding,
+        notification_centre_width,
+        notification_centre_padding,
+        notification_centre_group_gap,
+        notification_centre_row,
+        notification_centre_card_gap,
+        launcher_width,
+        launcher_tile,
+        launcher_tile_icon,
+        launcher_tile_label,
+        launcher_tile_gap,
+        notification_card_width,
+        list_row,
+        list_row_touch,
+        hit_target_bar,
+        hit_target_touch,
+        icon_bar,
+        icon_row,
+        icon_menu,
+        icon_bare,
+        window_header,
+        window_sidebar,
+        panel_pill_clock,
+        panel_margin_ledger_top,
+        bar_element_gap,
+        bar_cluster_gap,
+        bar_icon_gap,
+        segment_inset,
+        gap_tight,
+        ops_strip,
+        grid_tile,
+        grid_tile_label,
+        grid_tile_gap,
+        menu_width,
+        dialog_width,
+        progress_girth,
+        icon_tile,
+        life_rule,
+        avatar_lock,
+        avatar_glyph,
+        field_lock,
+        lock_stack_gap,
+        popover_separator_gap,
+        track_inset,
+        handle_radius,
+        readout_width,
+        selection_dash_fill,
+        selection_dash_gap,
+        edge_strip,
+        swipe_threshold,
+        tap_tolerance,
+        scrim_blur_launcher,
+        scrim_blur_overview,
+        scrim_blur_modal
+    );
 }
 
 // ---- The spec's Index file and the drift guard ---------------------------
 
+// TODO(T5): read `themes/index.toml` instead once that file exists, so
+// editing the spec's prose cannot break a crate test.
 fn spec_index() -> String {
     let spec_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/saola-v2/SPEC.md");
     let spec = std::fs::read_to_string(spec_path).expect("spec on this branch");
