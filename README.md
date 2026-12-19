@@ -23,7 +23,8 @@ knows which *surface* it sits on (ink or paper) and derives its text, dividers, 
 hover states from the identity colors by alpha. Everything is a pill or an over-rounded
 rectangle, and keyboard focus is always a terracotta ring.
 
-The canonical definition of all of this lives in `design/saola-tokens.json`.
+The canonical definition of all of this lives in the theme files (`themes/classic.toml`
+is Saola v1; `themes/index.toml` is Index) and `design/SAOLA-STYLE-GUIDE.md`.
 
 ## See it
 

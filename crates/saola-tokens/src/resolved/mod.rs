@@ -28,6 +28,9 @@ use crate::{AnsiColors, Chrome, Color, Mode, Terminal, ThemeError, ThemeFile};
 /// The source of the built-in Index theme, embedded from `themes/index.toml`.
 pub const INDEX_TOML: &str = include_str!("../../themes/index.toml");
 
+/// The source of the built-in Classic theme, embedded from `themes/classic.toml`.
+pub const CLASSIC_TOML: &str = include_str!("../../themes/classic.toml");
+
 /// What to resolve a theme file for: the effective mode and whether the
 /// effective reduced-motion preference is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,6 +133,26 @@ impl Theme {
             },
         )
         .expect("the embedded Index theme resolves in both modes (tested)")
+    }
+
+    /// The built-in Classic theme (`themes/classic.toml`: v1's look, with
+    /// the spec section 4.3 changes) in `mode`, with reduced motion off.
+    /// For reduced motion, resolve [`CLASSIC_TOML`] yourself with
+    /// [`Theme::resolve`].
+    pub fn classic(mode: Mode) -> Theme {
+        static FILE: OnceLock<ThemeFile> = OnceLock::new();
+        let file = FILE.get_or_init(|| {
+            ThemeFile::from_toml_str(CLASSIC_TOML)
+                .expect("the embedded Classic theme loads (tested)")
+        });
+        Theme::resolve(
+            file,
+            ResolveOptions {
+                mode,
+                reduce_motion: false,
+            },
+        )
+        .expect("the embedded Classic theme resolves in both modes (tested)")
     }
 
     /// The ground a widget in context `c` sits on.
@@ -518,5 +541,7 @@ fn resolve_terminal(name: &str, t: &schema::Terminal) -> Result<Terminal, ThemeE
     })
 }
 
+#[cfg(test)]
+mod classic_tests;
 #[cfg(test)]
 mod tests;

@@ -147,8 +147,8 @@ impl Theme {
         Self::from_toml_str(&contents)
     }
 
-    /// Serialize this theme to a TOML document (e.g. to write out
-    /// `themes/saola.toml`, or to let a user dump their current theme to
+    /// Serialize this theme to a TOML document (e.g. to write out a
+    /// v1 theme file, or to let a user dump their current theme to
     /// start a custom one).
     pub fn to_toml_string(&self) -> Result<String, ThemeError> {
         Ok(toml::to_string_pretty(self)?)

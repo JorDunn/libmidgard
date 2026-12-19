@@ -38,7 +38,7 @@ cargo tree -p saola-tokens -e normal   # must show only serde, toml and thiserro
 
 | Label          | Meaning                                                                                   |
 | -------------- | ----------------------------------------------------------------------------------------- |
-| `lock:tokens`  | Changes a token struct, `Theme::saola()` or `themes/saola.toml`.                          |
+| `lock:tokens`  | Changes a token struct, `Theme::saola()` or a `themes/*.toml` file.                     |
 | `lock:icons`   | Changes the `Icon` enum or its assets.                                                    |
 | `area:tokens`  | Token structs, `Theme::saola()`, TOML I/O. Informational.                                 |
 | `area:style`   | iced style helpers and widgets. Informational.                                            |
@@ -48,8 +48,8 @@ cargo tree -p saola-tokens -e normal   # must show only serde, toml and thiserro
 | `area:export`  | Exporter crates. Informational.                                                           |
 | `area:ci`      | CI, release rig, repo workflow. Informational.                                            |
 
-`themes/saola.toml` is regenerated whole from `Theme::saola()`, so two
-branches that each add a token always conflict there. That is what
+Two branches that each add a token touch the same token structs and the
+same `themes/*.toml` files, so they conflict. That is what
 `lock:tokens` prevents.
 
 ## Needs human

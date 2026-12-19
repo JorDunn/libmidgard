@@ -1,0 +1,317 @@
+# Saola theme file, schema 2. Classic is Saola v1: ink shell, ivory windows,
+# one terracotta accent. Values come from v1 (`Theme::saola()` as of
+# saola-tokens 0.10) and spec section 4.3; where the spec changed a v1 value,
+# the line says so.
+schema = 2
+id = "classic"                   # must match the file stem
+name = "Classic"
+description = "Saola v1: ink shell, ivory windows, one terracotta accent. Plex Sans, Serif and Mono."
+default_mode = "light"           # light is v1's default: ink shell, ivory windows
+
+[families]
+ui = "IBM Plex Sans"
+display = "IBM Plex Serif"
+mono = "IBM Plex Mono"
+
+[palette]
+ink = "#0C0A00"
+ivory = "#FFFFF0"
+terracotta = "#A85A28"           # v1 #C67139, darkened so an ivory label clears 4.5:1 (section 4.3)
+accent-light = "#F6A06B"         # v1 accent_light: accent text on ink only
+accent-dark = "#8C491A"          # v1 accent_dark: accent text on paper only
+
+# ---------------------------------------------------------------- grounds --
+# ink-shell: v1 Chrome::Shell on ink. A control at rest is a full ivory pill.
+[grounds.ink-shell.surface]
+base = "@ink"
+raised = "@ink"
+sunken = "@ivory/0.07"
+
+[grounds.ink-shell.text]
+primary = "@ivory"
+secondary = "@ivory/0.72"
+tertiary = "@ivory/0.55"
+placeholder = "@ivory/0.46"     # v1 quaternary 0.40 failed 4.5:1
+disabled = "@ivory/0.35"
+
+[grounds.ink-shell.rule]
+hairline = "@ivory/0.12"
+strong = "@ivory/0.55"
+
+[grounds.ink-shell.fill]
+subtle = "@ivory/0.07"
+default = "@ivory/0.12"
+strong = "@ivory/0.16"
+track = "@ivory/0.16"
+
+[grounds.ink-shell.control]
+rest = "@ivory"
+rest_text = "@ink"
+border = "@ivory/0.40"           # v1 ring 0.30 failed 3:1
+# v1 hovered its solid ivory pill through the on-paper steps (ink 0.04 and
+# 0.08 over ivory). The file format cannot composite, so they are hex.
+rest_hover = "#F5F5E7"
+rest_pressed = "#ECECDD"
+
+[grounds.ink-shell.interaction]
+focus = "@terracotta"
+active = "@terracotta"
+on_active = "@ivory"
+selection = "@terracotta"
+on_selection = "@ivory"
+text_highlight = "@terracotta/0.30"
+on_text_highlight = "@ivory"
+accent_text = "@accent-light"
+
+[grounds.ink-shell.status]
+info = "#6D9EC6"                 # v1 status_done
+success = "#82A878"              # v1 status_idle
+warning = "#DDA23F"              # v1 status_working
+danger = "#D0544A"               # v1 status_attention
+
+[grounds.ink-shell.category]
+c1 = "#9CB077"                   # v1 terminal bright green
+c2 = "#7C9CAE"                   # v1 terminal bright blue
+c3 = "#C08A99"                   # v1 terminal bright magenta
+
+[grounds.ink-shell.scrim]
+tint = "@ink"                    # every v1 scrim is ink at the v1 ladder
+lock_rest = [0.45, 0.45, 0.45]   # v1 was 0.18 / 0.02 / 0.34; raised so the clock clears 3:1 (section 4.4)
+
+[grounds.ink-shell.elevation.popover]
+shadow = { color = "@ink/0.50", y = 18, blur = 48 }
+outline = "none"
+[grounds.ink-shell.elevation.overlay]
+shadow = { color = "@ink/0.60", y = 24, blur = 64 }
+outline = "none"
+[grounds.ink-shell.elevation.window]
+shadow = { color = "@ink/0.50", y = 24, blur = 64 }
+outline = "none"
+
+# ink-window: v1 Chrome::Window on ink. Same ground; a control at rest recedes
+# into the translucent ivory ladder, so it never out-shouts the terracotta one.
+[grounds.ink-window]
+extends = "ink-shell"
+
+[grounds.ink-window.control]
+rest = "@ivory/0.12"
+rest_text = "@ivory"
+rest_hover = "@ivory/0.16"       # v1 fill_strong
+rest_pressed = "@ivory/0.16"     # v1 track
+
+# paper: v1's ivory window.
+[grounds.paper.surface]
+base = "@ivory"
+raised = "@ivory"
+sunken = "@ink/0.04"
+
+[grounds.paper.text]
+primary = "@ink"
+secondary = "@ink/0.70"
+tertiary = "@ink/0.57"           # v1 0.55 failed 4.5:1
+placeholder = "@ink/0.57"        # v1 quaternary 0.45 failed 4.5:1
+disabled = "@ink/0.35"
+
+[grounds.paper.rule]
+hairline = "@ink/0.10"
+strong = "@ink/0.56"
+
+[grounds.paper.fill]
+subtle = "@ink/0.04"
+default = "@ink/0.08"
+strong = "@ink/0.14"
+track = "@ink/0.14"
+
+[grounds.paper.control]
+rest = "@ink/0.08"
+rest_text = "@ink"
+border = "@ink/0.45"             # v1 ring 0.30 failed 3:1
+rest_hover = "@ink/0.14"         # v1 fill_strong
+rest_pressed = "@ink/0.14"       # v1 track
+
+[grounds.paper.interaction]
+focus = "@terracotta"
+active = "@terracotta"
+on_active = "@ivory"
+selection = "@terracotta"
+on_selection = "@ivory"
+text_highlight = "@terracotta/0.30"
+on_text_highlight = "@ink"
+accent_text = "@accent-dark"
+
+[grounds.paper.status]
+info = "#3F6E94"
+success = "#4F7046"
+warning = "#8A6416"
+danger = "#A93A30"
+
+[grounds.paper.category]
+c1 = "#7A8A5E"                   # v1 terminal green
+c2 = "#5E7A8A"                   # v1 terminal blue
+c3 = "#9E6B7A"                   # v1 terminal magenta
+
+[grounds.paper.scrim]
+tint = "@ink"                    # v1: scrims are ink even over ivory windows
+
+[grounds.paper.elevation.popover]
+shadow = { color = "@ink/0.50", y = 18, blur = 48 }
+outline = "none"
+[grounds.paper.elevation.overlay]
+shadow = { color = "@ink/0.60", y = 24, blur = 64 }
+outline = "none"
+[grounds.paper.elevation.window]
+shadow = { color = "@ink/0.50", y = 24, blur = 64 }
+outline = "none"
+
+# ------------------------------------------------------------------ modes --
+# So Classic light is v1's default and Classic dark is v1's "ink window".
+[modes.light]
+shell = "ink-shell"
+window = "paper"
+terminal = "light"
+
+[modes.dark]
+shell = "ink-shell"
+window = "ink-window"
+terminal = "dark"
+
+# ------------------------------------------------------------------- type --
+[type.clock]
+family = "display"
+size = 168
+weight = 400
+tracking = -0.025
+
+[type.title]
+family = "display"
+size = 44
+weight = 400
+
+[type.heading]
+family = "display"
+size = 22
+weight = 400
+
+[type.dialog_title]
+family = "display"
+size = 24
+weight = 400
+
+[type.section]
+family = "display"
+size = 20
+weight = 400
+
+[type.input_large]
+family = "ui"
+size = 22
+weight = 400
+
+[type.body]
+family = "ui"
+size = 13.5
+weight = 400
+
+[type.body_strong]
+family = "ui"
+size = 13.5
+weight = 500
+
+[type.bar]
+family = "ui"
+size = 13
+weight = 500
+
+[type.secondary]
+family = "ui"
+size = 12.5
+weight = 400
+
+[type.meta]
+family = "ui"
+size = 12
+weight = 400
+
+[type.label]
+family = "mono"
+size = 11
+weight = 500
+case = "upper"
+tracking = 0.12
+
+[type.keycap]
+family = "mono"
+size = 11
+weight = 500
+
+[type.code]
+family = "mono"
+size = 12.5
+weight = 400
+
+[type.date]
+family = "ui"
+size = 22
+weight = 400
+
+[type.metrics]
+line_height = 1.25
+
+# --------------------------------------------------------------- geometry --
+[geometry.radius]
+control = 999
+row = 999
+checkbox = 7
+knob = 999
+tile = 13
+inset = 20
+card = 26
+popover = 30
+popover_wide = 34
+window = 24
+selection = 6
+indicator = 999
+avatar = 999
+
+[geometry.stroke]
+hairline = 1
+rule_strong = 1
+ring = 2
+ring_offset = -2     # negative = drawn inside the widget
+window_border = 2
+control_border = 0
+checkbox_border = 2
+icon = 2.75
+
+# ----------------------------------------------------------------- motion --
+[motion]
+hover = { duration = 140, easing = "ease" }
+popover = { duration = 160, easing = "ease-out", travel = 6, scale = 0.985 }
+wake = { duration = 450, easing = "ease", scale = 0.97 }
+toast_in = { duration = 350, easing = "ease-out" }
+toast_out = { duration = 1000, easing = "linear" }
+flash = { duration = 150, easing = "linear" }
+
+# ----------------------------------------------------------------- motifs --
+[motifs]
+section_mark = ""
+label_case = "upper"
+
+# -------------------------------------------------------------- terminals --
+[terminals.dark]                 # v1's terminal, except normal blue (A14: 4.37:1 on ink)
+background = "#0C0A00"
+foreground = "#E8E0CE"
+cursor = "#FFFFF0"
+cursor_text = "#0C0A00"
+selection = "#C671394D"          # v1 terracotta kept on purpose (Q11, V33)
+normal = { black = "#0C0A00", red = "#C05B3C", green = "#7A8A5E", yellow = "#C69139", blue = "#62808F", magenta = "#9E6B7A", cyan = "#6E9188", white = "#E8E0CE" }
+bright = { black = "#3A342A", red = "#E07A57", green = "#9CB077", yellow = "#E0B25C", blue = "#7C9CAE", magenta = "#C08A99", cyan = "#8FB3A8", white = "#FFFFF0" }
+
+[terminals.light]                # section 4.5
+background = "#FFFFF0"
+foreground = "#0C0A00"
+cursor = "#0C0A00"
+cursor_text = "#FFFFF0"
+selection = "#A85A284D"
+normal = { black = "#0C0A00", red = "#A3432A", green = "#4F6B3C", yellow = "#7E5F16", blue = "#3F6274", magenta = "#7E4D5C", cyan = "#3E6A60", white = "#555448" }
+bright = { black = "#79786C", red = "#8E3A24", green = "#455E35", yellow = "#6E5313", blue = "#375666", magenta = "#6E4350", cyan = "#365D54", white = "#3A342A" }
