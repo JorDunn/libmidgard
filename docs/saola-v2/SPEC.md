@@ -1,13 +1,13 @@
 # Saola v2: the theme system
 
-**Status:** draft, 2026-12-12. Q1 to Q10 decided by the owner on 2026-12-19 (section 10);
-Q11 (sign-off of the proposed values) pending.
+**Status:** draft, 2026-12-12. Q1 to Q11 all decided by the owner on 2026-12-19
+(section 10); owner decisions complete, nothing awaits an owner answer.
 **Crates:** `saola-tokens` 2.0.0, `saola-theme` 2.0.0, `saola-export-alacritty` 0.2.0, new `saola-appearance` 2.0.0
 **Decision record:** [`docs/decisions/saola-v2-theme-system.md`](../decisions/saola-v2-theme-system.md)
 
-This is a specification. It changes no code. Values marked **(proposed)** have no
-design source yet and need the owner's sign-off before they ship (open question Q11;
-section 10 lists every one); every other value comes from v1
+This is a specification. It changes no code. Values marked **(proposed)** had no
+design source; the owner approved them all on 2026-12-19 (Q11; section 10 lists every
+one, and V39 changed from 0.56 to 0.57 in that review); every other value comes from v1
 (`design/saola-tokens.json`, `themes/saola.toml`), from the Index mockup
 (`nodetwo_io/docs/design/2026-12-restyle/05-index-v2/index.html`), or from the
 restyled site's `nodetwo_io/src/styles/site.css` (section 4.6).
@@ -1013,8 +1013,8 @@ addition to the file-level `extends`.
 | `surface.sunken` | ink 0.04 | `#F5F5E6` | | | |
 | `text.primary` | `#0C0A00` | | 19.65 | 4.5 | pass |
 | `text.secondary` | ink 0.70 | `#555448` | 7.57 | 4.5 | pass |
-| `text.tertiary` | ink **0.56** (v1 0.55 = 4.41, fail) | `#77766A` | 4.54 | 4.5 | pass |
-| `text.placeholder` | ink **0.56** (v1 `quaternary` 0.45 = 3.15, fail) | `#77766A` | 4.54 | 4.5 | pass |
+| `text.tertiary` | ink **0.57** (v1 0.55 = 4.41, fail; 0.56 was 4.46 on sunken, fail) | `#747367` | 4.74 (4.61 on sunken) | 4.5 | pass |
+| `text.placeholder` | ink **0.57** (v1 `quaternary` 0.45 = 3.15, fail) | `#747367` | 4.74 (4.61 on sunken) | 4.5 | pass |
 | `text.disabled` | ink 0.35 | `#AAA99C` | 2.35 | exempt | |
 | `rule.hairline` | ink 0.10 | `#E7E6D8` | 1.25 | none | |
 | `rule.strong` | ink 0.56 | | | | |
@@ -1123,6 +1123,12 @@ they come from this arithmetic, not from a design source. Every stop takes the v
 than `lock_awake` in every theme (0.45 against 0.62; 0.40 against 0.62; 0.55 against
 0.64), so waking still darkens the screen. The cost is a dimmer wallpaper at rest,
 most of all in Index dark.
+
+The Classic dark terminal (v1's palette) keeps its selection colour at v1 terracotta
+`#C671394D`, not the darkened `#A85A28`. This was the owner's explicit choice at the
+Q11 sign-off (V33, 2026-12-19), and it is the one place the v1 terracotta `#C67139`
+survives in v2. The selection is a 30% wash behind terminal text, not a label fill, so
+the 4.5:1 reason for darkening (Q3) does not apply to it.
 
 Measured for A14: v1's Classic terminal normal blue `#5E7A8A` is 4.37:1 on ink.
 Proposed fix `#62808F` (4.72). All other v1 slots pass. Index and Classic-light
@@ -1794,7 +1800,7 @@ Task T1 makes that edit; T17 does the same for the style guide.
 | R2 | A live theme change mid-interaction (a dialog open, a drag) could jump layout. | Layout sizes are fixed by Saola, so a switch changes color, type and shape but not sizes. Type sizes are themeable, but Index and Classic share the size of every role, including `dialog_title` (24 px in both; Index's is proposed, Q8). |
 | R3 | The settings portal is missing (greeter, bare niri session without xdg-desktop-portal-gtk/gnome). | Mode falls back to the selection, then `default_mode`; documented, tested with no bus. The `color-scheme` write reports `Unavailable` or has no reader (section 5.5); Saola apps still follow `theme.toml`. |
 | R4 | All six apps need tokio for `live`. | The panel uses it already; each app's migration starts by checking. Without tokio, an app can call `load` once and miss live updates. |
-| R5 | Many proposed values have no design source (the list under Q11). | Every one is marked **(proposed)**. The owner signs them off through T0 (Q11) on a values sheet, and that sign-off gates T5 and T6, which freeze the theme files. |
+| R5 | Many values had no design source (the list under Q11). | Every one was marked **(proposed)**. The owner signed them all off on 2026-12-19 (Q11) from a values sheet, with two outcomes: V39 raised to ink 0.57, and the Classic dark terminal selection kept at `#C671394D`. The theme files in T5 and T6 are no longer gated on sign-off. |
 | R6 | The lock-screen rest scrim is darker than v1's (flat 0.45 in Classic, 0.40 in Index light, 0.55 in Index dark), so the wallpaper reads less clearly at rest, most of all in Index dark. | Accepted by the owner (Q9) so the clock clears 3:1 on any wallpaper; the alphas are the computed minimums rounded up to 0.05 (section 4.4) and are part of the Q11 sign-off. |
 | R7 | Classic's terracotta darkens (`#C67139` → `#A85A28`); the identity shifts slightly. | Needed to meet 4.5:1 for labels; the owner chose it (Q3). |
 | R8 | The `v2` branch drifts from `main` while v1 requests continue. | Merge `main` into `v2` after every 0.x release (section 7.2). |
@@ -1805,7 +1811,7 @@ Task T1 makes that edit; T17 does the same for the style guide.
 
 ### Open questions for the owner
 
-The owner answered Q1 to Q10 on 2026-12-19 (recorded on issue #48). Q11 is open.
+The owner answered Q1 to Q11 on 2026-12-19 (recorded on issue #48). None is open.
 
 | # | Question | Default in the draft | Decision (2026-12-19) |
 |---|---|---|---|
@@ -1819,7 +1825,7 @@ The owner answered Q1 to Q10 on 2026-12-19 (recorded on issue #48). Q11 is open.
 | Q8 | Classic `heading` merges v1's 22 px panel heading and 24 px dialog title. Keep one role at 22, or add a `dialog_title` role? | One role at 22. | **Changed: add `dialog_title`.** Classic Serif 400 24 (v1); Index Sans 500 24 (proposed). Section 3.2. |
 | Q9 | Lock-screen rest scrim: raise the clock band's alpha so the clock clears 3:1 (large text) on any wallpaper, at the cost of a less-clear wallpaper? | Unchanged from v1. | **Changed: raise it.** Flat `lock_rest` of 0.45 (Classic), 0.40 (Index light), 0.55 (Index dark), all proposed; arithmetic in section 4.4, rule A12. |
 | Q10 | Version of the new `saola-appearance` crate: 0.1.0 (its own track) or 2.0.0 (aligned)? | 0.1.0. | **Changed: 2.0.0, aligned** (sections 5.1, 7.3). |
-| Q11 | Sign off the proposed values (R5), including the four terminal palettes. | Needed before T5 and T6 merge. | **Open.** Reviewed later on a values sheet built from the list below; the sign-off closes T0 and gates T5 and T6. |
+| Q11 | Sign off the proposed values (R5), including the four terminal palettes. | Needed before T5 and T6 merge. | **Decided 2026-12-19: approved** from a values sheet built from the list below. V39: Classic paper `text.tertiary` and `placeholder` raised to ink 0.57. Classic dark terminal selection kept at `#C671394D`. |
 
 Other owner decisions on 2026-12-19:
 
@@ -1834,7 +1840,7 @@ Other owner decisions on 2026-12-19:
 
 #### Values for the Q11 sign-off
 
-Every value marked **(proposed)** in this spec, for the values sheet:
+Every value marked **(proposed)** in this spec, as listed on the values sheet. The owner approved all of them on 2026-12-19, except that V39 is now ink 0.57:
 
 | Group | Values | Where |
 |---|---|---|
@@ -1852,7 +1858,7 @@ Every value marked **(proposed)** in this spec, for the values sheet:
 Not marked proposed, but new in v2 and computed against the rules rather than taken
 from a design, so worth a look on the same sheet: Classic `#A85A28` (decided, Q3);
 Classic ink `text.placeholder` ivory 0.46 and `control.border` ivory 0.40; Classic
-paper `text.tertiary` and `placeholder` ink 0.56 and `control.border` ink 0.45; Index
+paper `text.tertiary` and `placeholder` ink 0.57 (raised from 0.56 at sign-off, V39) and `control.border` ink 0.45; Index
 dark `scrim.lock_awake` 0.64.
 
 ---
@@ -1871,7 +1877,7 @@ keeps its number, so it sits after T20 even though T14 and T19 wait on it.
 
 | # | Task | Blocked by | Labels | Acceptance check |
 |---|---|---|---|---|
-| T0 | Owner decisions: Q1 to Q10 decided 2026-12-19; closes when Q11 (the values sheet) is signed off | | `needs-jordan` | Every question in section 10 has a recorded answer in the ADR, and every value in the Q11 list is signed off or replaced. |
+| T0 | Owner decisions: Q1 to Q11 decided 2026-12-19; recorded in the ADR. Done when this lands | | `needs-jordan` | Every question in section 10 has a recorded answer in the ADR, and every value in the Q11 list is signed off or replaced (done: all approved, V39 replaced by 0.57). |
 | T1 | Update `CLAUDE.md` Design language and Boundaries for v2 (modes, roles, zbus allowed in `saola-appearance`). The rewrite of "three colours, never a fourth" into the role vocabulary was approved by the owner on 2026-12-19 | T0 | `area:docs` | `CLAUDE.md` no longer says "No zbus in this repo" or "Surface contexts replace dark/light". |
 | T2 | Cut the `v2` integration branch; add `v2` to CI `push` branches | T0 | `area:ci` | A push to `v2` runs fmt, clippy, test and gallery jobs. |
 | T3 | `saola-tokens`: schema types, value grammar, `@ref` resolution, `extends` (file and ground), unknown-key warnings | T2 | `area:tokens`, `lock:tokens`, `model:opus` | Round-trip and refusal tests pass for v1 files, `schema = 3`, unknown keys, cycles-free `extends`. |
