@@ -2,18 +2,22 @@
 //!
 //! Run with `cargo run -p saola-theme --example gallery`.
 //!
-//! Four pages — Widgets (every style helper and bundled composite, from
-//! the Stage 5 controls through the upstreamed consumer kit: icons, text
-//! roles, scrims, marquee, avatar, selection chrome), Colors (every color
-//! token as labeled swatches), Typography (the three IBM Plex families +
-//! the type roles), and Spacing (radii, strokes and size visualizers) —
-//! plus two runtime switches in the sidebar: the built-in theme (Classic or
-//! Index, light or dark) and the chrome context (shell or window) the pages
-//! render their content in.
+//! Five pages: Widgets (every style helper and bundled composite), Colors
+//! (every color token as labeled swatches), Typography (the three IBM Plex
+//! families + the type roles), Spacing (radii, strokes and size
+//! visualizers) and Matrix (Index and Classic, light and dark, with shell
+//! and window side by side).
+//!
+//! The sidebar has a theme picker (the catalog), a mode picker (light, dark
+//! or follow system) and a chrome toggle. A pick saves `theme.toml` in the
+//! user's config directory; a mode pick then writes the system colour
+//! scheme too. The window follows `theme.toml` and the system colour scheme
+//! through `saola-appearance`'s watcher (also behind `--features live`).
 
 // Rust directory examples resolve modules relative to this file exactly
 // like a binary crate's `src/main.rs` would, so `mod pages;` here pulls in
 // `pages/mod.rs`, which in turn declares the three page submodules.
+mod appearance;
 mod pages;
 
 use std::time::Duration;
@@ -32,8 +36,11 @@ use saola_theme::widget::Emphasis;
 use saola_theme::{
     avatar, chrome, convert, icon, motion, style, widget, Chrome, ColorExt, Icon, Theme,
 };
+use saola_tokens::paths::Env;
 use saola_tokens::resolved::{TypeRole, BEHAVIOUR, PADDINGS};
-use saola_tokens::Mode;
+use saola_tokens::{Catalog, Mode, Selection};
+
+use appearance::{EventOutcome, ModeChoice};
 
 /// The options shown in the Widgets page's pick list demo.
 const PICK_LIST_OPTIONS: &[&str] = &["Ink", "Paper", "Terracotta"];
@@ -62,14 +69,13 @@ fn reduced_motion_theme() -> Theme {
 }
 
 fn main() -> iced::Result {
-    let app = iced::application(Gallery::new, Gallery::update, Gallery::view)
+    iced::application(Gallery::new, Gallery::update, Gallery::view)
         .theme(Gallery::theme)
         .title("Saola Gallery")
         .default_font(convert::ui_font(&(THEMES[0].1)()))
-        .window_size(Size::new(960.0, 640.0));
-    #[cfg(feature = "live")]
-    let app = app.subscription(Gallery::subscription);
-    app.run()
+        .window_size(Size::new(1360.0, 800.0))
+        .subscription(Gallery::subscription)
+        .run()
 }
 
 /// The pages of the gallery.
@@ -90,6 +96,8 @@ enum Page {
     Colors,
     Typography,
     Spacing,
+    /// Index and Classic, light and dark, at once.
+    Matrix,
 }
 
 #[derive(Debug, Clone)]
@@ -127,19 +135,29 @@ enum Message {
     /// No payload: there are only two chromes, so "toggle" always means
     /// "the other one" — nothing the message needs to carry.
     SurfaceToggled,
-    /// Moves to the next entry of [`THEMES`].
-    ThemeCycled,
+    /// The theme picker chose a catalog id: save `theme.toml`.
+    ThemePicked(String),
+    /// The mode picker chose light, dark or follow system: save
+    /// `theme.toml`, then write the system colour scheme.
+    ModePicked(ModeChoice),
+    /// The system colour-scheme write finished (text for the status line).
+    SystemSynced(String),
     /// The notification-centre mock's Do Not Disturb row.
     DndToggled(bool),
-    /// `theme.toml` or the active theme file changed (feature `live`).
-    #[cfg(feature = "live")]
-    Appearance(saola_theme::live::AppearanceEvent),
+    /// `theme.toml`, the active theme file or the system colour scheme
+    /// changed (or was refused).
+    Appearance(saola_appearance::AppearanceEvent),
 }
 
 struct Gallery {
     theme: Theme,
-    /// Index into [`THEMES`] of the theme shown.
-    theme_index: usize,
+    /// What `theme.toml` says (or the default when there is none). The
+    /// pickers edit this and save it.
+    selection: Selection,
+    /// The theme ids the picker offers: built-ins and user themes.
+    theme_ids: Vec<String>,
+    /// The last save, system write or refusal, for the sidebar.
+    status: String,
     page: Page,
     /// Which chrome context the current page renders its content in (or,
     /// for the Colors/Widgets pages that always show both, which one comes
@@ -186,13 +204,12 @@ struct Gallery {
 impl Gallery {
     fn new() -> Self {
         Self {
-            // With `live`, start from what the system and `theme.toml` say
-            // (Index dark by default) rather than the first built-in.
-            #[cfg(feature = "live")]
-            theme: (*saola_theme::live::initial()).clone(),
-            #[cfg(not(feature = "live"))]
-            theme: (THEMES[0].1)(),
-            theme_index: 0,
+            // Start from what the system and `theme.toml` say, as an app
+            // would.
+            theme: (*appearance::initial_theme()).clone(),
+            selection: Selection::discover().unwrap_or_default(),
+            theme_ids: Catalog::discover().ids().map(str::to_owned).collect(),
+            status: String::new(),
             page: Page::Widgets,
             surface: Chrome::Shell,
             text_input_value: String::new(),
@@ -239,10 +256,32 @@ impl Gallery {
             Message::RadioSelected(selected) => self.radio_selected = selected,
             Message::SegmentSelected(index) => self.segment_selected = index,
             Message::ViewSelected(index) => self.view_selected = index,
-            Message::ThemeCycled => {
-                self.theme_index = (self.theme_index + 1) % THEMES.len();
-                self.theme = (THEMES[self.theme_index].1)();
+            Message::ThemePicked(id) => {
+                self.selection = appearance::with_theme(&self.selection, &id);
+                self.save_and_preview();
             }
+            Message::ModePicked(choice) => {
+                self.selection = appearance::with_mode(&self.selection, choice);
+                if self.save_and_preview() {
+                    // Only a mode switch writes the system colour scheme,
+                    // and only after `theme.toml` is saved (spec 5.5).
+                    // `auto` writes nothing.
+                    let selection = self.selection.clone();
+                    return Task::perform(
+                        async move {
+                            match saola_appearance::system::sync_color_scheme(&selection).await {
+                                Ok(None) => "Follow system: system colour scheme left alone".into(),
+                                Ok(Some(outcome)) => {
+                                    format!("System colour scheme: {outcome:?}")
+                                }
+                                Err(e) => format!("System colour scheme not written: {e:?}"),
+                            }
+                        },
+                        Message::SystemSynced,
+                    );
+                }
+            }
+            Message::SystemSynced(text) => self.status = text,
             Message::SurfaceToggled => {
                 self.surface = match self.surface {
                     Chrome::Shell => Chrome::Window,
@@ -250,22 +289,41 @@ impl Gallery {
                 };
             }
             Message::DndToggled(toggled) => self.dnd_toggled = toggled,
-            // A change on disk replaces whatever the sidebar cycle picked;
-            // the cycle button overrides the live theme until the next one.
-            // The watcher can repeat the current theme, so this is idempotent.
-            #[cfg(feature = "live")]
-            Message::Appearance(event) => {
-                if let saola_theme::live::AppearanceEvent::Changed(theme) = event {
+            // The watcher is the source of truth: a file change or a system
+            // colour-scheme change replaces what a pick previewed. It can
+            // repeat the current theme, so this is idempotent. A refused
+            // file keeps the theme on screen and says why.
+            Message::Appearance(event) => match appearance::handle_event(event) {
+                EventOutcome::Show(theme) => {
                     self.theme = (*theme).clone();
+                    if let Ok(selection) = Selection::discover() {
+                        self.selection = selection;
+                    }
                 }
-            }
+                EventOutcome::Refused(why) => self.status = format!("Theme refused: {why}"),
+            },
         }
         Task::none()
     }
 
-    #[cfg(feature = "live")]
     fn subscription(&self) -> iced::Subscription<Message> {
-        saola_theme::live::subscription().map(Message::Appearance)
+        appearance::subscription().map(Message::Appearance)
+    }
+
+    /// Save `self.selection` as the user's `theme.toml` and preview it at
+    /// once; the watcher then confirms. Returns whether the save worked.
+    fn save_and_preview(&mut self) -> bool {
+        self.theme = appearance::preview(&self.selection, self.theme.mode).theme;
+        match appearance::save_selection(&Env::from_process(), &self.selection) {
+            Ok(path) => {
+                self.status = format!("Saved {}", path.display());
+                true
+            }
+            Err(e) => {
+                self.status = format!("Could not save theme.toml: {e}");
+                false
+            }
+        }
     }
 
     fn theme(&self) -> iced::Theme {
@@ -278,6 +336,7 @@ impl Gallery {
             Page::Colors => pages::colors::view(&self.theme, self.surface),
             Page::Typography => pages::typography::view(&self.theme, self.surface),
             Page::Spacing => pages::spacing::view(&self.theme, self.surface),
+            Page::Matrix => self.matrix_page(),
         };
 
         // The app's own outermost frame is always shell chrome, so this
@@ -319,13 +378,34 @@ impl Gallery {
             nav("Colors", Page::Colors),
             nav("Typography", Page::Typography),
             nav("Spacing", Page::Spacing),
+            nav("Matrix", Page::Matrix),
             widget::hairline(t, Chrome::Shell),
             text("Theme")
                 .size(t.typography.role(TypeRole::Label).size)
                 .color(convert::ColorExt::into_iced(t.shell.text.tertiary)),
-            button(text(THEMES[self.theme_index].0).size(t.typography.role(TypeRole::Body).size))
-                .style(style::button::rest(t, Chrome::Shell))
-                .on_press(Message::ThemeCycled),
+            pick_list(
+                self.theme_ids.clone(),
+                Some(self.selection.theme.clone()),
+                Message::ThemePicked
+            )
+            .style(style::pick_list::field(t, Chrome::Shell))
+            .menu_style(style::pick_list::menu(t, Chrome::Shell)),
+            text("Mode")
+                .size(t.typography.role(TypeRole::Label).size)
+                .color(convert::ColorExt::into_iced(t.shell.text.tertiary)),
+            widget::segmented_row(
+                t,
+                Chrome::Shell,
+                &ModeChoice::ALL,
+                &ModeChoice::from(self.selection.mode),
+                Message::ModePicked,
+            ),
+            text(format!("Showing {} {:?}", t.name, t.mode))
+                .size(t.typography.role(TypeRole::Label).size)
+                .color(convert::ColorExt::into_iced(t.shell.text.secondary)),
+            text(&self.status)
+                .size(t.typography.role(TypeRole::Label).size)
+                .color(convert::ColorExt::into_iced(t.shell.text.secondary)),
             // The chrome toggle: a labeled toggler that just flips
             // `self.surface`. It lives on the sidebar, which is always
             // drawn as shell chrome, so it's always styled `Chrome::Shell`
@@ -390,11 +470,6 @@ impl Gallery {
                 // The T1 application-window chrome. Ink-only as a section
                 // (see `window_chrome_row`): a window floats on the shell,
                 // and both surfaces are already inside the one specimen.
-                // T12's new helpers: shown in all four theme and mode
-                // combinations at once, each on both chromes.
-                text("New helpers (all four combinations)")
-                    .size(t.typography.role(TypeRole::Section).size),
-                self.new_helpers_matrix(),
                 text("Window chrome").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(Chrome::Shell, self.window_chrome_row()),
                 text("Rows, tiles & menus").size(t.typography.role(TypeRole::Section).size),
@@ -662,38 +737,52 @@ impl Gallery {
         .into()
     }
 
-    /// The T12 helpers (`indicator`, `section_heading`, `focus_frame`,
-    /// `text::role`, and the semaphore under both breathing curves) in
-    /// Index and Classic, light and dark, on both chromes. Each theme is
-    /// its own block, drawn from that theme's own tokens (not the sidebar's),
-    /// so all four combinations are visible without cycling.
-    fn new_helpers_matrix(&self) -> Element<'_, Message> {
-        let mut blocks = column![].spacing(16);
-        for (name, t) in &self.matrix {
-            // One `.style(...)` call per arm, not a boxed closure.
-            let cell = |cx: Chrome| -> Element<'_, Message> {
-                let content = Self::new_helpers_cell(t, cx);
-                match cx {
-                    Chrome::Shell => container(content)
-                        .style(style::container::surface(t, cx))
-                        .padding(16)
-                        .width(Fill)
-                        .into(),
-                    Chrome::Window => container(content)
-                        .style(style::container::window(t, cx))
-                        .padding(16)
-                        .width(Fill)
-                        .into(),
-                }
-            };
-            blocks = blocks.push(
-                column![
-                    text(*name).size(t.typography.role(TypeRole::Secondary).size),
-                    row![cell(Chrome::Shell), cell(Chrome::Window)].spacing(12),
-                ]
-                .spacing(6),
-            );
+    /// The Matrix page: Index and Classic (rows), light and dark (columns),
+    /// each cell drawn from that combination's own tokens (not the
+    /// sidebar's) with shell and window side by side. T12's helpers
+    /// (`indicator`, `section_heading`, `focus_frame`, `text::role`) live
+    /// here, plus the semaphore under the reduced-motion breathing curve.
+    fn matrix_page(&self) -> Element<'_, Message> {
+        let t = &self.theme;
+        let mut grid = column![].spacing(16);
+        // `THEMES` runs Classic light, Classic dark, Index light, Index
+        // dark, so each pair of entries is one row.
+        for pair in self.matrix.chunks(2) {
+            let mut cells = row![].spacing(16);
+            for (name, ct) in pair {
+                // One `.style(...)` call per arm, not a boxed closure.
+                let cell = |cx: Chrome| -> Element<'_, Message> {
+                    let content = Self::new_helpers_cell(ct, cx);
+                    match cx {
+                        Chrome::Shell => container(content)
+                            .style(style::container::surface(ct, cx))
+                            .padding(16)
+                            .width(Fill)
+                            .into(),
+                        Chrome::Window => container(content)
+                            .style(style::container::window(ct, cx))
+                            .padding(16)
+                            .width(Fill)
+                            .into(),
+                    }
+                };
+                cells = cells.push(
+                    column![
+                        text(*name).size(t.typography.role(TypeRole::Secondary).size),
+                        row![cell(Chrome::Shell), cell(Chrome::Window)].spacing(8),
+                    ]
+                    .spacing(6)
+                    .width(Fill),
+                );
+            }
+            grid = grid.push(cells);
         }
+        let mut blocks = column![
+            text("Matrix: shell | window, in four combinations")
+                .size(t.typography.role(TypeRole::Section).size),
+            grid,
+        ]
+        .spacing(16);
         let reduced = &self.reduced;
         let floor = reduced.motion.breathe.floor;
         let mid = floor + (1.0 - floor) / 2.0;
@@ -734,10 +823,12 @@ impl Gallery {
             .padding(16)
             .width(Fill),
         );
-        blocks.into()
+        scrollable(blocks)
+            .style(style::scrollable::rest(t, Chrome::Shell))
+            .into()
     }
 
-    /// One theme's specimens on one chrome, for [`Self::new_helpers_matrix`].
+    /// One theme's specimens on one chrome, for [`Self::matrix_page`].
     fn new_helpers_cell(t: &Theme, cx: Chrome) -> Element<'_, Message> {
         use widget::text::TextTier;
         let g = t.ground(cx);
@@ -793,6 +884,12 @@ impl Gallery {
                 .size(t.typography.role(TypeRole::Label).size)
                 .color(caption),
             row![framed(false, "Rest"), framed(true, "Focused")].spacing(8),
+            // Classic's ring is inset and belongs to the widget itself, so
+            // `focus_frame` adds nothing there; the "Focused" button is
+            // not broken.
+            text("Focus frame: Index draws a ring around the button; Classic draws none, its ring is inset and belongs to the widget")
+                .size(t.typography.role(TypeRole::Label).size)
+                .color(caption),
         ]
         .spacing(10)
         .into()

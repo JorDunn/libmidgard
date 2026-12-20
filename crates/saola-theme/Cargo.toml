@@ -38,3 +38,15 @@ unicode-width = "0.2"
 
 [dev-dependencies]
 iced = { version = "0.14", features = ["debug"] }
+# The gallery's mode picker calls `saola_appearance::system` and its "follow
+# system" watcher uses `saola_appearance::watch`, with or without the `live`
+# feature. A workspace crate named in the v2 spec (section 5.1), not a new
+# third-party dependency; path + version as for the optional dependency.
+saola-appearance = { path = "../saola-appearance", version = "2.0.0" }
+
+# Run the gallery's unit tests (`examples/gallery/appearance.rs`) in
+# `cargo test`.
+[[example]]
+name = "gallery"
+path = "examples/gallery/main.rs"
+test = true
