@@ -22,8 +22,8 @@
 // checkbox/toggler (see `toggles.rs`), so it's aliased on import.
 use iced::widget::radio as radio_widget;
 use iced::Background;
-use saola_tokens::resolved::Theme;
 use saola_tokens::Chrome;
+use saola_tokens::Theme;
 
 use super::toggles::toggle_colors;
 use crate::convert::ColorExt;

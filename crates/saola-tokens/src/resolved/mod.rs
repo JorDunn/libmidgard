@@ -2,10 +2,8 @@
 //! derived role filled, every required value checked, reduced motion
 //! applied, plus the Saola-fixed [`SIZES`] and [`BEHAVIOUR`].
 //!
-//! This module holds the v2 `Theme` while the v1 [`crate::Theme`] still
-//! sits at the crate root for today's consumers. The names here collide
-//! with v1 root types on purpose: once the `saola-theme` helper migration
-//! lands and v1 is removed, these types move to the root.
+//! The items are re-exported at the crate root (`saola_tokens::Theme`, spec
+//! section 5.4); this module itself is private.
 
 mod behaviour;
 mod ground;

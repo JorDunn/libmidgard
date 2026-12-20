@@ -24,8 +24,8 @@
 use iced::widget::text as text_widget;
 use iced::widget::text::IntoFragment;
 use iced::widget::Text;
-use saola_tokens::resolved::{Theme, TypeRole};
 use saola_tokens::{Chrome, Color};
+use saola_tokens::{Theme, TypeRole};
 
 use crate::convert::{font, ColorExt};
 

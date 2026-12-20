@@ -38,8 +38,8 @@
 
 use iced::overlay::menu;
 use iced::widget::text_input;
-use saola_tokens::resolved::Theme;
 use saola_tokens::Chrome;
+use saola_tokens::Theme;
 
 use crate::style::{pick_list, text_input as text_input_style};
 

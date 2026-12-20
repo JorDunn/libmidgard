@@ -156,9 +156,12 @@ write or rewrite. The full v2 design is `docs/saola-v2/SPEC.md`.
   is an E0700 lifetime-capture error. Container-shaped widgets (no `Status`) return
   `impl Fn(&iced::Theme) -> Style + Clone`. Add every new helper to
   `style_closures_are_clone` in `style/mod.rs`.
-- **serde defaults:** every token struct's `Default` is hand-written to the real Saola
-  values and all fields are `#[serde(default)]`, so a partial TOML file parses to
-  saola-plus-overrides. `Color::default()` is transparent black — never rely on it.
+- **No silent defaults in theme files:** a theme file states every role it needs; a
+  missing required value is a `ThemeError::MissingKey`, not a fallback (spec section
+  2.6). The only `Default` that picks a theme is `Theme::default()` (Index, light).
+  (`Terminal` and `AnsiColors` keep a hand-written `Default` and `#[serde(default)]`;
+  theme loading does not use them.)
+  `Color::default()` is transparent black — never rely on it.
 - **Orphan rule:** no `From` impls between token and iced types (both foreign) — use the
   `ColorExt`/`ShadowExt` extension traits in `convert.rs`.
 - **`Box::leak` is confined to `convert.rs`** (`leak_font_name`, because
@@ -166,7 +169,7 @@ write or rewrite. The full v2 design is `docs/saola-v2/SPEC.md`.
   anywhere else.
 - **Opaque-fill state layering:** a flat background can't stack paints, so hover/press on
   opaque fills is pre-composited in token space with `Color::over` (e.g. ivory pill hovers
-  through `on_paper.fill_subtle` over paper). Translucent fills just pick a deeper fill
+  through `fill.subtle` over the paper base). Translucent fills just pick a deeper fill
   step and let iced blend.
 - Prefer explicit code over generic/dynamic abstraction (e.g. duplicate a `.style(...)`
   call per match arm rather than `Box<dyn Fn>`).

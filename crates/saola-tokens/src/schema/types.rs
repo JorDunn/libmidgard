@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::warning::Warning;
 use crate::Color;
 
-/// Light or dark: the mode axis of v2 (replaces v1's `Surface`).
+/// Light or dark: the mode axis of v2 (replaces v1's ink and paper surfaces).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {

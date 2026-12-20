@@ -26,7 +26,7 @@
 use std::fmt;
 
 use saola_tokens::paths::Env;
-use saola_tokens::resolved::Theme;
+use saola_tokens::Theme;
 use saola_tokens::{
     load_with, AnsiColors, Catalog, Color, Mode, Preference, Selection, SystemAppearance,
 };

@@ -18,7 +18,7 @@ use std::time::Duration;
 use futures_core::Stream;
 use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask, Watches};
 use saola_tokens::paths::Env;
-use saola_tokens::resolved::Theme;
+use saola_tokens::Theme;
 use saola_tokens::{Catalog, Selection, SystemAppearance};
 use tokio::sync::mpsc;
 

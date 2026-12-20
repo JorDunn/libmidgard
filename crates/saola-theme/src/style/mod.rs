@@ -1,6 +1,6 @@
 //! Style helpers — the heart of the crate.
 //!
-//! Every helper takes `(&saola_tokens::resolved::Theme, Chrome)`: the
+//! Every helper takes `(&saola_tokens::Theme, Chrome)`: the
 //! theme already carries its mode, and [`Chrome`] says which of its two
 //! grounds the widget sits on ([`Theme::ground`]). The helper copies the
 //! handful of `Copy` role values it needs out of that ground and returns a
@@ -40,8 +40,8 @@ pub mod text_editor;
 pub mod text_input;
 pub mod toggles;
 
-use saola_tokens::resolved::{ElevationLevel, Ground, Theme};
 use saola_tokens::{Chrome, Color};
+use saola_tokens::{ElevationLevel, Ground, Theme};
 
 use crate::convert::{ColorExt, ShadowExt};
 
@@ -176,7 +176,7 @@ pub(crate) fn every_theme_and_chrome() -> Vec<(Theme, Chrome)> {
 
 #[cfg(test)]
 mod tests {
-    use saola_tokens::resolved::Theme;
+    use saola_tokens::Theme;
     use saola_tokens::{Chrome, Color, Mode};
 
     use super::container::{DashState, ScrimKind, SessionStatus};

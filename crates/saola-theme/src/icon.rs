@@ -1,5 +1,5 @@
 //! SVG icon infrastructure: Lucide icons at stroke-width 2.75
-//! ([`saola_tokens::Sizes::icon_stroke`]), embedded at compile time and
+//! (`stroke.icon` in a theme's geometry), embedded at compile time and
 //! tinted at *view* time from theme colors.
 //!
 //! This module is the shared home of what used to be two hand-synced copies
@@ -16,7 +16,7 @@
 //! call site to remember that, the stroke width is baked into each `.svg`
 //! asset once, at authoring time (see `assets/icons/*.svg`), and the test
 //! module below asserts it stayed that way — against the
-//! [`saola_tokens::Sizes::icon_stroke`] token itself, so the assertion and
+//! `geometry.stroke.icon` token itself, so the assertion and
 //! the token can't drift apart. Size and color always come from the theme;
 //! nothing here hardcodes either.
 //!
@@ -697,7 +697,7 @@ mod tests {
     /// asset must have the theme's stroke width baked in at authoring time —
     /// nothing at the call site enforces that, so this test is what actually
     /// guards the invariant. The needle is built from
-    /// Classic's `geometry.stroke.icon` (v1's `icon_stroke`) itself, so the
+    /// Classic's `geometry.stroke.icon` itself, so the
     /// token and the assets can't drift apart without this failing. The [`SOLID`] assets
     /// have no stroke at all and are deliberately not walked here.
     #[test]

@@ -2,7 +2,7 @@
 //! and unknown-key warnings.
 
 use super::*;
-use crate::{Color, Theme, ThemeError, Warning};
+use crate::{Color, ThemeError, Warning};
 
 /// A small but complete schema-2 file: two grounds (one extending the
 /// other), both shadow forms, a terminal, and every required table.
@@ -110,13 +110,14 @@ const INK: Color = Color::rgb(0x0C, 0x0A, 0x00);
 
 #[test]
 fn a_v1_theme_file_is_refused_as_v1() {
-    let v1 = Theme::saola().to_toml_string().unwrap();
+    // A v1 theme file: no `schema` key, a flat `[palette]` table.
+    let v1 = "name = \"Saola\"\n[palette]\nink = \"#0C0A00FF\"\n";
     assert!(matches!(
-        ThemeSource::from_toml_str(&v1),
+        ThemeSource::from_toml_str(v1),
         Err(ThemeError::V1File)
     ));
     assert!(matches!(
-        ThemeFile::from_toml_str(&v1),
+        ThemeFile::from_toml_str(v1),
         Err(ThemeError::V1File)
     ));
     // The refusal points at the migration guide.

@@ -9,7 +9,7 @@
 //!   foreign trait (like `From`) when at least one of the types involved is
 //!   your own. An extension trait *is* our own, so we may implement it for
 //!   the foreign color type.
-//! - [`ShadowExt`] — `saola_tokens::resolved::Shadow` → `iced::Shadow`
+//! - [`ShadowExt`] — `saola_tokens::Shadow` → `iced::Shadow`
 //!   (same orphan-rule story).
 //! - [`to_iced_theme`] — builds an `iced::Theme` for one [`Chrome`] context
 //!   via `iced::Theme::custom`,
@@ -28,9 +28,9 @@
 use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
 
-use saola_tokens::resolved::{Theme, TypeRole};
 use saola_tokens::schema::FamilyRole;
 use saola_tokens::Chrome;
+use saola_tokens::{Theme, TypeRole};
 
 /// Set of font-family names already leaked, so each distinct name is leaked
 /// once per process however often a font helper runs.
@@ -105,7 +105,7 @@ impl ColorExt for saola_tokens::Color {
     }
 }
 
-/// Conversion from `saola_tokens::resolved::Shadow` into `iced::Shadow`.
+/// Conversion from `saola_tokens::Shadow` into `iced::Shadow`.
 ///
 /// Saola shadows never have a horizontal offset, so `y` maps to
 /// `Vector::new(0.0, y)`.
@@ -121,7 +121,7 @@ pub trait ShadowExt {
     fn with_opacity(self, factor: f32) -> iced::Shadow;
 }
 
-impl ShadowExt for saola_tokens::resolved::Shadow {
+impl ShadowExt for saola_tokens::Shadow {
     fn into_iced(self) -> iced::Shadow {
         iced::Shadow {
             color: self.color.into_iced(),

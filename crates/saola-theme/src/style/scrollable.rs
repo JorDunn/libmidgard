@@ -20,8 +20,8 @@
 use iced::widget::container;
 use iced::widget::scrollable::{AutoScroll, Rail, Scroller, Status, Style};
 use iced::{Background, Border, Color, Shadow, Vector};
-use saola_tokens::resolved::Theme;
 use saola_tokens::Chrome;
+use saola_tokens::Theme;
 
 use crate::convert::ColorExt;
 

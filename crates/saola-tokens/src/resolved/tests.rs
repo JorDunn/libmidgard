@@ -796,17 +796,81 @@ fn behaviour_constants_match_the_spec() {
 #[test]
 fn sizes_are_the_fixed_constant_with_v1_values() {
     assert_eq!(resolve(MINIMAL, light()).sizes, SIZES);
-    // Same names and values as v1's Sizes for every field that stays. The
-    // destructuring names every field with no `..`, so a field added to
-    // one struct and not checked here fails to compile.
-    let v1 = crate::Sizes::default();
-    macro_rules! same_as_v1 {
-        ($($field:ident),* $(,)?) => {
-            let Sizes { $($field),* } = SIZES;
-            $(assert_eq!($field, v1.$field, stringify!($field));)*
-        };
-    }
-    same_as_v1!(
+    // The values v1's `Sizes::default()` shipped for every field that
+    // stays, written out so removing v1 cannot move them. The
+    // destructuring names every field it checks.
+    let v1: [(&str, f32); 69] = [
+        ("panel_pill", 40.0),
+        ("panel_bar", 48.0),
+        ("panel_margin_islands", 26.0),
+        ("panel_margin_ledger", 20.0),
+        ("island_gap", 10.0),
+        ("pill_gap", 8.0),
+        ("pill_max_width", 280.0),
+        ("dash_height", 16.0),
+        ("dash_width_rest", 16.0),
+        ("dash_width_focused", 34.0),
+        ("dash_width_stub", 10.0),
+        ("dash_gap", 5.0),
+        ("popover_top", 72.0),
+        ("shell_edge_gap", 26.0),
+        ("popover_width", 440.0),
+        ("popover_padding", 20.0),
+        ("notification_centre_width", 460.0),
+        ("notification_centre_padding", 20.0),
+        ("notification_centre_group_gap", 10.0),
+        ("notification_centre_row", 38.0),
+        ("notification_centre_card_gap", 4.0),
+        ("launcher_width", 640.0),
+        ("launcher_tile", 84.0),
+        ("launcher_tile_icon", 48.0),
+        ("launcher_tile_label", 32.0),
+        ("launcher_tile_gap", 16.0),
+        ("notification_card_width", 440.0),
+        ("list_row", 38.0),
+        ("list_row_touch", 48.0),
+        ("hit_target_bar", 40.0),
+        ("hit_target_touch", 44.0),
+        ("icon_bar", 16.0),
+        ("icon_row", 16.0),
+        ("icon_menu", 19.0),
+        ("icon_bare", 32.0),
+        ("window_header", 46.0),
+        ("window_sidebar", 200.0),
+        ("panel_pill_clock", 32.0),
+        ("panel_margin_ledger_top", 18.0),
+        ("bar_element_gap", 14.0),
+        ("bar_cluster_gap", 15.0),
+        ("bar_icon_gap", 7.0),
+        ("segment_inset", 4.0),
+        ("gap_tight", 4.0),
+        ("ops_strip", 56.0),
+        ("grid_tile", 96.0),
+        ("grid_tile_label", 34.0),
+        ("grid_tile_gap", 12.0),
+        ("menu_width", 250.0),
+        ("dialog_width", 380.0),
+        ("progress_girth", 6.0),
+        ("icon_tile", 36.0),
+        ("life_rule", 3.0),
+        ("avatar_lock", 88.0),
+        ("avatar_glyph", 40.0),
+        ("field_lock", 62.0),
+        ("lock_stack_gap", 20.0),
+        ("popover_separator_gap", 5.0),
+        ("track_inset", 4.0),
+        ("handle_radius", 5.0),
+        ("readout_width", 136.0),
+        ("selection_dash_fill", 6.0),
+        ("selection_dash_gap", 4.0),
+        ("edge_strip", 8.0),
+        ("swipe_threshold", 48.0),
+        ("tap_tolerance", 10.0),
+        ("scrim_blur_launcher", 4.0),
+        ("scrim_blur_overview", 6.0),
+        ("scrim_blur_modal", 7.0),
+    ];
+    let Sizes {
         panel_pill,
         panel_bar,
         panel_margin_islands,
@@ -875,8 +939,82 @@ fn sizes_are_the_fixed_constant_with_v1_values() {
         tap_tolerance,
         scrim_blur_launcher,
         scrim_blur_overview,
-        scrim_blur_modal
-    );
+        scrim_blur_modal,
+    } = SIZES;
+    let now = [
+        panel_pill,
+        panel_bar,
+        panel_margin_islands,
+        panel_margin_ledger,
+        island_gap,
+        pill_gap,
+        pill_max_width,
+        dash_height,
+        dash_width_rest,
+        dash_width_focused,
+        dash_width_stub,
+        dash_gap,
+        popover_top,
+        shell_edge_gap,
+        popover_width,
+        popover_padding,
+        notification_centre_width,
+        notification_centre_padding,
+        notification_centre_group_gap,
+        notification_centre_row,
+        notification_centre_card_gap,
+        launcher_width,
+        launcher_tile,
+        launcher_tile_icon,
+        launcher_tile_label,
+        launcher_tile_gap,
+        notification_card_width,
+        list_row,
+        list_row_touch,
+        hit_target_bar,
+        hit_target_touch,
+        icon_bar,
+        icon_row,
+        icon_menu,
+        icon_bare,
+        window_header,
+        window_sidebar,
+        panel_pill_clock,
+        panel_margin_ledger_top,
+        bar_element_gap,
+        bar_cluster_gap,
+        bar_icon_gap,
+        segment_inset,
+        gap_tight,
+        ops_strip,
+        grid_tile,
+        grid_tile_label,
+        grid_tile_gap,
+        menu_width,
+        dialog_width,
+        progress_girth,
+        icon_tile,
+        life_rule,
+        avatar_lock,
+        avatar_glyph,
+        field_lock,
+        lock_stack_gap,
+        popover_separator_gap,
+        track_inset,
+        handle_radius,
+        readout_width,
+        selection_dash_fill,
+        selection_dash_gap,
+        edge_strip,
+        swipe_threshold,
+        tap_tolerance,
+        scrim_blur_launcher,
+        scrim_blur_overview,
+        scrim_blur_modal,
+    ];
+    for ((name, want), got) in v1.iter().zip(now) {
+        assert_eq!(got, *want, "{name}");
+    }
 }
 
 // ---- The spec's Index file and the drift guard ---------------------------
@@ -953,6 +1091,16 @@ fn the_default_theme_is_index_light() {
 #[test]
 fn paddings_are_the_fixed_constant_with_v1_values() {
     // Spec section 3.3: "Paddings stay fixed too", like SIZES.
-    assert_eq!(super::PADDINGS, crate::Paddings::default());
+    // The values v1's `Paddings::default()` shipped.
+    assert_eq!(
+        super::PADDINGS,
+        crate::Paddings {
+            pill_button: [6.0, 14.0],
+            icon_button: [6.0, 12.0],
+            strip: [6.0, 10.0],
+            breadcrumb: [4.0, 10.0],
+            dialog_button: [10.0, 16.0],
+        }
+    );
     assert_eq!(crate::PADDINGS, super::PADDINGS);
 }

@@ -4,7 +4,7 @@
 //! ordinary window paints its own chrome: the rounded
 //! [`style::container::window`] frame (the window ground of the theme's
 //! current mode), the
-//! [`saola_tokens::resolved::Sizes::window_header`] title bar (title, close pill), and
+//! [`saola_tokens::Sizes::window_header`] title bar (title, close pill), and
 //! the invisible interactive move/resize regions. This module is the shared
 //! home of what its consumers grew independently — saola-files'
 //! `src/ui/window.rs` (the first *ordinary* window in the desktop: full
@@ -44,7 +44,7 @@ use iced::{alignment, mouse, window, Element, Fill, Length};
 
 use crate::convert::{self, ColorExt};
 use crate::icon::{self, Icon};
-use saola_tokens::resolved::TypeRole;
+use saola_tokens::TypeRole;
 
 use crate::{style, Chrome, Theme};
 
@@ -53,7 +53,7 @@ use crate::{style, Chrome, Theme};
 /// Not a design-system size: this is an interaction hit zone, not a drawn
 /// element (the strips paint nothing). 4 px matches typical CSD grab edges.
 /// It lives here as a module constant, not a token — it would move to
-/// `saola_tokens::Sizes` only if a second consumer ever needs a different
+/// `saola_tokens::SIZES` only if a second consumer ever needs a different
 /// value (the same bar `RESIZE_EDGE` cleared when saola-files first
 /// authored it).
 pub const RESIZE_EDGE: f32 = 4.0;

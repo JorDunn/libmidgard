@@ -2,7 +2,7 @@
 //! — pure `std` arithmetic, no iced.
 //!
 //! The token crate stores durations as plain milliseconds
-//! ([`saola_tokens::resolved::Motion`], [`saola_tokens::BEHAVIOUR`])
+//! ([`saola_tokens::Motion`], [`saola_tokens::BEHAVIOUR`])
 //! and deliberately carries no math; iced carries no subtree opacity or
 //! animation curves. That left every consumer re-deriving the same three
 //! pieces of arithmetic from the tokens — a clamped progress fraction
@@ -18,7 +18,7 @@
 
 use std::time::Duration;
 
-use saola_tokens::resolved::{Theme, BEHAVIOUR};
+use saola_tokens::{Theme, BEHAVIOUR};
 
 /// `elapsed / duration_ms`, clamped to `0.0..=1.0` — the progress fraction
 /// every animation here is built from. A zero `duration_ms` (a pathological
@@ -406,7 +406,7 @@ mod tests {
     #[test]
     fn reduced_motion_breath_is_the_gentler_curve_not_static() {
         use saola_tokens::{Mode, ResolveOptions, ThemeFile};
-        let file = ThemeFile::from_toml_str(saola_tokens::resolved::INDEX_TOML).unwrap();
+        let file = ThemeFile::from_toml_str(saola_tokens::INDEX_TOML).unwrap();
         let t = Theme::resolve(
             &file,
             ResolveOptions {

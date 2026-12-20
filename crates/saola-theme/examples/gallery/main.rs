@@ -37,8 +37,8 @@ use saola_theme::{
     avatar, chrome, convert, icon, motion, style, widget, Chrome, ColorExt, Icon, Theme,
 };
 use saola_tokens::paths::Env;
-use saola_tokens::resolved::{TypeRole, BEHAVIOUR, PADDINGS};
 use saola_tokens::{Catalog, Mode, Selection};
+use saola_tokens::{TypeRole, BEHAVIOUR, PADDINGS};
 
 use appearance::{EventOutcome, ModeChoice};
 
@@ -56,7 +56,7 @@ fn search_id(cx: Chrome) -> iced::widget::Id {
 
 /// Index dark with the effective reduced-motion preference on.
 fn reduced_motion_theme() -> Theme {
-    let file = saola_tokens::ThemeFile::from_toml_str(saola_tokens::resolved::INDEX_TOML)
+    let file = saola_tokens::ThemeFile::from_toml_str(saola_tokens::INDEX_TOML)
         .expect("the embedded Index theme loads");
     Theme::resolve(
         &file,
