@@ -32,7 +32,7 @@ use std::time::Duration;
 
 use futures_core::Stream;
 use saola_tokens::paths::Env;
-use saola_tokens::resolved::Theme;
+use saola_tokens::Theme;
 use saola_tokens::{load_with, Catalog, Loaded, Selection, SystemAppearance, ThemeError};
 
 /// How long [`current`] waits for the settings portal before it falls back

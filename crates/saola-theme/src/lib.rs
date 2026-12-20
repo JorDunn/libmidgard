@@ -1,7 +1,7 @@
 //! # saola-theme
 //!
 //! The iced integration layer of the Saola design system: style helpers
-//! that read a resolved [`Theme`] (`saola_tokens::resolved::Theme`, one
+//! that read a resolved [`Theme`] (`saola_tokens::Theme`, one
 //! theme in one mode) and produce iced widget styles.
 //!
 //! Every helper takes `(&Theme, Chrome)`. The theme carries its mode;
@@ -60,8 +60,8 @@ pub use convert::{to_iced_theme, ColorExt, GradientExt, ShadowExt};
 // common call `saola_theme::icon(...)` and the qualified
 // `saola_theme::icon::battery_icon(...)` both resolve.
 pub use icon::{icon, Icon};
-pub use saola_tokens::resolved::Theme;
 pub use saola_tokens::Chrome;
+pub use saola_tokens::Theme;
 
 /// The token crate, re-exported so consumers only depend on `saola-theme`.
 pub use saola_tokens as tokens;

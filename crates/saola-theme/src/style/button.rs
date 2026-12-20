@@ -64,7 +64,7 @@
 
 use iced::widget::button::{Status, Style};
 use iced::Background;
-use saola_tokens::resolved::Theme;
+use saola_tokens::Theme;
 use saola_tokens::{Chrome, Color};
 
 use crate::convert::ColorExt;
@@ -464,7 +464,7 @@ pub fn bare_icon(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Styl
 #[cfg(test)]
 mod tests {
     use iced::widget::button::Status;
-    use saola_tokens::resolved::Theme;
+    use saola_tokens::Theme;
     use saola_tokens::{Chrome, Mode};
 
     use crate::convert::ColorExt;

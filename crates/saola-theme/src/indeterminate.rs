@@ -73,8 +73,8 @@ use std::time::Duration;
 use iced::widget::canvas;
 use iced::widget::Canvas;
 use iced::{mouse, Fill, Point, Rectangle, Size};
-use saola_tokens::resolved::{Indeterminate, Theme, BEHAVIOUR};
 use saola_tokens::Chrome;
+use saola_tokens::{Indeterminate, Theme, BEHAVIOUR};
 
 use crate::convert::ColorExt;
 use crate::motion;
@@ -322,8 +322,8 @@ mod tests {
 
     #[test]
     fn reduced_motion_holds_the_segment_still() {
-        let file = saola_tokens::ThemeFile::from_toml_str(saola_tokens::resolved::INDEX_TOML)
-            .expect("Index loads");
+        let file =
+            saola_tokens::ThemeFile::from_toml_str(saola_tokens::INDEX_TOML).expect("Index loads");
         let t = Theme::resolve(
             &file,
             saola_tokens::ResolveOptions {

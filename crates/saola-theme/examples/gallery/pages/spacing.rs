@@ -6,7 +6,7 @@
 
 use iced::widget::{column, container, row, scrollable, text, Space};
 use iced::{Background, Border, Center, Element, Fill};
-use saola_theme::tokens::resolved::{Ground, TypeRole};
+use saola_theme::tokens::{Ground, TypeRole};
 use saola_theme::{style, Chrome, ColorExt, Theme};
 
 use crate::Message;
@@ -22,7 +22,7 @@ pub fn view(t: &Theme, surface: Chrome) -> Element<'static, Message> {
         text("Spacing")
             .size(heading_size)
             .color(on.text.primary.into_iced()),
-        text("Radii — every corner radius in the theme")
+        text("Corner radii — every corner radius in the theme")
             .size(label_size)
             .color(on.text.secondary.into_iced()),
         radii_section(t, on),

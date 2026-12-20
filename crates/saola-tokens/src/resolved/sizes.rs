@@ -2,7 +2,7 @@
 //!
 //! Layout sizes are not theme values: every theme gets the same panel
 //! heights, gaps, hit targets and row heights. The field names and values
-//! are v1's [`crate::Sizes`] minus the four that moved into a theme's
+//! are the v1 `Sizes` ones minus the four that moved into a theme's
 //! geometry (`hairline` → `stroke.hairline`, `ring` → `stroke.ring`,
 //! `window_border` → `stroke.window_border`, `icon_stroke` →
 //! `stroke.icon`). The three scrim blurs stay here: blur is a compositor
@@ -331,8 +331,8 @@ pub const SIZES: Sizes = Sizes {
 
 /// The Saola-fixed control paddings, `[vertical, horizontal]` logical
 /// pixels (spec section 3.3: "`Paddings` stay fixed too"). Like [`SIZES`],
-/// they are not theme values; the values are v1's
-/// [`crate::Paddings::default`].
+/// they are not theme values. The values are the ones v1 shipped; the
+/// `paddings_are_the_fixed_constant_with_v1_values` test pins them.
 pub const PADDINGS: crate::Paddings = crate::Paddings {
     pill_button: [6.0, 14.0],
     icon_button: [6.0, 12.0],

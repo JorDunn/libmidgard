@@ -28,7 +28,7 @@
 use iced::widget::checkbox as checkbox_widget;
 use iced::widget::toggler as toggler_widget;
 use iced::{Background, Border};
-use saola_tokens::resolved::Theme;
+use saola_tokens::Theme;
 use saola_tokens::{Chrome, Color as TokenColor};
 
 use crate::convert::ColorExt;

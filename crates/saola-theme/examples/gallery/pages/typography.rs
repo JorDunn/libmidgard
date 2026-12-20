@@ -8,8 +8,8 @@
 
 use iced::widget::{column, container, row, scrollable, text};
 use iced::{Element, Fill};
-use saola_theme::tokens::resolved::{TextRoles, TypeRole};
 use saola_theme::tokens::schema::FamilyRole;
+use saola_theme::tokens::{TextRoles, TypeRole};
 use saola_theme::{convert, style, Chrome, ColorExt, Theme};
 
 use crate::Message;

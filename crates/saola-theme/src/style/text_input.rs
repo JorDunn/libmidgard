@@ -22,7 +22,7 @@
 
 use iced::widget::text_input::{Status, Style};
 use iced::{Background, Border, Color};
-use saola_tokens::resolved::Theme;
+use saola_tokens::Theme;
 use saola_tokens::{Chrome, Color as TokenColor};
 
 use crate::convert::ColorExt;

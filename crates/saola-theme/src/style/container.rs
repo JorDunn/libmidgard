@@ -14,8 +14,8 @@
 
 use iced::widget::container::Style;
 use iced::{Background, Border};
-use saola_tokens::resolved::Theme;
 use saola_tokens::Chrome;
+use saola_tokens::Theme;
 
 use crate::convert::{ColorExt, GradientExt};
 
@@ -627,7 +627,7 @@ mod tests {
     use super::*;
     use saola_tokens::Mode;
 
-    use saola_tokens::resolved::{ElevationLevel, Ground};
+    use saola_tokens::{ElevationLevel, Ground};
 
     /// Runs `check` for every built-in theme and mode, on both chromes.
     fn each(check: impl Fn(&Theme, Chrome, &Ground)) {

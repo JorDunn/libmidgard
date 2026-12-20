@@ -84,10 +84,7 @@ where
     })
 }
 
-fn expect_changed<S>(
-    rt: &tokio::runtime::Runtime,
-    s: &mut S,
-) -> std::sync::Arc<saola_tokens::resolved::Theme>
+fn expect_changed<S>(rt: &tokio::runtime::Runtime, s: &mut S) -> std::sync::Arc<saola_tokens::Theme>
 where
     S: Stream<Item = AppearanceEvent> + Unpin,
 {

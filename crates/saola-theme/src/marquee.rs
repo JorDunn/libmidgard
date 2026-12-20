@@ -73,7 +73,7 @@ use iced::advanced::{layout, mouse, renderer, Layout, Widget};
 use iced::alignment;
 use iced::widget::text::Wrapping;
 use iced::{Color, Element, Length, Pixels, Point, Rectangle, Size};
-use saola_tokens::resolved::{Marquee as MarqueeMotion, Theme, BEHAVIOUR};
+use saola_tokens::{Marquee as MarqueeMotion, Theme, BEHAVIOUR};
 
 /// A marquee for `content`, `elapsed` into its current run.
 ///
@@ -411,7 +411,7 @@ mod tests {
 
     #[test]
     fn reduced_motion_parks_the_marquee() {
-        let file = saola_tokens::ThemeFile::from_toml_str(saola_tokens::resolved::CLASSIC_TOML)
+        let file = saola_tokens::ThemeFile::from_toml_str(saola_tokens::CLASSIC_TOML)
             .expect("Classic loads");
         let t = Theme::resolve(
             &file,

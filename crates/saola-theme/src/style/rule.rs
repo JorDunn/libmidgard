@@ -5,8 +5,8 @@
 //! ground's `rule.hairline` at full length with square ends.
 
 use iced::widget::rule::{FillMode, Style};
-use saola_tokens::resolved::Theme;
 use saola_tokens::Chrome;
+use saola_tokens::Theme;
 
 use crate::convert::ColorExt;
 

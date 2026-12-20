@@ -49,8 +49,8 @@ use std::path::{Path, PathBuf};
 use iced::widget::image::Handle;
 use iced::widget::{container, image, text};
 use iced::{ContentFit, Element};
-use saola_tokens::resolved::{Theme, TypeRole};
 use saola_tokens::Chrome;
+use saola_tokens::{Theme, TypeRole};
 
 use crate::convert::{ui_font, ColorExt};
 use crate::icon::{icon, Icon};

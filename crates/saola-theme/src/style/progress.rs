@@ -7,8 +7,8 @@
 
 use iced::widget::progress_bar::Style;
 use iced::{Background, Border, Color};
-use saola_tokens::resolved::Theme;
 use saola_tokens::Chrome;
+use saola_tokens::Theme;
 
 use crate::convert::ColorExt;
 

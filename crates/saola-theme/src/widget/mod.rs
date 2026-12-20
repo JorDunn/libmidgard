@@ -48,9 +48,9 @@ use iced::widget::{
     Container, ProgressBar, Row, Rule, Space,
 };
 use iced::{Center, Element, Fill};
-use saola_tokens::resolved::{Theme, TypeRole, PADDINGS};
 use saola_tokens::schema::Case;
 use saola_tokens::Chrome;
+use saola_tokens::{Theme, TypeRole, PADDINGS};
 
 use crate::convert::{ui_font, ui_font_regular, ColorExt};
 use crate::icon::{icon, Icon};

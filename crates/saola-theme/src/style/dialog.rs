@@ -26,7 +26,7 @@
 //!    `.width(Fill).height(Fill).align_x(Center).align_y(Center)` on the
 //!    backdrop container that holds it.
 //! 3. **Title**: [`crate::widget::text::role`] with
-//!    [`saola_tokens::resolved::TypeRole::DialogTitle`] and
+//!    [`saola_tokens::TypeRole::DialogTitle`] and
 //!    [`crate::widget::text::TextTier::Primary`], at the top of the dialog's
 //!    content column.
 //! 4. **Footer**: [`crate::widget::footer_strip`] holding the actions —
@@ -39,8 +39,8 @@
 //! recipe as a static specimen.
 
 use iced::widget::container::Style;
-use saola_tokens::resolved::Theme;
 use saola_tokens::Chrome;
+use saola_tokens::Theme;
 
 use crate::convert::ColorExt;
 

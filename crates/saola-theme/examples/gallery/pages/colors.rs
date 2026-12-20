@@ -9,8 +9,8 @@
 
 use iced::widget::{column, container, row, text, Space};
 use iced::{Background, Border, Color as IcedColor, Element, Fill};
-use saola_theme::tokens::resolved::{Ground, TypeRole};
 use saola_theme::tokens::Color;
+use saola_theme::tokens::{Ground, TypeRole};
 use saola_theme::{convert, style, Chrome, ColorExt, Theme};
 
 use crate::Message;

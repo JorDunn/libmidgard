@@ -55,14 +55,15 @@ saola-theme = { git = "https://github.com/JorDunn/saola-theme", branch = "main" 
 ```
 
 ```rust
-use saola_theme::{style, Surface, Theme};
+use saola_theme::tokens::Mode;
+use saola_theme::{style, Chrome, Theme};
 use iced::widget::button;
 
-let theme = Theme::saola();
-let wifi = button("Wi-Fi").style(style::button::rest(&theme, Surface::Ink));
+let theme = Theme::index(Mode::Dark);
+let wifi = button("Wi-Fi").style(style::button::rest(&theme, Chrome::Shell));
 ```
 
-Every style helper takes the theme and the surface it's rendering on; the API docs on
+Every style helper takes the theme and the chrome context it's rendering in; the API docs on
 each module cover the rest.
 
 ## Status
