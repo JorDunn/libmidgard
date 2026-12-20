@@ -143,7 +143,7 @@ pub async fn set_color_scheme(s: SystemScheme) -> Result<WriteOutcome, WriteErro
     std::thread::Builder::new()
         .name("saola-color-scheme".into())
         .spawn(move || {
-            let _ = tx.send(write_on_own_runtime(s));
+            let _ = tx.send(write_on_own_runtime(s, CALL_TIMEOUT));
         })
         .map_err(|e| WriteError::Bus(format!("could not start a thread: {e}")))?;
     rx.await
@@ -152,10 +152,21 @@ pub async fn set_color_scheme(s: SystemScheme) -> Result<WriteOutcome, WriteErro
 
 /// [`set_color_scheme`], blocking the calling thread.
 pub fn set_color_scheme_blocking(s: SystemScheme) -> Result<WriteOutcome, WriteError> {
+    set_color_scheme_blocking_within(s, CALL_TIMEOUT)
+}
+
+/// [`set_color_scheme_blocking`] with a different bound on the writer's
+/// answer, so a test of [`WriteError::TimedOut`] need not wait 2 s. Not part
+/// of the supported API.
+#[doc(hidden)]
+pub fn set_color_scheme_blocking_within(
+    s: SystemScheme,
+    call_timeout: Duration,
+) -> Result<WriteOutcome, WriteError> {
     // A scoped thread, so this works inside a tokio runtime too.
     std::thread::scope(|scope| {
         scope
-            .spawn(|| write_on_own_runtime(s))
+            .spawn(|| write_on_own_runtime(s, call_timeout))
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     })
@@ -171,13 +182,16 @@ pub async fn sync_color_scheme(sel: &Selection) -> Result<Option<WriteOutcome>, 
     }
 }
 
-fn write_on_own_runtime(s: SystemScheme) -> Result<WriteOutcome, WriteError> {
+fn write_on_own_runtime(
+    s: SystemScheme,
+    call_timeout: Duration,
+) -> Result<WriteOutcome, WriteError> {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_io()
         .enable_time()
         .build()
         .map_err(|e| WriteError::Bus(format!("could not start a runtime: {e}")))?;
-    let result = rt.block_on(write(s));
+    let result = rt.block_on(write(s, call_timeout));
     // Don't wait for zbus's background tasks to wind down.
     rt.shutdown_background();
     if let Ok(WriteOutcome::Unavailable(why)) = &result {
@@ -190,7 +204,7 @@ fn write_on_own_runtime(s: SystemScheme) -> Result<WriteOutcome, WriteError> {
     result
 }
 
-async fn write(s: SystemScheme) -> Result<WriteOutcome, WriteError> {
+async fn write(s: SystemScheme, call_timeout: Duration) -> Result<WriteOutcome, WriteError> {
     let conn = match tokio::time::timeout(CONNECT_TIMEOUT, Connection::session()).await {
         Ok(Ok(conn)) => conn,
         Ok(Err(_)) | Err(_) => return Ok(WriteOutcome::Unavailable(Unavailable::NoSessionBus)),
@@ -203,7 +217,7 @@ async fn write(s: SystemScheme) -> Result<WriteOutcome, WriteError> {
         "Change",
         &blob,
     );
-    let reply = match tokio::time::timeout(CALL_TIMEOUT, call).await {
+    let reply = match tokio::time::timeout(call_timeout, call).await {
         Err(_) => return Err(WriteError::TimedOut),
         Ok(Err(e)) => return outcome_of_error(e),
         Ok(Ok(reply)) => reply,
@@ -253,7 +267,13 @@ fn outcome_of_error(e: zbus::Error) -> Result<WriteOutcome, WriteError> {
 ///   framing offset.
 ///
 /// Every framing offset in a container has the width that container's size
-/// needs (1, 2, 4 or 8 bytes).
+/// needs (1, 2, 4 or 8 bytes). The width is decided per container, so the
+/// entry and the array can differ: with a 232-byte key the entry already
+/// needs 2-byte offsets and so does the array (259 bytes in all). This is
+/// written by hand rather than with zvariant's `gvariant` serializer
+/// because zvariant 5.15.1 gets that boundary wrong (it cuts the array's
+/// offset to 1 byte and gives 258 bytes); the tests hold dconf's own bytes
+/// for it.
 pub(crate) fn changeset(key: &str, value: &str) -> Vec<u8> {
     // Just(<'value'>)
     let mut maybe = Vec::with_capacity(value.len() + 4);
@@ -313,34 +333,22 @@ fn push_offsets(body: &mut Vec<u8>, offsets: &[usize]) {
 mod tests {
     use super::*;
 
-    // `Change` blobs recorded from `dconf write` (dconf 0.40 on Arch Linux,
-    // x86_64, little-endian) on a throwaway bus: see the header of
-    // `tests/system.rs` for how they were captured.
-    #[rustfmt::skip]
-    const KEY_BYTES: [u8; 48] = [
-        0x2f, 0x6f, 0x72, 0x67, 0x2f, 0x67, 0x6e, 0x6f, 0x6d, 0x65, 0x2f, 0x64,
-        0x65, 0x73, 0x6b, 0x74, 0x6f, 0x70, 0x2f, 0x69, 0x6e, 0x74, 0x65, 0x72,
-        0x66, 0x61, 0x63, 0x65, 0x2f, 0x63, 0x6f, 0x6c, 0x6f, 0x72, 0x2d, 0x73,
-        0x63, 0x68, 0x65, 0x6d, 0x65, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    ];
-    #[rustfmt::skip]
-    const PREFER_DARK_TAIL: &[u8] = &[
-        0x70, 0x72, 0x65, 0x66, 0x65, 0x72, 0x2d, 0x64, 0x61, 0x72, 0x6b, 0x00,
-        0x00, 0x73, 0x00, 0x2a, 0x40,
-    ];
-    #[rustfmt::skip]
-    const PREFER_LIGHT_TAIL: &[u8] = &[
-        0x70, 0x72, 0x65, 0x66, 0x65, 0x72, 0x2d, 0x6c, 0x69, 0x67, 0x68, 0x74,
-        0x00, 0x00, 0x73, 0x00, 0x2a, 0x41,
-    ];
-    #[rustfmt::skip]
-    const DEFAULT_TAIL: &[u8] = &[
-        0x64, 0x65, 0x66, 0x61, 0x75, 0x6c, 0x74, 0x00, 0x00, 0x73, 0x00, 0x2a,
-        0x3c,
-    ];
+    /// `Change` blobs recorded from `dconf write` (dconf 51.0, Arch Linux,
+    /// x86_64, little-endian) on a throwaway bus, never the real session.
+    /// `tests/fixtures/capture-dconf-change.sh` produced this file and
+    /// produces it again byte for byte.
+    const DCONF_CHANGES: &str = include_str!("../tests/fixtures/dconf-change.txt");
 
-    fn dconf_blob(tail: &[u8]) -> Vec<u8> {
-        [&KEY_BYTES[..], tail].concat()
+    /// The bytes of `Change <n>` in the fixture.
+    fn dconf_change(n: usize) -> Vec<u8> {
+        let prefix = format!("Change {n}:");
+        let line = DCONF_CHANGES
+            .lines()
+            .find_map(|l| l.strip_prefix(&prefix))
+            .unwrap_or_else(|| panic!("no {prefix} in the fixture"));
+        line.split_whitespace()
+            .map(|h| u8::from_str_radix(h, 16).unwrap())
+            .collect()
     }
 
     fn blob_for(s: SystemScheme) -> Vec<u8> {
@@ -350,15 +358,22 @@ mod tests {
     #[cfg(target_endian = "little")]
     #[test]
     fn every_scheme_encodes_byte_for_byte_as_dconf_does() {
-        assert_eq!(
-            blob_for(SystemScheme::PreferDark),
-            dconf_blob(PREFER_DARK_TAIL)
-        );
-        assert_eq!(
-            blob_for(SystemScheme::PreferLight),
-            dconf_blob(PREFER_LIGHT_TAIL)
-        );
-        assert_eq!(blob_for(SystemScheme::Default), dconf_blob(DEFAULT_TAIL));
+        assert_eq!(blob_for(SystemScheme::PreferDark), dconf_change(1));
+        assert_eq!(blob_for(SystemScheme::PreferLight), dconf_change(2));
+        assert_eq!(blob_for(SystemScheme::Default), dconf_change(3));
+    }
+
+    #[cfg(target_endian = "little")]
+    #[test]
+    fn the_two_byte_offset_boundary_matches_dconf() {
+        // A 232-byte key: the entry needs 2-byte offsets (255 bytes of body
+        // plus one 1-byte offset would not fit in 255), and then so does
+        // the array. dconf gives 259 bytes ending `e9 00 01 01`.
+        let key = format!("/{}", "k".repeat(231));
+        let blob = changeset(&key, "prefer-dark");
+        assert_eq!(blob, dconf_change(4));
+        assert_eq!(blob.len(), 259);
+        assert_eq!(blob[255..], [0xe9, 0x00, 0x01, 0x01]);
     }
 
     #[test]

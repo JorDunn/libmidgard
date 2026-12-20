@@ -8,15 +8,13 @@
 //! the process environment and each test points it somewhere else, so the
 //! tests in this binary run one at a time.
 //!
-//! The reference blobs in `src/system.rs` were captured from `dconf write`
-//! (dconf 0.40, Arch Linux, x86_64) on 2026-12-19, never on the real
-//! session: `env -i PATH=/usr/bin HOME=$T/home XDG_CONFIG_HOME=$T/config
-//! XDG_RUNTIME_DIR=$T/runtime dbus-run-session -- sh -c '...'` started a
-//! throwaway bus whose activated `dconf-service` wrote a throwaway database
-//! under `$T/config/dconf/user`, and inside it `dbus-monitor --session
-//! "type='method_call',interface='ca.desrt.dconf.Writer'"` recorded the
-//! `Change` bodies of `dconf write /org/gnome/desktop/interface/color-scheme
-//! "'prefer-dark'"` (then `'prefer-light'` and `'default'`).
+//! The reference blobs the encoder is checked against (`src/system.rs`
+//! tests) are in `tests/fixtures/dconf-change.txt`. They were captured on
+//! 2026-12-19 from `dconf write` (dconf 51.0, Arch Linux, x86_64) on a
+//! private bus with a throwaway dconf database, never the real session, by
+//! `tests/fixtures/capture-dconf-change.sh`. That script is the whole
+//! procedure, including how the bytes are pulled out of the `dbus-monitor`
+//! output; running it again reproduces the file byte for byte.
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -27,8 +25,8 @@ use std::thread::Thread;
 use std::time::{Duration, Instant};
 
 use saola_appearance::system::{
-    set_color_scheme, set_color_scheme_blocking, sync_color_scheme, SystemScheme, Unavailable,
-    WriteOutcome,
+    set_color_scheme, set_color_scheme_blocking, set_color_scheme_blocking_within,
+    sync_color_scheme, SystemScheme, Unavailable, WriteError, WriteOutcome,
 };
 use saola_tokens::{Mode, Preference, Selection};
 
@@ -97,34 +95,44 @@ impl FakeBus {
     }
 }
 
-/// A dconf writer that records every `Change` blob.
+/// How the fake writer answers `Change`.
+#[derive(Clone, Copy)]
+enum Reply {
+    /// Record the blob and answer with a tag, as dconf does.
+    Tag,
+    /// Answer with this D-Bus error.
+    Error(fn() -> zbus::fdo::Error),
+    /// Never answer.
+    Never,
+}
+
+/// A dconf writer that records every `Change` blob and answers as told.
 struct FakeWriter {
     blobs: Arc<Mutex<Vec<Vec<u8>>>>,
+    reply: Reply,
 }
 
 #[zbus::interface(name = "ca.desrt.dconf.Writer")]
 impl FakeWriter {
-    fn change(&self, blob: Vec<u8>) -> String {
+    async fn change(&self, blob: Vec<u8>) -> zbus::fdo::Result<String> {
         self.blobs.lock().unwrap().push(blob);
-        "fake-tag".into()
+        match self.reply {
+            Reply::Tag => Ok("fake-tag".into()),
+            Reply::Error(error) => Err(error()),
+            Reply::Never => std::future::pending().await,
+        }
     }
 }
 
 /// What a real bus daemon answers for a call to a name that nobody owns
 /// and no `.service` file can start.
-struct NoOwner;
-
-#[zbus::interface(name = "ca.desrt.dconf.Writer")]
-impl NoOwner {
-    fn change(&self, _blob: Vec<u8>) -> zbus::fdo::Result<String> {
-        Err(zbus::fdo::Error::ServiceUnknown(
-            "The name ca.desrt.dconf was not provided by any .service files".into(),
-        ))
-    }
+fn service_unknown() -> zbus::fdo::Error {
+    zbus::fdo::Error::ServiceUnknown(
+        "The name ca.desrt.dconf was not provided by any .service files".into(),
+    )
 }
 
-/// A fake session bus. `dconf: true` serves [`FakeWriter`]; `false` serves
-/// [`NoOwner`], a bus with nothing owning `ca.desrt.dconf`.
+/// A fake session bus whose writer answers `Change` with `reply`.
 struct Bus {
     blobs: Arc<Mutex<Vec<Vec<u8>>>>,
 }
@@ -132,7 +140,7 @@ struct Bus {
 impl Bus {
     /// Start the bus and point `DBUS_SESSION_BUS_ADDRESS` at it. The caller
     /// holds `ENV`.
-    fn start(dir: &Path, dconf: bool) -> Bus {
+    fn start(dir: &Path, reply: Reply) -> Bus {
         let path = dir.join("bus");
         let blobs = Arc::new(Mutex::new(Vec::new()));
         let served = blobs.clone();
@@ -156,22 +164,22 @@ impl Bus {
                         .p2p()
                         .serve_at("/org/freedesktop/DBus", FakeBus)
                         .unwrap();
-                    let builder = if dconf {
-                        builder.serve_at(
-                            "/ca/desrt/dconf/Writer/user",
-                            FakeWriter {
-                                blobs: served.clone(),
-                            },
-                        )
-                    } else {
-                        builder.serve_at("/ca/desrt/dconf/Writer/user", NoOwner)
-                    };
+                    let builder = builder.serve_at(
+                        "/ca/desrt/dconf/Writer/user",
+                        FakeWriter {
+                            blobs: served.clone(),
+                            reply,
+                        },
+                    );
                     if let Ok(conn) = builder.unwrap().build().await {
                         held.push(conn);
                     }
                 }
             });
         });
+        // TODO(edition 2024): `set_var` becomes `unsafe` there, and bus
+        // threads from earlier tests are still running when it is called.
+        // `ENV` keeps it sound under edition 2021 only.
         std::env::set_var(
             "DBUS_SESSION_BUS_ADDRESS",
             format!("unix:path={}", path.display()),
@@ -239,7 +247,7 @@ const KEY: &str = "/org/gnome/desktop/interface/color-scheme";
 fn a_fixed_dark_selection_sends_one_change_for_prefer_dark() {
     let _env = lock();
     let tmp = Tmp::new("dark");
-    let bus = Bus::start(&tmp.0, true);
+    let bus = Bus::start(&tmp.0, Reply::Tag);
 
     let outcome = block_on(sync_color_scheme(&dark()));
 
@@ -256,7 +264,7 @@ fn a_fixed_dark_selection_sends_one_change_for_prefer_dark() {
 fn auto_sends_nothing() {
     let _env = lock();
     let tmp = Tmp::new("auto");
-    let bus = Bus::start(&tmp.0, true);
+    let bus = Bus::start(&tmp.0, Reply::Tag);
     let auto = Selection {
         mode: Preference::Auto,
         ..Selection::default()
@@ -272,7 +280,7 @@ fn every_scheme_writes_only_the_color_scheme_key() {
     // `color-scheme` is.
     let _env = lock();
     let tmp = Tmp::new("only-color-scheme");
-    let bus = Bus::start(&tmp.0, true);
+    let bus = Bus::start(&tmp.0, Reply::Tag);
 
     let light = Selection {
         mode: Preference::Fixed(Mode::Light),
@@ -306,7 +314,7 @@ fn every_scheme_writes_only_the_color_scheme_key() {
 fn the_blocking_write_works_inside_a_tokio_runtime() {
     let _env = lock();
     let tmp = Tmp::new("in-tokio");
-    let bus = Bus::start(&tmp.0, true);
+    let bus = Bus::start(&tmp.0, Reply::Tag);
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -322,7 +330,7 @@ fn the_blocking_write_works_inside_a_tokio_runtime() {
 fn no_dconf_service_is_unavailable() {
     let _env = lock();
     let tmp = Tmp::new("no-dconf");
-    let _bus = Bus::start(&tmp.0, false);
+    let _bus = Bus::start(&tmp.0, Reply::Error(service_unknown));
 
     let start = Instant::now();
     let outcome = block_on(sync_color_scheme(&dark()));
@@ -338,6 +346,7 @@ fn no_dconf_service_is_unavailable() {
 #[test]
 fn no_session_bus_is_unavailable_within_300_ms() {
     let _env = lock();
+    // TODO(edition 2024): `set_var` becomes `unsafe`; see `Bus::start`.
     std::env::set_var(
         "DBUS_SESSION_BUS_ADDRESS",
         "unix:path=/nonexistent/saola-appearance-test-bus",
@@ -367,6 +376,7 @@ fn a_bus_that_never_answers_is_no_session_bus_within_300_ms() {
             held.push(stream);
         }
     });
+    // TODO(edition 2024): `set_var` becomes `unsafe`; see `Bus::start`.
     std::env::set_var(
         "DBUS_SESSION_BUS_ADDRESS",
         format!("unix:path={}", path.display()),
@@ -381,4 +391,70 @@ fn a_bus_that_never_answers_is_no_session_bus_within_300_ms() {
         Ok(WriteOutcome::Unavailable(Unavailable::NoSessionBus))
     );
     assert!(took < Duration::from_millis(300), "took {took:?}");
+}
+
+#[test]
+fn the_bus_saying_no_owner_or_spawn_failure_is_no_dconf() {
+    fn no_owner() -> zbus::fdo::Error {
+        zbus::fdo::Error::NameHasNoOwner("Could not get owner of name 'ca.desrt.dconf'".into())
+    }
+    fn spawn_not_found() -> zbus::fdo::Error {
+        zbus::fdo::Error::SpawnServiceNotFound("ca.desrt.dconf".into())
+    }
+    fn exec_failed() -> zbus::fdo::Error {
+        zbus::fdo::Error::SpawnExecFailed("Failed to execute dconf-service".into())
+    }
+    let _env = lock();
+    for (name, error) in [
+        ("no-owner", no_owner as fn() -> zbus::fdo::Error),
+        ("spawn-not-found", spawn_not_found),
+        ("exec-failed", exec_failed),
+    ] {
+        let tmp = Tmp::new(name);
+        let _bus = Bus::start(&tmp.0, Reply::Error(error));
+        assert_eq!(
+            set_color_scheme_blocking(SystemScheme::PreferDark),
+            Ok(WriteOutcome::Unavailable(Unavailable::NoDconf)),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn any_other_error_from_the_writer_is_refused_with_its_name_and_message() {
+    fn denied() -> zbus::fdo::Error {
+        zbus::fdo::Error::AccessDenied("not today".into())
+    }
+    let _env = lock();
+    let tmp = Tmp::new("refused");
+    let bus = Bus::start(&tmp.0, Reply::Error(denied));
+
+    let outcome = block_on(sync_color_scheme(&dark()));
+
+    assert_eq!(
+        outcome,
+        Err(WriteError::Refused {
+            name: "org.freedesktop.DBus.Error.AccessDenied".into(),
+            message: Some("not today".into()),
+        })
+    );
+    assert_eq!(bus.blobs().len(), 1, "the change did reach the writer");
+}
+
+#[test]
+fn a_writer_that_never_answers_times_out() {
+    let _env = lock();
+    let tmp = Tmp::new("timeout");
+    let bus = Bus::start(&tmp.0, Reply::Never);
+    // The real bound is 2 s; the test injects 300 ms.
+    let bound = Duration::from_millis(300);
+
+    let start = Instant::now();
+    let outcome = set_color_scheme_blocking_within(SystemScheme::PreferDark, bound);
+    let took = start.elapsed();
+
+    assert_eq!(outcome, Err(WriteError::TimedOut));
+    assert_eq!(bus.blobs().len(), 1, "the change did reach the writer");
+    assert!(took >= bound, "gave up after only {took:?}");
+    assert!(took < bound + Duration::from_millis(500), "took {took:?}");
 }
