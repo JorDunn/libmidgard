@@ -156,9 +156,11 @@ write or rewrite. The full v2 design is `docs/saola-v2/SPEC.md`.
   is an E0700 lifetime-capture error. Container-shaped widgets (no `Status`) return
   `impl Fn(&iced::Theme) -> Style + Clone`. Add every new helper to
   `style_closures_are_clone` in `style/mod.rs`.
-- **No silent defaults:** a theme file states every role it needs; a missing required
-  value is a `ThemeError::MissingKey`, not a fallback (spec section 2.6). The only
-  `Default` that picks a theme is `Theme::default()` (Index, light).
+- **No silent defaults in theme files:** a theme file states every role it needs; a
+  missing required value is a `ThemeError::MissingKey`, not a fallback (spec section
+  2.6). The only `Default` that picks a theme is `Theme::default()` (Index, light).
+  (`Terminal` and `AnsiColors` keep a hand-written `Default` and `#[serde(default)]`;
+  theme loading does not use them.)
   `Color::default()` is transparent black — never rely on it.
 - **Orphan rule:** no `From` impls between token and iced types (both foreign) — use the
   `ColorExt`/`ShadowExt` extension traits in `convert.rs`.

@@ -799,7 +799,7 @@ fn sizes_are_the_fixed_constant_with_v1_values() {
     // The values v1's `Sizes::default()` shipped for every field that
     // stays, written out so removing v1 cannot move them. The
     // destructuring names every field it checks.
-    let v1: [(&str, f32); 68] = [
+    let v1: [(&str, f32); 69] = [
         ("panel_pill", 40.0),
         ("panel_bar", 48.0),
         ("panel_margin_islands", 26.0),
@@ -868,6 +868,7 @@ fn sizes_are_the_fixed_constant_with_v1_values() {
         ("tap_tolerance", 10.0),
         ("scrim_blur_launcher", 4.0),
         ("scrim_blur_overview", 6.0),
+        ("scrim_blur_modal", 7.0),
     ];
     let Sizes {
         panel_pill,
@@ -938,7 +939,7 @@ fn sizes_are_the_fixed_constant_with_v1_values() {
         tap_tolerance,
         scrim_blur_launcher,
         scrim_blur_overview,
-        ..
+        scrim_blur_modal,
     } = SIZES;
     let now = [
         panel_pill,
@@ -1009,6 +1010,7 @@ fn sizes_are_the_fixed_constant_with_v1_values() {
         tap_tolerance,
         scrim_blur_launcher,
         scrim_blur_overview,
+        scrim_blur_modal,
     ];
     for ((name, want), got) in v1.iter().zip(now) {
         assert_eq!(got, *want, "{name}");
