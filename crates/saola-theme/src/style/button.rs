@@ -188,9 +188,11 @@ pub fn muted(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + 
 /// `fill.default` on press, `text.primary` label.
 ///
 /// With `selected`, the row takes `interaction.selection` with
-/// `interaction.on_selection` across every state; its hover and press lay
-/// `on_selection` at 0.07 / 0.12 over the selection (spec section 3.1's
-/// `active_hover` recipe), so the feedback shows in every theme.
+/// `interaction.on_selection` across every state:
+/// - selected hover: `on_selection` at 0.07 over `selection` (the ground's
+///   `active_hover` when the selection is the active color);
+/// - selected press: `on_selection` at 0.12 over `selection` (the ground's
+///   `active_pressed` when the selection is the active color).
 ///
 /// Rows are content, not controls, so `Status::Disabled` (which is also
 /// what a row without `.on_press` reports) draws exactly the rest state.
@@ -212,6 +214,11 @@ pub fn list_row(
 /// A grid-view tile — [`list_row`]'s exact recipe at `radius.tile`: a grid
 /// tile is the two-dimensional analogue of a list row. Pair it with the
 /// `sizes.grid_tile*` sizes for geometry.
+///
+/// - selected hover: `on_selection` at 0.07 over `selection` (the ground's
+///   `active_hover` when the selection is the active color);
+/// - selected press: `on_selection` at 0.12 over `selection` (the ground's
+///   `active_pressed` when the selection is the active color).
 pub fn selection_tile(
     t: &Theme,
     cx: Chrome,
@@ -225,6 +232,11 @@ pub fn selection_tile(
 /// (grid)"): [`selection_tile`]'s shape and rest/hover, but the selection
 /// fill on press too, because tapping a tile launches the app — the press
 /// *is* the selection. Pair it with the `sizes.launcher_tile*` sizes.
+///
+/// - selected hover: `on_selection` at 0.07 over `selection` (the ground's
+///   `active_hover` when the selection is the active color);
+/// - selected press: `on_selection` at 0.12 over `selection` (the ground's
+///   `active_pressed` when the selection is the active color).
 ///
 /// `focused` draws the [`crate::style::focus_border`] ring, as in
 /// [`list_row`]. `Status::Disabled` draws the rest state: an app that can't

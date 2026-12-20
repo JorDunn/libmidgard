@@ -187,6 +187,45 @@ mod tests {
         let _copies = [f.clone(), f];
     }
 
+    /// A theme whose selection differs from its active color takes the
+    /// fallback: `on_selection` at 0.07 (hover) and 0.12 (press) laid over
+    /// `selection`. No built-in theme does, so this builds one.
+    #[test]
+    fn selected_states_fall_back_to_on_selection_over_a_distinct_selection() {
+        use iced::widget::button::Status;
+
+        let mut t = Theme::index(saola_tokens::Mode::Light);
+        let selection = Color::rgb(0x1F, 0x4E, 0x8C);
+        let on_selection = Color::rgb(0xF2, 0xF2, 0xEE);
+        t.window.interaction.selection = selection;
+        t.window.interaction.on_selection = on_selection;
+        let g = t.ground(Chrome::Window);
+        assert_ne!(g.interaction.selection, g.interaction.active);
+
+        let hover = on_selection.with_alpha(18).over(selection);
+        let press = on_selection.with_alpha(31).over(selection);
+        assert_eq!(super::selected_states(g), (hover, press));
+        assert_ne!(hover, selection);
+        assert_ne!(press, selection);
+        assert_ne!(hover, press);
+
+        let th = iced::Theme::Dark;
+        let flat = |c: Color| Some(iced::Background::Color(c.into_iced()));
+        let row = super::button::list_row(&t, Chrome::Window, true, false);
+        assert_eq!(row(&th, Status::Active).background, flat(selection));
+        assert_eq!(row(&th, Status::Hovered).background, flat(hover));
+        assert_eq!(row(&th, Status::Pressed).background, flat(press));
+
+        let segment = super::segmented::segment(&t, Chrome::Window, true);
+        assert_eq!(segment(&th, Status::Active).background, flat(selection));
+        assert_eq!(segment(&th, Status::Hovered).background, flat(hover));
+        assert_eq!(segment(&th, Status::Pressed).background, flat(press));
+        assert_eq!(
+            segment(&th, Status::Hovered).text_color,
+            on_selection.into_iced()
+        );
+    }
+
     /// The whole point of the `+ Clone` bound on every helper's return
     /// type: one closure, built once, reused across a list of rows. This
     /// compiles only while the bound (and `'static`) holds for **every**

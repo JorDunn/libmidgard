@@ -42,11 +42,16 @@ pub fn track(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> container::Style
 }
 
 /// One segment (key) in the row. `is_selected` picks the look: the lit
-/// segment is `interaction.selection` with `on_selection`, hovering and
-/// pressing through `on_selection` laid over it (see
-/// [`super::selected_states`]); every other segment is the rest control
-/// (`control.rest`, `rest_hover`, `rest_pressed`, `rest_text`). The label
-/// color is constant across `Active`/`Hovered`/`Pressed`, which
+/// segment is `interaction.selection` with `on_selection`; every other
+/// segment is the rest control (`control.rest`, `rest_hover`,
+/// `rest_pressed`, `rest_text`).
+///
+/// - selected hover: `on_selection` at 0.07 over `selection` (the ground's
+///   `active_hover` when the selection is the active color);
+/// - selected press: `on_selection` at 0.12 over `selection` (the ground's
+///   `active_pressed` when the selection is the active color).
+///
+/// The label color is constant across `Active`/`Hovered`/`Pressed`, which
 /// [`crate::widget::segmented_row_icons`] relies on for its baked glyph
 /// tint.
 pub fn segment(
