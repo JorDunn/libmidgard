@@ -25,9 +25,10 @@
 //!    `.width(t.sizes.dialog_width)`, laid over the scrim with
 //!    `.width(Fill).height(Fill).align_x(Center).align_y(Center)` on the
 //!    backdrop container that holds it.
-//! 3. **Title**: a `text(...)` at the `dialog_title` type role's size, in
-//!    [`crate::convert::font`]`(t, TypeRole::DialogTitle)`, at the top of
-//!    the dialog's content column.
+//! 3. **Title**: [`crate::widget::text::role`] with
+//!    [`saola_tokens::resolved::TypeRole::DialogTitle`] and
+//!    [`crate::widget::text::TextTier::Primary`], at the top of the dialog's
+//!    content column.
 //! 4. **Footer**: [`crate::widget::footer_strip`] holding the actions —
 //!    [`crate::style::button::rest`] for the dismissing/secondary action,
 //!    [`crate::style::button::active`] for the primary one. There is no

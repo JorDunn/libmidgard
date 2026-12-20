@@ -382,6 +382,84 @@ pub fn status_dot(
     }
 }
 
+/// What an [`indicator`] dot says (spec section 6.2): one of the four status
+/// roles, or one of the three free category slots.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Indicator {
+    Info,
+    Success,
+    Warning,
+    Danger,
+    /// `category.c1`..`c3`. A number outside `1..=3` clamps to the nearest
+    /// slot, so a stray index shows a dot rather than panicking.
+    Category(u8),
+}
+
+/// A solid indicator dot: the role's color at `radius.indicator`. Status
+/// roles for [`Indicator::Info`] to [`Indicator::Danger`], `category.c*` for
+/// [`Indicator::Category`]. A dot only marks: put the meaning in nearby
+/// text as well, never in the color alone. The diameter is the caller's
+/// job (`sizes.dash_height` square, as for [`status_dot`]).
+pub fn indicator(t: &Theme, cx: Chrome, kind: Indicator) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let g = t.ground(cx);
+    let fill = match kind {
+        Indicator::Info => g.status.info,
+        Indicator::Success => g.status.success,
+        Indicator::Warning => g.status.warning,
+        Indicator::Danger => g.status.danger,
+        Indicator::Category(n) => match n {
+            0 | 1 => g.category.c1,
+            2 => g.category.c2,
+            _ => g.category.c3,
+        },
+    }
+    .into_iced();
+    let radius = t.geometry.radius.indicator;
+    move |_| Style {
+        background: Some(Background::Color(fill)),
+        border: super::border_none(radius),
+        ..Style::default()
+    }
+}
+
+/// The space [`focus_frame`] reserves round its content: `ring_offset +
+/// ring` when the ring is outset (`ring_offset > 0`), else nothing. The
+/// reserve is the same focused or not, so focus never shifts the layout.
+pub fn focus_frame_padding(t: &Theme) -> f32 {
+    let stroke = t.geometry.stroke;
+    if stroke.ring_offset > 0.0 {
+        stroke.ring_offset + stroke.ring
+    } else {
+        0.0
+    }
+}
+
+/// The outset focus ring: when `focused` and `stroke.ring_offset > 0`, an
+/// `interaction.focus` border at `stroke.ring` round the container, with
+/// `ring_offset` of clear space between it and the content. Otherwise it
+/// draws nothing (a non-positive offset means the ring sits inside the
+/// widget, drawn by its own style through [`super::focus_border`]).
+/// Pair with [`focus_frame_padding`]; [`crate::widget::focus_frame`] does.
+pub fn focus_frame(t: &Theme, cx: Chrome, focused: bool) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let stroke = t.geometry.stroke;
+    let color = t.ground(cx).interaction.focus.into_iced();
+    // Round the ring outward from the control radius by the space it adds.
+    let radius = t.geometry.radius.control + focus_frame_padding(t);
+    let border = if focused && stroke.ring_offset > 0.0 {
+        Border {
+            color,
+            width: stroke.ring,
+            radius: radius.into(),
+        }
+    } else {
+        super::border_none(radius)
+    };
+    move |_| Style {
+        border,
+        ..Style::default()
+    }
+}
+
 /// A tooltip: `surface.raised` at `radius.tile` with `text.primary`,
 /// outlined and shadowed by the ground's `popover` elevation level.
 pub fn tooltip(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
@@ -802,5 +880,65 @@ mod tests {
             Some(Background::Color(g.scrim.modal.into_iced()))
         );
         assert_eq!(style.text_color, Some(g.text.primary.into_iced()));
+    }
+
+    #[test]
+    fn indicator_reads_status_and_category_roles_at_the_indicator_radius() {
+        for (t, cx) in crate::style::every_theme_and_chrome() {
+            let g = t.ground(cx);
+            let fill = |k| match indicator(&t, cx, k)(&iced::Theme::Dark) {
+                Style {
+                    background: Some(Background::Color(c)),
+                    border,
+                    ..
+                } => {
+                    assert_eq!(border.radius, t.geometry.radius.indicator.into());
+                    c
+                }
+                other => panic!("not a solid dot: {other:?}"),
+            };
+            assert_eq!(fill(Indicator::Info), g.status.info.into_iced());
+            assert_eq!(fill(Indicator::Success), g.status.success.into_iced());
+            assert_eq!(fill(Indicator::Warning), g.status.warning.into_iced());
+            assert_eq!(fill(Indicator::Danger), g.status.danger.into_iced());
+            assert_eq!(fill(Indicator::Category(1)), g.category.c1.into_iced());
+            assert_eq!(fill(Indicator::Category(2)), g.category.c2.into_iced());
+            assert_eq!(fill(Indicator::Category(3)), g.category.c3.into_iced());
+            // Out-of-range indexes clamp rather than panic.
+            assert_eq!(fill(Indicator::Category(0)), g.category.c1.into_iced());
+            assert_eq!(fill(Indicator::Category(9)), g.category.c3.into_iced());
+        }
+    }
+
+    #[test]
+    fn focus_frame_rings_only_when_focused_and_outset() {
+        for (t, cx) in crate::style::every_theme_and_chrome() {
+            let focus = t.ground(cx).interaction.focus.into_iced();
+            let on = focus_frame(&t, cx, true)(&iced::Theme::Dark).border;
+            let off = focus_frame(&t, cx, false)(&iced::Theme::Dark).border;
+            assert_eq!(off.width, 0.0);
+            if t.geometry.stroke.ring_offset > 0.0 {
+                assert_eq!(on.color, focus);
+                assert_eq!(on.width, t.geometry.stroke.ring);
+                assert_eq!(
+                    focus_frame_padding(&t),
+                    t.geometry.stroke.ring_offset + t.geometry.stroke.ring
+                );
+            } else {
+                // An inset ring is the widget's own business: no frame, no
+                // reserved space.
+                assert_eq!(on.width, 0.0);
+                assert_eq!(focus_frame_padding(&t), 0.0);
+            }
+        }
+    }
+
+    #[test]
+    fn focus_frame_outset_ring_is_drawn_for_a_positive_offset() {
+        let mut t = Theme::index(saola_tokens::Mode::Light);
+        t.geometry.stroke.ring_offset = 3.0;
+        let on = focus_frame(&t, Chrome::Window, true)(&iced::Theme::Dark).border;
+        assert_eq!(on.width, t.geometry.stroke.ring);
+        assert_eq!(focus_frame_padding(&t), 3.0 + t.geometry.stroke.ring);
     }
 }

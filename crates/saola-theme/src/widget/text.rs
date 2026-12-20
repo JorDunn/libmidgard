@@ -42,6 +42,39 @@ fn role_text<'a>(
         .color(color.into_iced())
 }
 
+/// Which `text.*` tier a [`role`] draws in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextTier {
+    Primary,
+    Secondary,
+    Tertiary,
+}
+
+impl TextTier {
+    fn color(self, t: &Theme, cx: Chrome) -> Color {
+        let text = &t.ground(cx).text;
+        match self {
+            TextTier::Primary => text.primary,
+            TextTier::Secondary => text.secondary,
+            TextTier::Tertiary => text.tertiary,
+        }
+    }
+}
+
+/// Any type role in any text tier: the role's size and font, the ground's
+/// `text.*` color. The named constructors below cover the common pairs;
+/// use this for the rest, such as a dialog title
+/// (`role(t, cx, TypeRole::DialogTitle, TextTier::Primary, "Discard?")`).
+pub fn role<'a>(
+    t: &Theme,
+    cx: Chrome,
+    role: TypeRole,
+    tier: TextTier,
+    content: impl IntoFragment<'a>,
+) -> Text<'a> {
+    role_text(t, role, tier.color(t, cx), content)
+}
+
 /// Body copy: the `body` type role in `text.primary`.
 pub fn body<'a>(t: &Theme, cx: Chrome, content: impl IntoFragment<'a>) -> Text<'a> {
     role_text(t, TypeRole::Body, t.ground(cx).text.primary, content)
@@ -103,5 +136,16 @@ mod tests {
         let _: Text<'_> = hint(&t, Chrome::Shell, "Press Enter");
         let _: Text<'_> = meta(&t, Chrome::Window, "12 items");
         let _: Text<'_> = error(&t, Chrome::Shell, "That password wasn't right");
+    }
+
+    #[test]
+    fn role_pairs_a_type_role_with_a_text_tier() {
+        for (t, cx) in crate::style::every_theme_and_chrome() {
+            let g = t.ground(cx);
+            assert_eq!(TextTier::Primary.color(&t, cx), g.text.primary);
+            assert_eq!(TextTier::Secondary.color(&t, cx), g.text.secondary);
+            assert_eq!(TextTier::Tertiary.color(&t, cx), g.text.tertiary);
+            let _: Text<'_> = role(&t, cx, TypeRole::DialogTitle, TextTier::Primary, "Title");
+        }
     }
 }

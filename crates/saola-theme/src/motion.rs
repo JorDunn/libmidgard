@@ -400,4 +400,30 @@ mod tests {
         // Spec section 3.5: 6350 ms in Classic, as in v1.
         assert_eq!(toast_total(&theme()), 6350);
     }
+
+    /// Spec section 3.5: reduced motion keeps the semaphore breathing, on
+    /// the gentler curve (4800 ms, floor 0.70) — never a static dot.
+    #[test]
+    fn reduced_motion_breath_is_the_gentler_curve_not_static() {
+        use saola_tokens::{Mode, ResolveOptions, ThemeFile};
+        let file = ThemeFile::from_toml_str(saola_tokens::resolved::INDEX_TOML).unwrap();
+        let t = Theme::resolve(
+            &file,
+            ResolveOptions {
+                mode: Mode::Dark,
+                reduce_motion: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(t.motion.breathe, BEHAVIOUR.breathe_reduced);
+        assert_eq!(t.motion.breathe.period, 4800);
+        let dim = breath(&t, Duration::ZERO);
+        let bright = breath(&t, Duration::from_millis(2400));
+        assert!((dim - 0.70).abs() < 1e-6);
+        assert!((bright - 1.0).abs() < 1e-6);
+        // Gentler than the normal curve: shallower and slower.
+        let normal = theme();
+        assert!(dim > breath(&normal, Duration::ZERO));
+        assert!(t.motion.breathe.period > normal.motion.breathe.period);
+    }
 }

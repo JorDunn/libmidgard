@@ -294,6 +294,63 @@ fn section_label_text<'a>(t: &Theme, label: &'a str) -> std::borrow::Cow<'a, str
     }
 }
 
+/// A section heading inside a window: the `section` type role in
+/// `text.primary`, led by the theme's `motifs.section_mark` in
+/// `text.tertiary` when there is one (spec section 3.6). With `Some(2)` and
+/// the title "Display", Index (mark `"§"`) renders "§2 Display" and Classic
+/// (no mark) renders "Display". Without a number the mark stands alone
+/// before the title ("§ Display"). The title is shown as written.
+pub fn section_heading<'a, M: 'a>(
+    t: &Theme,
+    cx: Chrome,
+    number: Option<u32>,
+    title: &'a str,
+) -> Element<'a, M> {
+    let title = text::role(t, cx, TypeRole::Section, text::TextTier::Primary, title);
+    match section_mark_text(t, number) {
+        None => title.into(),
+        Some(mark) => row![
+            text::role(t, cx, TypeRole::Section, text::TextTier::Tertiary, mark),
+            title
+        ]
+        .spacing(t.sizes.pill_gap)
+        .align_y(Center)
+        .into(),
+    }
+}
+
+/// The mark [`section_heading`] shows: `motifs.section_mark` followed by the
+/// number, or `None` when the theme has no mark (the number is part of the
+/// mark, so it goes with it).
+fn section_mark_text(t: &Theme, number: Option<u32>) -> Option<String> {
+    let mark = &t.motifs.section_mark;
+    if mark.is_empty() {
+        return None;
+    }
+    Some(match number {
+        Some(n) => format!("{mark}{n}"),
+        None => mark.clone(),
+    })
+}
+
+/// Wraps a focusable control so the keyboard-focus ring sits outside it
+/// (spec risk R1: iced 0.14 has no outset border). The frame reserves
+/// `stroke.ring_offset + stroke.ring` of space round `content` whether or
+/// not `focused` is set, so focus never shifts the layout. When
+/// `stroke.ring_offset` is not positive (Classic) the ring is inset and the
+/// control's own style draws it; the frame then adds nothing.
+pub fn focus_frame<'a, M: 'a>(
+    t: &Theme,
+    cx: Chrome,
+    focused: bool,
+    content: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    container(content)
+        .padding(style::container::focus_frame_padding(t))
+        .style(style::container::focus_frame(t, cx, focused))
+        .into()
+}
+
 /// The footer band a window docks its transient chrome into (a progress
 /// strip, an undo toast): a [`style::container::card`] at fixed
 /// `sizes.ops_strip` height, full width, `popover_padding / 2` horizontal
@@ -1627,5 +1684,24 @@ mod tests {
         assert_eq!(clamp_fraction(f32::NAN), 0.0);
         assert_eq!(clamp_fraction(f32::INFINITY), 1.0);
         assert_eq!(clamp_fraction(f32::NEG_INFINITY), 0.0);
+    }
+
+    #[test]
+    fn section_mark_follows_the_themes_motif() {
+        use saola_tokens::Mode;
+        let classic = Theme::classic(Mode::Light);
+        let index = Theme::index(Mode::Light);
+        assert_eq!(section_mark_text(&index, Some(2)).as_deref(), Some("§2"));
+        assert_eq!(section_mark_text(&index, None).as_deref(), Some("§"));
+        assert_eq!(section_mark_text(&classic, Some(2)), None);
+        assert_eq!(section_mark_text(&classic, None), None);
+    }
+
+    #[test]
+    fn section_heading_and_focus_frame_build_in_every_context() {
+        for (t, cx) in crate::style::every_theme_and_chrome() {
+            let _: Element<'_, ()> = section_heading(&t, cx, Some(1), "Display");
+            let _: Element<'_, ()> = focus_frame(&t, cx, true, text_widget("x"));
+        }
     }
 }
