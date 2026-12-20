@@ -62,12 +62,14 @@ fn reduced_motion_theme() -> Theme {
 }
 
 fn main() -> iced::Result {
-    iced::application(Gallery::new, Gallery::update, Gallery::view)
+    let app = iced::application(Gallery::new, Gallery::update, Gallery::view)
         .theme(Gallery::theme)
         .title("Saola Gallery")
         .default_font(convert::ui_font(&(THEMES[0].1)()))
-        .window_size(Size::new(960.0, 640.0))
-        .run()
+        .window_size(Size::new(960.0, 640.0));
+    #[cfg(feature = "live")]
+    let app = app.subscription(Gallery::subscription);
+    app.run()
 }
 
 /// The pages of the gallery.
@@ -129,6 +131,9 @@ enum Message {
     ThemeCycled,
     /// The notification-centre mock's Do Not Disturb row.
     DndToggled(bool),
+    /// `theme.toml` or the active theme file changed (feature `live`).
+    #[cfg(feature = "live")]
+    Appearance(saola_theme::live::AppearanceEvent),
 }
 
 struct Gallery {
@@ -181,6 +186,11 @@ struct Gallery {
 impl Gallery {
     fn new() -> Self {
         Self {
+            // With `live`, start from what the system and `theme.toml` say
+            // (Index dark by default) rather than the first built-in.
+            #[cfg(feature = "live")]
+            theme: (*saola_theme::live::initial()).clone(),
+            #[cfg(not(feature = "live"))]
             theme: (THEMES[0].1)(),
             theme_index: 0,
             page: Page::Widgets,
@@ -240,8 +250,22 @@ impl Gallery {
                 };
             }
             Message::DndToggled(toggled) => self.dnd_toggled = toggled,
+            // A change on disk replaces whatever the sidebar cycle picked;
+            // the cycle button overrides the live theme until the next one.
+            // The watcher can repeat the current theme, so this is idempotent.
+            #[cfg(feature = "live")]
+            Message::Appearance(event) => {
+                if let saola_theme::live::AppearanceEvent::Changed(theme) = event {
+                    self.theme = (*theme).clone();
+                }
+            }
         }
         Task::none()
+    }
+
+    #[cfg(feature = "live")]
+    fn subscription(&self) -> iced::Subscription<Message> {
+        saola_theme::live::subscription().map(Message::Appearance)
     }
 
     fn theme(&self) -> iced::Theme {

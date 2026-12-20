@@ -4,9 +4,21 @@ version = "0.20.1"
 edition = "2021"
 license.workspace = true
 
+[features]
+# Off by default. Adds `saola_theme::live`: an iced `Subscription` over
+# `saola-appearance`'s stream (spec section 5.1). An app without a session
+# bus can still use it with `WatchOptions { portal: false, .. }`.
+live = ["dep:saola-appearance"]
+
 [dependencies]
 saola-tokens = { path = "../saola-tokens", version = "0.10.0" }
 iced = { workspace = true }
+# Optional, behind `live`. A workspace crate named in the signed-off v2 spec
+# (section 5.1), not a new third-party dependency. path + version, not
+# path-only: release-plz runs `cargo package --workspace` at the last tag and
+# a path-only dependency breaks it (CLAUDE.md, Releases). The 2.0 release
+# task (#67) must check that this version matches saola-appearance's.
+saola-appearance = { path = "../saola-appearance", version = "2.0.0", optional = true }
 # unicode-width (2026-08-10): `overflow::truncate`'s budget is width units,
 # not `char`s — a full-width CJK glyph is ~1.0 em against ~0.55 em for
 # average Latin, so a character cap renders ~2x too wide on CJK (measured in

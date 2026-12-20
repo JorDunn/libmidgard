@@ -46,6 +46,8 @@ pub mod chrome;
 pub mod convert;
 pub mod icon;
 pub mod indeterminate;
+#[cfg(feature = "live")]
+pub mod live;
 pub mod marquee;
 pub mod motion;
 pub mod overflow;
