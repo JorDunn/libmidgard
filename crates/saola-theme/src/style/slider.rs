@@ -10,7 +10,8 @@
 
 use iced::widget::slider::{Handle, HandleShape, Rail, Status, Style};
 use iced::{Background, Border, Color};
-use saola_tokens::{Surface, Theme};
+use saola_tokens::resolved::Theme;
+use saola_tokens::Chrome;
 
 use crate::convert::ColorExt;
 
@@ -27,16 +28,16 @@ use crate::convert::ColorExt;
 /// rail length and handle size, and `slider::Style` exposes no inset field
 /// to override it. The token's intended reading for this widget is
 /// therefore documentary, not wired code.
-pub fn rest(t: &Theme, s: Surface) -> impl Fn(&iced::Theme, Status) -> Style + Clone {
-    let track = t.on(s).track.into_iced();
-    let accent = t.palette.accent;
-    // The filled portion of the rail steps through the on-ink (ivory) fills
-    // over accent on hover/drag, same recipe as `button::active`.
-    let fill = accent.into_iced();
-    let fill_hovered = t.on_ink.fill_subtle.over(accent).into_iced();
-    let fill_dragged = t.on_ink.fill.over(accent).into_iced();
-    let handle_bg = t.palette.paper.into_iced();
-    let handle_border = accent.into_iced();
+pub fn rest(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + Clone {
+    let g = t.ground(cx);
+    let track = g.fill.track.into_iced();
+    // The filled portion of the rail hovers and drags through the
+    // resolver's active steps, same recipe as `button::active`.
+    let fill = g.interaction.active.into_iced();
+    let fill_hovered = g.interaction.active_hover.into_iced();
+    let fill_dragged = g.interaction.active_pressed.into_iced();
+    let handle_bg = g.interaction.on_active.into_iced();
+    let handle_border = g.interaction.active.into_iced();
 
     move |_, status| {
         let fill = match status {

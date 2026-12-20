@@ -1,40 +1,43 @@
-//! Spacing page: Radii and Sizes visualizers.
+//! Spacing page: radius, stroke and size visualizers.
 //!
-//! Like the Typography page, radii and sizes don't have a "surface"-specific
-//! *shape* — a 24px window radius is a 24px window radius on either
-//! surface — so `surface` here again controls where the whole page is
-//! drawn (directly on the ink shell, or inside a `container::window` card),
-//! which is what makes toggling it visibly re-render this page too.
+//! Like the Typography page, radii and sizes don't have a chrome-specific
+//! *shape*, so the chrome here again controls where the whole page is
+//! drawn (directly on the shell, or inside a `container::window` card).
 
 use iced::widget::{column, container, row, scrollable, text, Space};
 use iced::{Background, Border, Center, Element, Fill};
-use saola_theme::tokens::OnSurface;
-use saola_theme::{style, ColorExt, Surface, Theme};
+use saola_theme::tokens::resolved::{Ground, TypeRole};
+use saola_theme::{style, Chrome, ColorExt, Theme};
 
 use crate::Message;
 
 /// The Spacing page.
-pub fn view(t: &Theme, surface: Surface) -> Element<'static, Message> {
-    let on: OnSurface = *t.on(surface);
-    let heading_size = t.typography.size.section_heading;
-    let label_size = t.typography.size.secondary;
+pub fn view(t: &Theme, surface: Chrome) -> Element<'static, Message> {
+    let g: Ground = *t.ground(surface);
+    let on = &g;
+    let heading_size = t.typography.role(TypeRole::Section).size;
+    let label_size = t.typography.role(TypeRole::Secondary).size;
 
     let content = column![
         text("Spacing")
             .size(heading_size)
-            .color(on.primary.into_iced()),
+            .color(on.text.primary.into_iced()),
         text("Radii — every corner radius in the theme")
             .size(label_size)
-            .color(on.secondary.into_iced()),
-        radii_section(t, &on),
+            .color(on.text.secondary.into_iced()),
+        radii_section(t, on),
+        text("Strokes")
+            .size(label_size)
+            .color(on.text.secondary.into_iced()),
+        strokes_section(t, on),
         text("Hit targets — minimum tappable area")
             .size(label_size)
-            .color(on.secondary.into_iced()),
-        hit_targets_section(t, &on),
+            .color(on.text.secondary.into_iced()),
+        hit_targets_section(t, on),
         text("Icon sizes")
             .size(label_size)
-            .color(on.secondary.into_iced()),
-        icon_sizes_section(t, &on),
+            .color(on.text.secondary.into_iced()),
+        icon_sizes_section(t, on),
     ]
     .spacing(20)
     .width(Fill);
@@ -46,9 +49,9 @@ pub fn view(t: &Theme, surface: Surface) -> Element<'static, Message> {
         .height(Fill);
 
     match surface {
-        Surface::Ink => scrolled.into(),
-        Surface::Paper => container(scrolled)
-            .style(style::container::window(t, Surface::Paper))
+        Chrome::Shell => scrolled.into(),
+        Chrome::Window => container(scrolled)
+            .style(style::container::window(t, Chrome::Window))
             .padding(24)
             .width(Fill)
             .height(Fill)
@@ -57,18 +60,18 @@ pub fn view(t: &Theme, surface: Surface) -> Element<'static, Message> {
 }
 
 /// A fixed-size (72×72) box with a *varying* corner radius — the shape that
-/// actually demonstrates what a radius token looks like. `radius.pill`
-/// (999) renders as a full circle here, because a radius bigger than half
+/// actually demonstrates what a radius token looks like. A 999 radius
+/// renders as a full circle here, because a radius bigger than half
 /// the box gets clamped by the renderer — exactly how the pill shape works
 /// everywhere else in Saola (buttons, chips, inputs).
 fn radius_tile(
     t: &Theme,
-    on: &OnSurface,
+    on: &Ground,
     name: &'static str,
     radius: f32,
 ) -> Element<'static, Message> {
-    let fill = on.fill.into_iced();
-    let border_color = on.divider.into_iced();
+    let fill = on.fill.default.into_iced();
+    let border_color = on.rule.hairline.into_iced();
     let tile = container(Space::new())
         .width(72)
         .height(72)
@@ -85,8 +88,8 @@ fn radius_tile(
     column![
         tile,
         text(format!("{name} · {radius:.0}px"))
-            .size(t.typography.size.label)
-            .color(on.secondary.into_iced()),
+            .size(t.typography.role(TypeRole::Label).size)
+            .color(on.text.secondary.into_iced()),
     ]
     .spacing(6)
     .align_x(Center)
@@ -94,19 +97,14 @@ fn radius_tile(
 }
 
 /// A box sized to the token's actual pixel value, with a small constant
-/// corner radius (borrowed from `radii.selection` purely as "a modest
+/// corner radius (borrowed from `radius.selection` purely as "a modest
 /// rounding," not to imply a selected state) — the shape that demonstrates
 /// *relative scale* between tokens, as opposed to `radius_tile`'s fixed
 /// box / varying radius.
-fn size_tile(
-    t: &Theme,
-    on: &OnSurface,
-    name: &'static str,
-    size: f32,
-) -> Element<'static, Message> {
-    let fill = on.fill.into_iced();
-    let border_color = on.divider.into_iced();
-    let radius = t.radii.selection;
+fn size_tile(t: &Theme, on: &Ground, name: &'static str, size: f32) -> Element<'static, Message> {
+    let fill = on.fill.default.into_iced();
+    let border_color = on.rule.hairline.into_iced();
+    let radius = t.geometry.radius.selection;
     let tile = container(Space::new())
         .width(size)
         .height(size)
@@ -123,29 +121,31 @@ fn size_tile(
     column![
         tile,
         text(format!("{name} · {size:.0}px"))
-            .size(t.typography.size.label)
-            .color(on.secondary.into_iced()),
+            .size(t.typography.role(TypeRole::Label).size)
+            .color(on.text.secondary.into_iced()),
     ]
     .spacing(6)
     .align_x(Center)
     .into()
 }
 
-/// Every corner radius in the theme. Pill/window/card/checkbox lead the
-/// row (the four the Architecture section calls out by name — "everything
-/// is a pill ... or an over-rounded rectangle"), then the rest of the scale.
-fn radii_section(t: &Theme, on: &OnSurface) -> Element<'static, Message> {
-    let r = t.radii;
-    let entries: [(&str, f32); 9] = [
-        ("pill", r.pill),
-        ("window", r.window),
-        ("card", r.card),
+/// Every corner radius in the theme, in `geometry.radius` order.
+fn radii_section(t: &Theme, on: &Ground) -> Element<'static, Message> {
+    let r = t.geometry.radius;
+    let entries: [(&str, f32); 13] = [
+        ("control", r.control),
+        ("row", r.row),
         ("checkbox", r.checkbox),
+        ("knob", r.knob),
+        ("tile", r.tile),
+        ("inset", r.inset),
+        ("card", r.card),
         ("popover", r.popover),
         ("popover_wide", r.popover_wide),
-        ("inset", r.inset),
-        ("tile", r.tile),
+        ("window", r.window),
         ("selection", r.selection),
+        ("indicator", r.indicator),
+        ("avatar", r.avatar),
     ];
     let tiles: Vec<Element<'static, Message>> = entries
         .into_iter()
@@ -154,8 +154,46 @@ fn radii_section(t: &Theme, on: &OnSurface) -> Element<'static, Message> {
     wrap_rows(tiles, 5)
 }
 
+/// Every stroke width in the theme, each drawn as a rule of that
+/// thickness beside its name.
+fn strokes_section(t: &Theme, on: &Ground) -> Element<'static, Message> {
+    let st = t.geometry.stroke;
+    let entries: [(&str, f32); 8] = [
+        ("hairline", st.hairline),
+        ("rule_strong", st.rule_strong),
+        ("ring", st.ring),
+        ("ring_offset", st.ring_offset),
+        ("window_border", st.window_border),
+        ("control_border", st.control_border),
+        ("checkbox_border", st.checkbox_border),
+        ("icon", st.icon),
+    ];
+    let color = on.text.primary.into_iced();
+    let rows: Vec<Element<'static, Message>> = entries
+        .into_iter()
+        .map(|(name, width)| {
+            row![
+                container(Space::new())
+                    .width(120)
+                    .height(width)
+                    .style(move |_: &iced::Theme| iced::widget::container::Style {
+                        background: Some(Background::Color(color)),
+                        ..Default::default()
+                    }),
+                text(format!("{name} · {width:.2}px"))
+                    .size(t.typography.role(TypeRole::Label).size)
+                    .color(on.text.secondary.into_iced()),
+            ]
+            .spacing(12)
+            .align_y(Center)
+            .into()
+        })
+        .collect();
+    column(rows).spacing(8).into()
+}
+
 /// The bar and touch hit-target minimums, drawn at actual size.
-fn hit_targets_section(t: &Theme, on: &OnSurface) -> Element<'static, Message> {
+fn hit_targets_section(t: &Theme, on: &Ground) -> Element<'static, Message> {
     let s = t.sizes;
     let entries: [(&str, f32); 2] = [
         ("hit_target_bar", s.hit_target_bar),
@@ -169,8 +207,8 @@ fn hit_targets_section(t: &Theme, on: &OnSurface) -> Element<'static, Message> {
 }
 
 /// The four icon sizes, drawn at actual size, plus the constant stroke
-/// width they all share (a line thickness, not a box — shown as text).
-fn icon_sizes_section(t: &Theme, on: &OnSurface) -> Element<'static, Message> {
+/// width they all share (`geometry.stroke.icon`, shown as text).
+fn icon_sizes_section(t: &Theme, on: &Ground) -> Element<'static, Message> {
     let s = t.sizes;
     let entries: [(&str, f32); 4] = [
         ("icon_bar", s.icon_bar),
@@ -184,11 +222,11 @@ fn icon_sizes_section(t: &Theme, on: &OnSurface) -> Element<'static, Message> {
         .collect();
     tiles.push(
         text(format!(
-            "icon_stroke · {:.2}px (constant at every icon size)",
-            s.icon_stroke
+            "stroke.icon · {:.2}px (constant at every icon size)",
+            t.geometry.stroke.icon
         ))
-        .size(t.typography.size.label)
-        .color(on.secondary.into_iced())
+        .size(t.typography.role(TypeRole::Label).size)
+        .color(on.text.secondary.into_iced())
         .into(),
     );
     wrap_rows(tiles, 4)

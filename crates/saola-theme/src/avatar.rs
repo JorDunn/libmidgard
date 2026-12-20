@@ -49,7 +49,8 @@ use std::path::{Path, PathBuf};
 use iced::widget::image::Handle;
 use iced::widget::{container, image, text};
 use iced::{ContentFit, Element};
-use saola_tokens::{Surface, Theme};
+use saola_tokens::resolved::{Theme, TypeRole};
+use saola_tokens::Chrome;
 
 use crate::convert::{ui_font, ColorExt};
 use crate::icon::{icon, Icon};
@@ -237,11 +238,11 @@ pub fn initials_from(display_name: &str) -> String {
 /// while the initials fallback is a true disc
 /// ([`style::container::disc`], ink surface).
 ///
-/// The initials are set in the UI face at `typography.size.avatar_initials`
-/// (the token minted from the lockscreen's choice of `launcher_input` for
-/// this slot), in `on_ink.primary` — the disc's own text role, named
-/// explicitly because iced's `text` inherits the application default, not
-/// its container's color.
+/// The initials are set in the UI face at the `date` type role's size (v1's
+/// `avatar_initials`, spec section 3.2), in the ground's `text.primary` —
+/// the disc's own text role, named explicitly because iced's `text`
+/// inherits the application default, not its container's color. The lock
+/// screen and greeter pass [`Chrome::Shell`].
 ///
 /// Teaching note (ported from the lockscreen, found live in its nested-niri
 /// smoke test): `center_x`/`center_y` take the *length to centre within*,
@@ -249,7 +250,12 @@ pub fn initials_from(display_name: &str) -> String {
 /// overrides any earlier `.width`/`.height` and grows the disc to the whole
 /// surface; centring within the avatar's own `size` is both the fix and why
 /// there is no separate `.width`/`.height` call on the container.
-pub fn view<'a, Message: 'a>(t: &Theme, avatar: &Avatar, size: f32) -> Element<'a, Message> {
+pub fn view<'a, Message: 'a>(
+    t: &Theme,
+    cx: Chrome,
+    avatar: &Avatar,
+    size: f32,
+) -> Element<'a, Message> {
     match avatar {
         Avatar::Photo(handle) => image(handle.clone())
             .width(size)
@@ -259,34 +265,34 @@ pub fn view<'a, Message: 'a>(t: &Theme, avatar: &Avatar, size: f32) -> Element<'
         Avatar::Initials(initials) => container(
             text(initials.clone())
                 .font(ui_font(t))
-                .size(t.typography.size.avatar_initials)
-                .color(t.on_ink.primary.into_iced()),
+                .size(t.typography.role(TypeRole::Date).size)
+                .color(t.ground(cx).text.primary.into_iced()),
         )
         .center_x(size)
         .center_y(size)
-        .style(style::container::disc(t, Surface::Ink))
+        .style(style::container::disc(t, cx))
         .into(),
     }
 }
 
-/// The placeholder avatar: `Icon::UserRound` centred in the same ink disc
+/// The placeholder avatar: `Icon::UserRound` centred in the same disc
 /// [`view`] draws for initials, `size` × `size` logical pixels. For a slot
 /// that has no account behind it — the greeter's "Not listed?" tile — so
 /// it lines up with the user tiles beside it. Not an [`Avatar`] variant
 /// because [`Avatar::resolve`] can never produce one: a real account always
 /// has at least initials.
 ///
-/// The glyph is `sizes.avatar_glyph` in `on_ink.primary`, the disc's own
+/// The glyph is `sizes.avatar_glyph` in `text.primary`, the disc's own
 /// text role, matching the initials arm of [`view`].
-pub fn placeholder<'a, Message: 'a>(t: &Theme, size: f32) -> Element<'a, Message> {
+pub fn placeholder<'a, Message: 'a>(t: &Theme, cx: Chrome, size: f32) -> Element<'a, Message> {
     container(icon(
         Icon::UserRound,
         t.sizes.avatar_glyph,
-        t.on_ink.primary.into_iced(),
+        t.ground(cx).text.primary.into_iced(),
     ))
     .center_x(size)
     .center_y(size)
-    .style(style::container::disc(t, Surface::Ink))
+    .style(style::container::disc(t, cx))
     .into()
 }
 
@@ -487,7 +493,7 @@ mod tests {
     /// can't be inspected much further than that.
     #[test]
     fn placeholder_builds() {
-        let _element = placeholder::<()>(&Theme::saola(), 88.0);
+        let _element = placeholder::<()>(&Theme::default(), Chrome::Shell, 88.0);
     }
 
     #[cfg(unix)]

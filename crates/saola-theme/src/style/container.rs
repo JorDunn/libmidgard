@@ -3,17 +3,24 @@
 //! `container::Style` in iced 0.14 has no `Status` — a container is never
 //! hovered or pressed — so these closures take only `&iced::Theme`.
 //! Every helper sets `text_color`, which iced propagates as the default
-//! text color for the container's descendants: put content on an ink
-//! surface and it comes out ivory without further ceremony.
+//! text color for the container's descendants: put content on a surface
+//! and it comes out in that ground's `text.primary` without further
+//! ceremony.
+//!
+//! Every helper takes the [`Chrome`] it sits in. Shell chrome (the panel,
+//! popovers, toasts, scrims) passes [`Chrome::Shell`]; an app window passes
+//! [`Chrome::Window`]. The shell is no longer always dark: Index's shell is
+//! light in light mode.
 
 use iced::widget::container::Style;
 use iced::{Background, Border};
-use saola_tokens::{Surface, Theme};
+use saola_tokens::resolved::Theme;
+use saola_tokens::Chrome;
 
-use crate::convert::{ColorExt, GradientExt, ShadowExt};
+use crate::convert::{ColorExt, GradientExt};
 
 /// A borderless rounded rectangle with a background and inherited text color.
-fn surface(background: iced::Color, text: iced::Color, radius: f32) -> Style {
+fn filled(background: iced::Color, text: iced::Color, radius: f32) -> Style {
     Style {
         text_color: Some(text),
         background: Some(Background::Color(background)),
@@ -22,68 +29,47 @@ fn surface(background: iced::Color, text: iced::Color, radius: f32) -> Style {
     }
 }
 
-/// A shell surface: solid ink, edge to edge (no rounding), ivory text.
-pub fn ink_surface(t: &Theme) -> impl Fn(&iced::Theme) -> Style + Clone {
-    let ink = t.palette.ink.into_iced();
-    let text = t.on_ink.primary.into_iced();
-    move |_| surface(ink, text, 0.0)
+/// The ground itself, edge to edge (no rounding): `surface.base` with
+/// `text.primary`. A shell surface in [`Chrome::Shell`], a window's
+/// background in [`Chrome::Window`]. (v1 called the shell case
+/// `ink_surface`.)
+pub fn surface(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let g = t.ground(cx);
+    let background = g.surface.base.into_iced();
+    let text = g.text.primary.into_iced();
+    move |_| filled(background, text, 0.0)
 }
 
-/// A light or dark application window: a solid surface at the window
-/// radius, with the 2 px window border and the window shadow.
-///
-/// On paper it is the ivory window the style guide ships as the default —
-/// paper fill, ink text, a solid ink border. On ink it is the same shape in
-/// the shell's own colors (ink fill, ivory text), which the style guide §2
-/// offers as a user preference.
-///
-/// The ink arm's border is `on_ink.divider`, not `palette.ink`: an ink
-/// border drawn on an ink fill is invisible, so the edge has to come from
-/// somewhere. The divider role — ivory at ~12% — is the palette's existing
-/// "hairline that separates without introducing a color", which is exactly
-/// this job, and it keeps the three-color rule intact. (Same reasoning as
-/// niri's inactive window border.)
-pub fn window(t: &Theme, s: Surface) -> impl Fn(&iced::Theme) -> Style + Clone {
-    // `Surface` is `Copy`, so the surface-dependent colors are resolved
-    // here, once, and the closure below captures three plain locals. Reading
-    // `t.*` inside a `move` closure instead would be an E0700 lifetime
-    // capture error — the same hoisting every helper in this file does.
-    let (background, text, border_color) = match s {
-        Surface::Paper => (
-            t.palette.paper.into_iced(),
-            t.on_paper.primary.into_iced(),
-            t.palette.ink.into_iced(),
-        ),
-        Surface::Ink => (
-            t.palette.ink.into_iced(),
-            t.on_ink.primary.into_iced(),
-            t.on_ink.divider.into_iced(),
-        ),
-    };
-    let radius = t.radii.window;
-    let border_width = t.sizes.window_border;
-    let shadow = t.shadows.window.into_iced();
+/// An application window: `surface.base` at `radius.window` with
+/// `text.primary`, outlined and shadowed by the ground's `window`
+/// elevation level (spec section 3.4; usually none, because niri draws the
+/// window border).
+pub fn window(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
+    // Every value is resolved here, once, and the closure below captures
+    // plain locals. Reading `t.*` inside a `move` closure instead would be
+    // an E0700 lifetime capture error.
+    let g = t.ground(cx);
+    let background = g.surface.base.into_iced();
+    let text = g.text.primary.into_iced();
+    let radius = t.geometry.radius.window;
+    let border = super::elevation_outline(t, g.elevation.window, radius);
+    let shadow = super::elevation_shadow(g.elevation.window);
     move |_| Style {
-        border: Border {
-            color: border_color,
-            width: border_width,
-            radius: radius.into(),
-        },
+        border,
         shadow,
-        ..surface(background, text, radius)
+        ..filled(background, text, radius)
     }
 }
 
 /// The window status bar's band: no fill, no shadow (it is ambient chrome
 /// on the window's own surface, not a raised [`card`]). It paints nothing
 /// itself; the style carries the window's *inner* bottom radius
-/// (`radii.window - window_border`, floored at 0) so a consumer that gives
-/// the band a fill gets corners matching the window. Top corners stay
-/// square because the band's top edge is a hairline. This is not clipping:
-/// iced 0.14's `clip` is rectangular, so content avoids the corners via the
-/// band's horizontal padding instead.
-pub fn status_bar(t: &Theme, s: Surface) -> impl Fn(&iced::Theme) -> Style + Clone {
-    let text = t.on(s).tertiary.into_iced();
+/// (`radius.window - stroke.window_border`, floored at 0) so a consumer
+/// that gives the band a fill gets corners matching the window. Top
+/// corners stay square because the band's top edge is a hairline. Text is
+/// `text.tertiary`.
+pub fn status_bar(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let text = t.ground(cx).text.tertiary.into_iced();
     let radius = status_bar_corner_radius(t);
     move |_| Style {
         text_color: Some(text),
@@ -97,160 +83,132 @@ pub fn status_bar(t: &Theme, s: Surface) -> impl Fn(&iced::Theme) -> Style + Clo
 
 /// The bottom-corner radius [`status_bar`] uses; split out so it is testable.
 pub(crate) fn status_bar_corner_radius(t: &Theme) -> f32 {
-    (t.radii.window - t.sizes.window_border).max(0.0)
+    (t.geometry.radius.window - t.geometry.stroke.window_border).max(0.0)
 }
 
-/// A card at the card radius. On ink it is a solid ivory card (ink text,
-/// popover shadow — a notification card floating on the shell); on paper it
-/// is a subtle ink-fill inset of the window (no shadow).
-///
-/// Read the `Surface::Ink` arm as "an ivory card floating *on* the shell",
-/// not "a card inside an ink window". A recessed panel inside an ink
-/// [`window`] is [`inset`] or [`tile`] — those pick up the surface's own
-/// `fill_subtle` and read as a recess, where an ivory card on ink would
-/// read as a separate floating layer.
-pub fn card(t: &Theme, s: Surface) -> impl Fn(&iced::Theme) -> Style + Clone {
-    let radius = t.radii.card;
-    let text = t.on_paper.primary.into_iced();
-    let (background, shadow) = match s {
-        Surface::Ink => (
-            t.palette.paper.into_iced(),
-            Some(t.shadows.popover.into_iced()),
-        ),
-        Surface::Paper => (t.on_paper.fill_subtle.into_iced(), None),
-    };
+/// A card at `radius.card`: a `surface.sunken` recess with `text.primary`
+/// and no shadow. Shadows belong to true overlays; a floating notification
+/// card is [`notification_card`], a dialog [`crate::style::dialog::surface`].
+pub fn card(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let g = t.ground(cx);
+    let background = g.surface.sunken.into_iced();
+    let text = g.text.primary.into_iced();
+    let radius = t.geometry.radius.card;
+    move |_| filled(background, text, radius)
+}
+
+/// The translucent panel scrim at `radius.control` — the bar's islands.
+/// The wallpaper shows through; text is the ground's `text.primary`, which
+/// reads on a scrim made of that ground's `scrim.tint`.
+pub fn translucent_panel(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let g = t.ground(cx);
+    let scrim = g.scrim.translucent_panel.into_iced();
+    let text = g.text.primary.into_iced();
+    let radius = t.geometry.radius.control;
+    move |_| filled(scrim, text, radius)
+}
+
+/// The floating ledger bar: one solid `surface.base` shape at
+/// `radius.control`, inset from the screen edge
+/// (`sizes.panel_margin_ledger` / `panel_margin_ledger_top`), with
+/// `text.primary`, no border or shadow. [`translucent_panel`] is its
+/// translucent islands counterpart.
+pub fn bar_pill(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let g = t.ground(cx);
+    let background = g.surface.base.into_iced();
+    let text = g.text.primary.into_iced();
+    let radius = t.geometry.radius.control;
+    move |_| filled(background, text, radius)
+}
+
+/// A popover: `surface.raised` at `radius.popover` with `text.primary`,
+/// outlined and shadowed by the ground's `popover` elevation level.
+pub fn popover(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let g = t.ground(cx);
+    let background = g.surface.raised.into_iced();
+    let text = g.text.primary.into_iced();
+    let radius = t.geometry.radius.popover;
+    let border = super::elevation_outline(t, g.elevation.popover, radius);
+    let shadow = super::elevation_shadow(g.elevation.popover);
     move |_| Style {
-        shadow: shadow.unwrap_or_default(),
-        ..surface(background, text, radius)
-    }
-}
-
-/// The translucent panel scrim as a pill — the bar's islands. The wallpaper
-/// shows through; text is ivory (the scrim is ink-tinted).
-pub fn translucent_panel(t: &Theme) -> impl Fn(&iced::Theme) -> Style + Clone {
-    let scrim = t.scrim.translucent_panel.into_iced();
-    let text = t.on_ink.primary.into_iced();
-    let radius = t.radii.pill;
-    move |_| surface(scrim, text, radius)
-}
-
-/// The floating ledger bar: one solid-ink pill inset from the screen edge
-/// (`sizes.panel_margin_ledger` / `panel_margin_ledger_top` — the concept's
-/// ledger is a rounded pill, not an edge-to-edge strip), ivory text, no
-/// border or shadow. Ink-only shell chrome like [`translucent_panel`]
-/// (which is its translucent islands counterpart).
-pub fn bar_pill(t: &Theme) -> impl Fn(&iced::Theme) -> Style + Clone {
-    let ink = t.palette.ink.into_iced();
-    let text = t.on_ink.primary.into_iced();
-    let radius = t.radii.pill;
-    move |_| surface(ink, text, radius)
-}
-
-/// A popover: opaque ink at the popover radius with ivory text and the
-/// popover shadow. Popovers are shell chrome, so like [`ink_surface`] and
-/// [`translucent_panel`] this is ink-only — there is no paper popover.
-pub fn popover(t: &Theme) -> impl Fn(&iced::Theme) -> Style + Clone {
-    let ink = t.palette.ink.into_iced();
-    let text = t.on_ink.primary.into_iced();
-    let radius = t.radii.popover;
-    let shadow = t.shadows.popover.into_iced();
-    move |_| Style {
+        border,
         shadow,
-        ..surface(ink, text, radius)
+        ..filled(background, text, radius)
     }
 }
 
-/// An inset tile: the "subtle fill on a shell surface" shape
-/// [`translucent_panel`] has at `radii.pill`, here at `radii.tile` (13) —
-/// a recessed panel *inside* an ink or paper surface (the quick-settings
-/// popover's media row, a settings group). Unlike [`card`] it never casts a
-/// shadow and never goes solid: the fill is the surface's own `fill_subtle`
-/// role, so it reads as a recess, not a floating layer.
-pub fn tile(t: &Theme, s: Surface) -> impl Fn(&iced::Theme) -> Style + Clone {
-    let on = *t.on(s);
-    let background = on.fill_subtle.into_iced();
-    let text = on.primary.into_iced();
-    let radius = t.radii.tile;
-    move |_| surface(background, text, radius)
+/// An inset tile at `radius.tile`: a `surface.sunken` recess inside a
+/// surface (the quick-settings popover's media row, a settings group). It
+/// never casts a shadow and never goes solid, so it reads as a recess, not
+/// a floating layer.
+pub fn tile(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let g = t.ground(cx);
+    let background = g.surface.sunken.into_iced();
+    let text = g.text.primary.into_iced();
+    let radius = t.geometry.radius.tile;
+    move |_| filled(background, text, radius)
 }
 
 /// The missing-app-icon tile in the launcher's grid layout (style guide §7,
-/// "Launcher (grid)"): an `on_ink.fill` (α .12) square at `radii.tile`, with
-/// ivory `on_ink.primary` as the inherited text color. It stands in for an
-/// app whose desktop entry names no icon, or names one that does not
-/// resolve.
+/// "Launcher (grid)"): a `fill.default` square at `radius.tile`, with
+/// `text.primary` as the inherited text color. It stands in for an app
+/// whose desktop entry names no icon, or names one that does not resolve.
 ///
-/// The glyph inside is [`crate::icon::Icon::LayoutGrid`] — there is no
-/// generic "box"/"package" glyph in the icon set, and an app grid reads as
-/// the right generic for "an app". Draw it with
-/// [`crate::icon::icon`] tinted `on_ink.primary`: an `Svg`'s tint can't
-/// ride a container style, same constraint as `notification::icon_tile`.
-/// Size the container square at `sizes.launcher_tile_icon`, so a
-/// placeholder takes exactly the space a real icon would.
-///
-/// Ink-only (no [`Surface`] parameter) on purpose: the launcher is shell
-/// chrome and always draws on ink (§2). It uses `fill` rather than
-/// [`tile`]'s `fill_subtle` so the placeholder still reads as a solid shape
-/// next to real, full-color app icons.
-pub fn icon_placeholder(t: &Theme) -> impl Fn(&iced::Theme) -> Style + Clone {
-    let background = t.on_ink.fill.into_iced();
-    let text = t.on_ink.primary.into_iced();
-    let radius = t.radii.tile;
-    move |_| surface(background, text, radius)
+/// The glyph inside is [`crate::icon::Icon::LayoutGrid`]; draw it with
+/// [`crate::icon::icon`] tinted `text.primary` (an `Svg`'s tint can't ride
+/// a container style). Size the container square at
+/// `sizes.launcher_tile_icon`, so a placeholder takes exactly the space a
+/// real icon would. It uses `fill.default` rather than [`tile`]'s recess so
+/// the placeholder still reads as a solid shape next to real app icons.
+pub fn icon_placeholder(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let g = t.ground(cx);
+    let background = g.fill.default.into_iced();
+    let text = g.text.primary.into_iced();
+    let radius = t.geometry.radius.tile;
+    move |_| filled(background, text, radius)
 }
 
-/// An inset panel: [`tile`]'s exact recipe at `radii.inset` (20) instead of
-/// `radii.tile` (13). `tile` is for icon tiles (style guide §4); this is the
-/// window-scale recessed panel — a sidebar's places column, a header or
-/// trash toolbar, a confirm strip ("Inset panels, media rows | 18–22px").
-/// Like [`tile`], it never casts a shadow and never goes solid: the fill is
-/// the surface's own `fill_subtle` role, so it reads as a recess, not a
-/// floating layer.
-pub fn inset(t: &Theme, s: Surface) -> impl Fn(&iced::Theme) -> Style + Clone {
-    let on = *t.on(s);
-    let background = on.fill_subtle.into_iced();
-    let text = on.primary.into_iced();
-    let radius = t.radii.inset;
-    move |_| surface(background, text, radius)
+/// An inset panel: [`tile`]'s exact recipe at `radius.inset` — the
+/// window-scale recessed panel (a sidebar's places column, a header or
+/// trash toolbar, a confirm strip).
+pub fn inset(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let g = t.ground(cx);
+    let background = g.surface.sunken.into_iced();
+    let text = g.text.primary.into_iced();
+    let radius = t.geometry.radius.inset;
+    move |_| filled(background, text, radius)
 }
 
-/// The urgent notification card (concept 10b): [`card`] plus the accent
-/// ring (`sizes.ring`, via [`crate::style::accent_ring`]) — "a terracotta
-/// ring and no life rule" (no fourth color, no vibrating/pulsing animation;
-/// the ring alone is what signals urgency).
-pub fn card_urgent(t: &Theme, s: Surface) -> impl Fn(&iced::Theme) -> Style + Clone {
-    let radius = t.radii.card;
-    let text = t.on_paper.primary.into_iced();
-    let ring = super::accent_ring(t, radius);
-    let (background, shadow) = match s {
-        Surface::Ink => (
-            t.palette.paper.into_iced(),
-            Some(t.shadows.popover.into_iced()),
-        ),
-        Surface::Paper => (t.on_paper.fill_subtle.into_iced(), None),
-    };
+/// The urgent card (concept 10b): [`card`] plus the accent ring
+/// ([`crate::style::accent_ring`]) — "a ring and no life rule" (no
+/// vibrating or pulsing animation; the ring alone signals urgency).
+pub fn card_urgent(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let g = t.ground(cx);
+    let background = g.surface.sunken.into_iced();
+    let text = g.text.primary.into_iced();
+    let radius = t.geometry.radius.card;
+    let ring = super::accent_ring(t, cx, radius);
     move |_| Style {
         border: ring,
-        shadow: shadow.unwrap_or_default(),
-        ..surface(background, text, radius)
+        ..filled(background, text, radius)
     }
 }
 
-/// A keycap chip — the `↵`/`⇥` hints shown on nearly every concept screen.
-/// A small pill/tile at `radii.selection`: `fill_subtle` background with a
-/// slightly stronger `fill` outline, reading as a quiet, key-like edge
-/// rather than competing with surrounding content. The mono font at
-/// `size.keycap` is the consumer's job (this helper only owns the chip's
-/// chrome, not the glyph inside it).
-pub fn keycap(t: &Theme, s: Surface) -> impl Fn(&iced::Theme) -> Style + Clone {
-    let radius = t.radii.selection;
-    let border_width = t.sizes.hairline;
-    let on = *t.on(s);
+/// A keycap chip — the `↵`/`⇥` hints shown on nearly every concept screen:
+/// `fill.subtle` background with a `fill.default` outline at
+/// `stroke.hairline`, `text.secondary`, at `radius.tile` (spec section 3.3
+/// lists keycaps under `radius.tile`). The mono font at the `keycap` type
+/// role is the consumer's job.
+pub fn keycap(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let g = t.ground(cx);
+    let radius = t.geometry.radius.tile;
+    let border_width = t.geometry.stroke.hairline;
+    let (background, outline, text) = (g.fill.subtle, g.fill.default, g.text.secondary);
     move |_| Style {
-        text_color: Some(on.secondary.into_iced()),
-        background: Some(Background::Color(on.fill_subtle.into_iced())),
+        text_color: Some(text.into_iced()),
+        background: Some(Background::Color(background.into_iced())),
         border: Border {
-            color: on.fill.into_iced(),
+            color: outline.into_iced(),
             width: border_width,
             radius: radius.into(),
         },
@@ -258,57 +216,52 @@ pub fn keycap(t: &Theme, s: Surface) -> impl Fn(&iced::Theme) -> Style + Clone {
     }
 }
 
-/// A badge — unread counts and similar tiny indicators. An accent pill with
-/// ivory text, identical on both surfaces (the same "terracotta = live"
-/// recipe as [`crate::style::button::active`]), so this takes only the
-/// theme.
-pub fn badge(t: &Theme) -> impl Fn(&iced::Theme) -> Style + Clone {
-    let radius = t.radii.pill;
-    let accent = t.palette.accent.into_iced();
-    let text = t.palette.paper.into_iced();
-    move |_| surface(accent, text, radius)
+/// A badge — unread counts and similar tiny indicators:
+/// `interaction.active` with `interaction.on_active` at `radius.control`
+/// (the same "live" recipe as [`crate::style::button::active`]).
+pub fn badge(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let g = t.ground(cx);
+    let background = g.interaction.active.into_iced();
+    let text = g.interaction.on_active.into_iced();
+    let radius = t.geometry.radius.control;
+    move |_| filled(background, text, radius)
 }
 
 /// The state of one minimap dash. The panel's centre module draws the niri
-/// column strip as one dash per column; exactly one is [`DashState::Focused`]
-/// — the one live element, per the one rule.
+/// column strip as one dash per column; exactly one is
+/// [`DashState::Focused`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DashState {
     /// An on-screen, unfocused column.
     Rest,
-    /// The focused column — solid ivory (the strip's documented exception
-    /// to "terracotta = live", see [`dash`]), and widened by the consumer
-    /// (`sizes.dash_width_focused`).
+    /// The focused column — solid `text.primary` (the strip's documented
+    /// exception to "active = live", see [`dash`]), and widened by the
+    /// consumer (`sizes.dash_width_focused`).
     Focused,
     /// An off-screen column, shown as a stub at either end of the strip.
     Stub,
 }
 
-/// One minimap dash: a tiny pill sitting directly on the bar.
+/// One minimap dash: a tiny mark sitting directly on the bar, at
+/// `radius.indicator`.
 ///
-/// **Documented exception to the one rule.** Saola's rule is "ivory fill =
-/// at rest, terracotta fill = on/selected/live" — but on the column strip
-/// the focused dash reads as *the solid ivory pill*, not terracotta.
-/// Terracotta never appears on the strip. This was a design correction
-/// (concept listing 2a "Ink & ivory", Jordan's decision 2026-07-31) after
-/// review against the settled Islands mockup, which shows the focused dash
-/// as solid paper (`#FFFFF0`) and the rest dashes as dim ivory
-/// (`rgba(255,255,240,.28)`); the closest existing alpha-stepped role is
-/// used for the rest/stub dashes rather than inventing a new step. In the
-/// Islands centre cluster, the clock is ivory *text* (not a pill), so this
-/// focused dash is that cluster's only solid-ivory element. The bar is a
-/// shell surface, so this helper is ink-only.
+/// **Documented exception to the one rule.** On the column strip the
+/// focused dash is a solid `text.primary` mark, not `interaction.active`
+/// (concept listing 2a, Jordan's decision 2026-07-31). Rest dashes are
+/// `text.placeholder` and stubs `text.disabled`.
 ///
 /// Geometry — height, per-state widths, and the gap between dashes — comes
-/// from the `sizes.dash_*` tokens; the consumer sets them on the container.
+/// from the `sizes.dash_*` sizes; the consumer sets them on the container.
 /// A dash carries no text, so no `text_color` is set.
-pub fn dash(t: &Theme, state: DashState) -> impl Fn(&iced::Theme) -> Style + Clone {
+pub fn dash(t: &Theme, cx: Chrome, state: DashState) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let g = t.ground(cx);
     let fill = match state {
-        DashState::Rest => t.on_ink.quaternary.into_iced(),
-        DashState::Focused => t.palette.paper.into_iced(),
-        DashState::Stub => t.on_ink.disabled.into_iced(),
-    };
-    let radius = t.radii.pill;
+        DashState::Rest => g.text.placeholder,
+        DashState::Focused => g.text.primary,
+        DashState::Stub => g.text.disabled,
+    }
+    .into_iced();
+    let radius = t.geometry.radius.indicator;
     move |_| Style {
         background: Some(Background::Color(fill)),
         border: super::border_none(radius),
@@ -320,115 +273,111 @@ pub fn dash(t: &Theme, state: DashState) -> impl Fn(&iced::Theme) -> Style + Clo
 /// dot on the panel. Exactly five, mutually exclusive.
 ///
 /// The two "still running" states ([`SessionStatus::Working`] and
-/// [`SessionStatus::Subagents`]) are the ones the consumer breathes; the
-/// other three are steady (pass `breath = 1.0`). That split is itself
-/// information: **movement on the bar always means work in progress.**
+/// [`SessionStatus::Subagents`]) are the ones the consumer breathes
+/// ([`crate::motion::breath`]); the other three are steady (pass
+/// `breath = 1.0`). **Movement on the bar always means work in progress.**
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionStatus {
-    /// Claude is generating. Amber-gold, breathing.
+    /// Claude is generating. `status.warning`, breathing.
     Working,
-    /// Subagents are running under this session. Violet, breathing.
+    /// Subagents are running under this session. `status.info`, breathing.
     Subagents,
-    /// Blocked on Jordan — a prompt, a permission, a question. Red, steady.
+    /// Blocked on you — a prompt, a permission, a question.
+    /// `status.danger`, steady.
     Attention,
-    /// Finished; the output is awaiting review. Blue, steady.
+    /// Finished; the output is awaiting review. `status.success`, steady.
     Done,
-    /// The session is open and nothing is happening. Green, steady.
+    /// The session is open and nothing is happening. A hollow
+    /// `text.tertiary` ring, steady.
     Idle,
 }
 
-/// One session-status semaphore dot: a tiny circle sitting directly on the
-/// bar, painted in the [`SessionStatus`]'s color at `breath` opacity.
-///
-/// **Documented exception to "three colors, never a fourth"** (Jordan's
-/// decision, 2026-07-31). Everywhere else in Saola, state is carried by
-/// ivory-vs-terracotta and the alpha fill steps; here five *hues* carry it,
-/// because this one readout has five mutually exclusive states that have to
-/// be told apart at a glance, at 16 px, without reading any text. The
-/// exception is scoped to status semaphores: these colors never fill a
-/// control, a pill, a border, or text, and the one rule (ivory fill = at
-/// rest, terracotta fill = on/selected/live) is untouched everywhere else.
-/// See [`saola_tokens::Palette`]'s docs for the full statement of scope.
+/// One session-status semaphore dot at `radius.indicator`, in the
+/// [`SessionStatus`]'s role at `breath` opacity, with the spec section 3.1
+/// mapping: working → `status.warning`, subagents → `status.info`,
+/// attention → `status.danger`, done → `status.success`, idle → a hollow
+/// ring in `text.tertiary`, `stroke.ring` wide. The ring keeps idle apart
+/// from done even where the two hues are close. Status roles are marks
+/// only: they never fill a control.
 ///
 /// `breath` is the dot's opacity multiplier in `0.0..=1.0` — the consumer
-/// animates it between `motion.breathe_min_opacity` and `1.0` over
-/// `motion.breathe` ms for the two running states, and passes `1.0` for the
-/// three steady ones. It's clamped here rather than trusted: the caller is
-/// feeding this from an animation clock, and one overshooting frame
-/// producing an alpha of 1.02 (or a `NaN` from a bad division) should be a
-/// dot that looks right, not a rendering artifact. `f32::clamp` handles the
-/// overshoot; the explicit `is_finite` check handles `NaN`, which `clamp`
-/// would propagate.
+/// feeds it from [`crate::motion::breath`] for the two running states and
+/// passes `1.0` for the three steady ones. It's clamped here (a non-finite
+/// value reads as `1.0`): one overshooting animation frame should be a dot
+/// that looks right, not a rendering artifact.
 ///
-/// Like [`dash`], this is ink-only (the bar is a shell surface, always ink)
-/// and geometry-free: the dot's diameter is the consumer's job via the
-/// `sizes.dash_*` tokens — `sizes.dash_height` square, closed into a circle
-/// by `radii.pill`, the same shape a rest dash already has. A dot carries no
-/// text, so no `text_color` is set.
+/// The dot's diameter is the consumer's job: `sizes.dash_height` square.
 ///
 /// ```no_run
 /// use saola_theme::style::container::{status_dot, SessionStatus};
-/// use saola_theme::Theme;
+/// use saola_theme::{Chrome, Theme};
 /// use iced::widget::{container, Space};
 ///
-/// let t = Theme::saola();
+/// let t = Theme::default();
 /// let dot: iced::widget::Container<'_, ()> = container(Space::new())
-///     .style(status_dot(&t, SessionStatus::Attention, 1.0))
+///     .style(status_dot(&t, Chrome::Shell, SessionStatus::Attention, 1.0))
 ///     .width(t.sizes.dash_height)
 ///     .height(t.sizes.dash_height);
 /// ```
 pub fn status_dot(
     t: &Theme,
+    cx: Chrome,
     status: SessionStatus,
     breath: f32,
 ) -> impl Fn(&iced::Theme) -> Style + Clone {
-    // Every token value is copied into a local *before* the `move` closure
-    // below: reading `t.*` inside the closure body would borrow the theme
-    // for the closure's whole life, which is the E0700 lifetime-capture
-    // error every helper in this crate is written to avoid.
-    let mut fill = match status {
-        SessionStatus::Working => t.palette.status_working,
-        SessionStatus::Subagents => t.palette.status_subagents,
-        SessionStatus::Attention => t.palette.status_attention,
-        SessionStatus::Done => t.palette.status_done,
-        SessionStatus::Idle => t.palette.status_idle,
-    }
-    .into_iced();
-    let radius = t.radii.pill;
-
-    let breath = if breath.is_finite() {
-        breath.clamp(0.0, 1.0)
-    } else {
-        1.0
+    // Every value is copied into a local *before* the `move` closure: reading
+    // `t.*` inside the closure body would be the E0700 lifetime-capture error.
+    let g = t.ground(cx);
+    let breath = super::clamp_alpha(breath);
+    let radius = t.geometry.radius.indicator;
+    let (background, border) = match status {
+        SessionStatus::Idle => (
+            None,
+            Border {
+                color: g.text.tertiary.with_opacity(breath),
+                width: t.geometry.stroke.ring,
+                radius: radius.into(),
+            },
+        ),
+        filled_status => {
+            let fill = match filled_status {
+                SessionStatus::Working => g.status.warning,
+                SessionStatus::Subagents => g.status.info,
+                SessionStatus::Attention => g.status.danger,
+                _ => g.status.success,
+            };
+            (
+                Some(Background::Color(fill.with_opacity(breath))),
+                super::border_none(radius),
+            )
+        }
     };
-    // The status tokens are opaque, so scaling the alpha *is* the breath;
-    // doing it here (rather than in the closure) keeps the closure a plain
-    // copy of finished values.
-    fill.a *= breath;
-
     move |_| Style {
-        background: Some(Background::Color(fill)),
-        border: super::border_none(radius),
+        background,
+        border,
         ..Style::default()
     }
 }
 
-/// A tooltip: solid ink at the tile radius with ivory text and the popover
-/// shadow — readable on either surface.
-pub fn tooltip(t: &Theme) -> impl Fn(&iced::Theme) -> Style + Clone {
-    let ink = t.palette.ink.into_iced();
-    let text = t.on_ink.primary.into_iced();
-    let radius = t.radii.tile;
-    let shadow = t.shadows.popover.into_iced();
+/// A tooltip: `surface.raised` at `radius.tile` with `text.primary`,
+/// outlined and shadowed by the ground's `popover` elevation level.
+pub fn tooltip(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let g = t.ground(cx);
+    let background = g.surface.raised.into_iced();
+    let text = g.text.primary.into_iced();
+    let radius = t.geometry.radius.tile;
+    let border = super::elevation_outline(t, g.elevation.popover, radius);
+    let shadow = super::elevation_shadow(g.elevation.popover);
     move |_| Style {
+        border,
         shadow,
-        ..surface(ink, text, radius)
+        ..filled(background, text, radius)
     }
 }
 
-/// Which wallpaper scrim [`scrim`] paints — one variant per field of the
-/// [`saola_tokens::Scrim`] token group, in the same order. The image behind
-/// never changes between shell states; only this ink overlay does.
+/// Which wallpaper scrim [`scrim`] paints — one variant per scrim role.
+/// The image behind never changes between shell states; only this overlay
+/// does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScrimKind {
     /// Boot splash (`scrim.boot`, the heaviest flat scrim).
@@ -438,8 +387,7 @@ pub enum ScrimKind {
     /// The lock/greeter after waking (`scrim.lock_awake`, flat).
     LockAwake,
     /// The lock/greeter at rest (`scrim.lock_rest`) — the one *gradient*
-    /// scrim: nearly clear above center where the clock sits, weighted at
-    /// both screen edges.
+    /// scrim, three stops at 0, 0.34 and 1.
     LockRest,
     /// Behind the launcher (`scrim.launcher`).
     Launcher,
@@ -450,35 +398,34 @@ pub enum ScrimKind {
     /// Behind a modal dialog (`scrim.modal`).
     Modal,
     /// The bar's translucent island fill (`scrim.translucent_panel`) — as a
-    /// full-bleed layer; the pill-shaped version is [`translucent_panel`].
+    /// full-bleed layer; the shaped version is [`translucent_panel`].
     TranslucentPanel,
-    /// Content-region dimming inside an editor (`scrim.canvas`) — e.g. the
-    /// capture editor dims everything outside the selection with this.
+    /// Content-region dimming inside an editor (`scrim.canvas`).
     Canvas,
 }
 
-/// A wallpaper scrim as a full-bleed container: the [`ScrimKind`]'s
-/// ink-tinted fill edge to edge (no border, no rounding), with ivory
-/// (`on_ink.primary`) text for anything sitting on it — every scrim is ink
-/// at some opacity, so content on a scrim is in ink context.
+/// A wallpaper scrim as a full-bleed container: the [`ScrimKind`]'s fill
+/// (the ground's `scrim.tint` at that scrim's alpha) edge to edge, with
+/// the ground's `text.primary` for anything sitting on it. Shell scrims
+/// pass [`Chrome::Shell`].
 ///
-/// [`ScrimKind::LockRest`] is the one gradient: the token's CSS-convention
-/// `angle_deg` maps straight onto iced's radians (same convention — see
-/// [`crate::convert::GradientExt`]) and its three stops become an
-/// `iced::gradient::Linear`, painted by iced as a real gradient fill.
-pub fn scrim(t: &Theme, kind: ScrimKind) -> impl Fn(&iced::Theme) -> Style + Clone {
-    let text = t.on_ink.primary.into_iced();
+/// [`ScrimKind::LockRest`] is the one gradient: its CSS-convention angle
+/// maps straight onto iced's radians (see [`crate::convert::GradientExt`]).
+pub fn scrim(t: &Theme, cx: Chrome, kind: ScrimKind) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let g = t.ground(cx);
+    let s = g.scrim;
+    let text = g.text.primary.into_iced();
     let background = match kind {
-        ScrimKind::Boot => Background::Color(t.scrim.boot.into_iced()),
-        ScrimKind::Shutdown => Background::Color(t.scrim.shutdown.into_iced()),
-        ScrimKind::LockAwake => Background::Color(t.scrim.lock_awake.into_iced()),
-        ScrimKind::LockRest => Background::Gradient(t.scrim.lock_rest.into_iced()),
-        ScrimKind::Launcher => Background::Color(t.scrim.launcher.into_iced()),
-        ScrimKind::Overview => Background::Color(t.scrim.overview.into_iced()),
-        ScrimKind::Capture => Background::Color(t.scrim.capture.into_iced()),
-        ScrimKind::Modal => Background::Color(t.scrim.modal.into_iced()),
-        ScrimKind::TranslucentPanel => Background::Color(t.scrim.translucent_panel.into_iced()),
-        ScrimKind::Canvas => Background::Color(t.scrim.canvas.into_iced()),
+        ScrimKind::Boot => Background::Color(s.boot.into_iced()),
+        ScrimKind::Shutdown => Background::Color(s.shutdown.into_iced()),
+        ScrimKind::LockAwake => Background::Color(s.lock_awake.into_iced()),
+        ScrimKind::LockRest => Background::Gradient(s.lock_rest.into_iced()),
+        ScrimKind::Launcher => Background::Color(s.launcher.into_iced()),
+        ScrimKind::Overview => Background::Color(s.overview.into_iced()),
+        ScrimKind::Capture => Background::Color(s.capture.into_iced()),
+        ScrimKind::Modal => Background::Color(s.modal.into_iced()),
+        ScrimKind::TranslucentPanel => Background::Color(s.translucent_panel.into_iced()),
+        ScrimKind::Canvas => Background::Color(s.canvas.into_iced()),
     };
     move |_| Style {
         text_color: Some(text),
@@ -488,114 +435,102 @@ pub fn scrim(t: &Theme, kind: ScrimKind) -> impl Fn(&iced::Theme) -> Style + Clo
     }
 }
 
-/// A disc: [`tile`]'s exact recipe (the surface's `fill_subtle`, `primary`
-/// text) at `radii.pill`, which closes a square container into a circle —
-/// the avatar-initials disc on the lock screen and greeter (promoted from
-/// saola-lockscreen's `reveal::disc_style`). Size it square with
-/// `sizes.avatar_lock` and it is the §5 avatar circle.
-pub fn disc(t: &Theme, s: Surface) -> impl Fn(&iced::Theme) -> Style + Clone {
-    let on = *t.on(s);
-    let background = on.fill_subtle.into_iced();
-    let text = on.primary.into_iced();
-    let radius = t.radii.pill;
-    move |_| surface(background, text, radius)
+/// A disc: [`tile`]'s recess at `radius.avatar` — the avatar-initials disc
+/// on the lock screen and greeter. Size it square with `sizes.avatar_lock`.
+pub fn disc(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let g = t.ground(cx);
+    let background = g.surface.sunken.into_iced();
+    let text = g.text.primary.into_iced();
+    let radius = t.geometry.radius.avatar;
+    move |_| filled(background, text, radius)
 }
 
-/// A static chip: the look of a resting control ([`crate::style::button::rest`]'s
-/// ivory-on-ink / fill-on-paper) with **no** hover or press states, for
-/// non-interactive pill readouts — the ledger bar's clock pill, a static
-/// tag. On paper the fill is pre-composited over paper with `Color::over`
-/// (a container has one flat background), so the chip is opaque on both
-/// surfaces. Ink text either way.
-///
-/// Exists because a *button* pinned to one status was the previous
-/// workaround (saola-panel's clock pins `Status::Active` inside a style
-/// closure to suppress hover on a non-control), which costs a pointless
-/// interaction surface just to borrow `rest`'s colors.
-pub fn chip(t: &Theme, s: Surface) -> impl Fn(&iced::Theme) -> Style + Clone {
-    let radius = t.radii.pill;
-    let (background, text) = match s {
-        Surface::Ink => (t.palette.paper, t.palette.ink),
-        Surface::Paper => (t.on_paper.fill.over(t.palette.paper), t.on_paper.primary),
-    };
-    let background = background.into_iced();
-    let text = text.into_iced();
-    move |_| surface(background, text, radius)
+/// A static chip at `radius.control` for non-interactive readouts — the
+/// ledger bar's clock, a static tag: `fill.default` (spec section 3.1:
+/// "chips") pre-composited over `surface.base` with `Color::over`, so the
+/// chip is opaque, with `text.primary`. No hover or press states.
+pub fn chip(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let g = t.ground(cx);
+    let background = g.fill.default.over(g.surface.base).into_iced();
+    let text = g.text.primary.into_iced();
+    let radius = t.geometry.radius.control;
+    move |_| filled(background, text, radius)
 }
 
-/// The §6 notification card at `alpha` opacity: an **opaque-ink** card (ink
-/// background, ivory text, `radii.card`, popover shadow) with every color —
-/// including the shadow's — alpha-scaled by `alpha`.
+/// The §6 notification card at `alpha` opacity: `surface.raised` at
+/// `radius.card` with `text.primary`, outlined and shadowed by the ground's
+/// `overlay` elevation level, with every color — the shadow's included —
+/// alpha-scaled by `alpha`.
 ///
 /// The scaling exists because iced 0.14 has no subtree opacity: a toast
-/// fading in or out must scale the alpha of every color it paints
-/// (saola-capture's toast derived exactly this card locally, `scale_alpha`
-/// block included). Content *inside* the card fades the same way — scale
-/// its colors with [`crate::convert::ColorExt::with_opacity`] using the
-/// same `alpha`, typically [`crate::motion::toast_alpha`]'s output.
+/// fading in or out must scale the alpha of every color it paints. Content
+/// *inside* the card fades the same way — scale its colors with
+/// [`crate::convert::ColorExt::with_opacity`] using the same `alpha`,
+/// typically [`crate::motion::toast_alpha`]'s output.
 ///
-/// `alpha` is clamped to `0.0..=1.0` (a non-finite value reads as `1.0`) —
-/// like [`status_dot`]'s `breath`, it is usually fed from an animation
-/// clock, and an overshooting frame should look right, not glitch.
-pub fn notification_card(t: &Theme, alpha: f32) -> impl Fn(&iced::Theme) -> Style + Clone {
-    let alpha = if alpha.is_finite() {
-        alpha.clamp(0.0, 1.0)
-    } else {
-        1.0
-    };
-    let ink = t.palette.ink.with_opacity(alpha);
-    let text = t.on_ink.primary.with_opacity(alpha);
-    let radius = t.radii.card;
-    let shadow = t.shadows.popover.with_opacity(alpha);
+/// `alpha` is clamped to `0.0..=1.0` (a non-finite value reads as `1.0`).
+pub fn notification_card(
+    t: &Theme,
+    cx: Chrome,
+    alpha: f32,
+) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let alpha = super::clamp_alpha(alpha);
+    let g = t.ground(cx);
+    let background = g.surface.raised.with_opacity(alpha);
+    let text = g.text.primary.with_opacity(alpha);
+    let radius = t.geometry.radius.card;
+    let mut border = super::elevation_outline(t, g.elevation.overlay, radius);
+    border.color.a *= alpha;
+    let mut shadow = super::elevation_shadow(g.elevation.overlay);
+    shadow.color.a *= alpha;
     move |_| Style {
+        border,
         shadow,
-        ..surface(ink, text, radius)
+        ..filled(background, text, radius)
     }
 }
 
-/// The §6 **urgent** notification card at `alpha` opacity: [`notification_card`]'s
-/// exact recipe (opaque ink, `on_ink.primary` text, `radii.card`, popover
-/// shadow, every color alpha-scaled) plus the accent ring
-/// ([`super::accent_ring`]'s `sizes.ring` terracotta border), ring color
-/// scaled by `alpha` too.
+/// The §6 **urgent** notification card at `alpha` opacity:
+/// [`notification_card`]'s exact recipe plus the accent ring
+/// ([`super::accent_ring`]), ring color scaled by `alpha` too.
 ///
-/// Style guide §5 line 309: an urgent card carries no life rule and never
-/// auto-dismisses — `alpha` exists only for the slide-in *entrance*, never a
-/// countdown fade-out, unlike [`notification_card`]'s toast which fades both
-/// ways. This is the ink shell twin of [`card_urgent`] the same way
-/// [`notification_card`] is [`card`]'s — leave [`card_urgent`] itself
-/// untouched, it styles the in-window (paper) urgent card, not a toast.
-pub fn notification_card_urgent(t: &Theme, alpha: f32) -> impl Fn(&iced::Theme) -> Style + Clone {
-    let alpha = if alpha.is_finite() {
-        alpha.clamp(0.0, 1.0)
-    } else {
-        1.0
-    };
-    let ink = t.palette.ink.with_opacity(alpha);
-    let text = t.on_ink.primary.with_opacity(alpha);
-    let radius = t.radii.card;
-    let shadow = t.shadows.popover.with_opacity(alpha);
+/// An urgent card carries no life rule and never auto-dismisses — `alpha`
+/// exists only for the slide-in *entrance*. This is the shell twin of
+/// [`card_urgent`].
+pub fn notification_card_urgent(
+    t: &Theme,
+    cx: Chrome,
+    alpha: f32,
+) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let alpha = super::clamp_alpha(alpha);
+    let g = t.ground(cx);
+    let background = g.surface.raised.with_opacity(alpha);
+    let text = g.text.primary.with_opacity(alpha);
+    let radius = t.geometry.radius.card;
+    let mut shadow = super::elevation_shadow(g.elevation.overlay);
+    shadow.color.a *= alpha;
     let ring = Border {
-        color: t.palette.accent.with_opacity(alpha),
-        width: t.sizes.ring,
+        color: g.interaction.active.with_opacity(alpha),
+        width: t.geometry.stroke.ring,
         radius: radius.into(),
     };
     move |_| Style {
         border: ring,
         shadow,
-        ..surface(ink, text, radius)
+        ..filled(background, text, radius)
     }
 }
 
 #[cfg(test)]
-mod status_bar_tests {
+mod tests {
     use super::*;
+    use saola_tokens::Mode;
 
     #[test]
     fn status_bar_rounds_only_the_bottom_corners_to_the_inner_window_radius() {
-        let t = Theme::saola();
-        let style = status_bar(&t, Surface::Paper)(&iced::Theme::Dark);
-        // Window radius 24 minus the 2 px window border.
+        let t = Theme::classic(Mode::Light);
+        let style = status_bar(&t, Chrome::Window)(&iced::Theme::Dark);
+        // Classic window radius 24 minus the 2 px window border.
         let r = 22.0;
         assert_eq!(style.border.radius.top_left, 0.0);
         assert_eq!(style.border.radius.top_right, 0.0);
@@ -603,5 +538,50 @@ mod status_bar_tests {
         assert_eq!(style.border.radius.bottom_right, r);
         assert!(style.background.is_none());
         assert_eq!(style.shadow, iced::Shadow::default());
+    }
+
+    #[test]
+    fn status_dot_maps_sessions_to_status_roles_and_idle_to_a_ring() {
+        let t = Theme::classic(Mode::Light);
+        let g = t.ground(Chrome::Shell);
+        let bg = |s| status_dot(&t, Chrome::Shell, s, 1.0)(&iced::Theme::Dark).background;
+        let solid = |c: saola_tokens::Color| Some(Background::Color(c.into_iced()));
+        assert_eq!(bg(SessionStatus::Working), solid(g.status.warning));
+        assert_eq!(bg(SessionStatus::Subagents), solid(g.status.info));
+        assert_eq!(bg(SessionStatus::Attention), solid(g.status.danger));
+        assert_eq!(bg(SessionStatus::Done), solid(g.status.success));
+
+        let idle = status_dot(&t, Chrome::Shell, SessionStatus::Idle, 1.0)(&iced::Theme::Dark);
+        assert_eq!(idle.background, None);
+        assert_eq!(idle.border.color, g.text.tertiary.into_iced());
+        assert_eq!(idle.border.width, t.geometry.stroke.ring);
+    }
+
+    #[test]
+    fn status_dot_breath_is_clamped() {
+        let t = Theme::index(Mode::Light);
+        let alpha =
+            |b| match status_dot(&t, Chrome::Shell, SessionStatus::Working, b)(&iced::Theme::Dark)
+                .background
+            {
+                Some(Background::Color(c)) => c.a,
+                other => panic!("expected a flat dot, got {other:?}"),
+            };
+        assert_eq!(alpha(f32::NAN), 1.0);
+        assert_eq!(alpha(7.0), 1.0);
+        assert_eq!(alpha(-1.0), 0.0);
+        assert!((alpha(0.5) - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn scrims_read_the_chosen_grounds_scrim_roles() {
+        let t = Theme::index(Mode::Dark);
+        let g = t.ground(Chrome::Shell);
+        let style = scrim(&t, Chrome::Shell, ScrimKind::Modal)(&iced::Theme::Dark);
+        assert_eq!(
+            style.background,
+            Some(Background::Color(g.scrim.modal.into_iced()))
+        );
+        assert_eq!(style.text_color, Some(g.text.primary.into_iced()));
     }
 }

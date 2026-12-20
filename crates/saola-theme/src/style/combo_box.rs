@@ -25,20 +25,21 @@
 //!
 //! ```no_run
 //! use iced::widget::combo_box::{ComboBox, State};
-//! use saola_theme::{style, Surface, Theme};
+//! use saola_theme::{style, Chrome, Theme};
 //!
-//! let t = Theme::saola();
+//! let t = Theme::default();
 //! let state: State<String> = State::new(vec!["Wi-Fi".into()]);
 //! let _picker: iced::Element<'_, String> =
 //!     ComboBox::new(&state, "Search…", None, |s: String| s)
-//!         .input_style(style::combo_box::field(&t, Surface::Ink))
-//!         .menu_style(style::combo_box::menu(&t, Surface::Ink))
+//!         .input_style(style::combo_box::field(&t, Chrome::Shell))
+//!         .menu_style(style::combo_box::menu(&t, Chrome::Shell))
 //!         .into();
 //! ```
 
 use iced::overlay::menu;
 use iced::widget::text_input;
-use saola_tokens::{Surface, Theme};
+use saola_tokens::resolved::Theme;
+use saola_tokens::Chrome;
 
 use crate::style::{pick_list, text_input as text_input_style};
 
@@ -49,17 +50,17 @@ use crate::style::{pick_list, text_input as text_input_style};
 /// there is nothing combo-box-specific to draw.
 pub fn field(
     t: &Theme,
-    s: Surface,
+    cx: Chrome,
 ) -> impl Fn(&iced::Theme, text_input::Status) -> text_input::Style + Clone {
-    text_input_style::rest(t, s)
+    text_input_style::rest(t, cx)
 }
 
 /// The combo box's dropdown menu — exactly [`crate::style::pick_list::menu`],
 /// handed to `ComboBox::menu_style`. Both widgets' overlays are built from
-/// the same `iced::overlay::menu::Menu`, so the popover-card look (ivory
-/// background, `radii.selection`-rounded accent highlight on the hovered
-/// row) is identical whether the list was opened by a pick list or filtered
+/// the same `iced::overlay::menu::Menu`, so the popover look
+/// (`surface.raised`, a `radius.selection`-rounded selection highlight on
+/// the hovered row) is identical whether the list was opened by a pick list or filtered
 /// by a combo box's typed query.
-pub fn menu(t: &Theme, s: Surface) -> impl Fn(&iced::Theme) -> menu::Style + Clone {
-    pick_list::menu(t, s)
+pub fn menu(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> menu::Style + Clone {
+    pick_list::menu(t, cx)
 }

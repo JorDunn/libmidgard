@@ -42,10 +42,10 @@
 //!   the determinate sibling wired to the same token, so a consumer can
 //!   swap between the two rules without either one picking a different
 //!   height.
-//! - `radii.pill` — both the track's and the segment's corner radius, the
+//! - `radius.control` — both the track's and the segment's corner radius, the
 //!   same pairing [`crate::style::progress::bar`] uses for the determinate
 //!   bar.
-//! - `motion.marquee_speed` — the segment's travel rate in px/s, **reused**
+//! - `BEHAVIOUR.marquee_speed` — the segment's travel rate in px/s, **reused**
 //!   rather than minting a dedicated indeterminate-speed token: no concepts
 //!   mockup captions a distinct rate for this rule (unlike the marquee,
 //!   which the concepts HTML does caption), and 24 px/s is already Saola's
@@ -73,7 +73,8 @@ use std::time::Duration;
 use iced::widget::canvas;
 use iced::widget::Canvas;
 use iced::{mouse, Fill, Point, Rectangle, Size};
-use saola_tokens::{Surface, Theme};
+use saola_tokens::resolved::{Indeterminate, Theme, BEHAVIOUR};
+use saola_tokens::Chrome;
 
 use crate::convert::ColorExt;
 use crate::motion;
@@ -84,24 +85,26 @@ const SEGMENT_FRACTION: f32 = 0.3;
 
 /// Builds the indeterminate rule: a `sizes.progress_girth`-thick canvas
 /// that fills the available width, sweeping a terracotta segment
-/// ([`SEGMENT_FRACTION`] of the track) back and forth along a
-/// `track`-role background. See the module docs for the sweep and token
+/// ([`SEGMENT_FRACTION`] of the track, `interaction.active`) back and forth
+/// along a `fill.track` background. Under reduced motion the resolver makes
+/// the rule static, and the segment sits still in the centre (spec section
+/// 3.5). See the module docs for the sweep and token
 /// choices, and for the `elapsed` contract.
 ///
 /// ```no_run
-/// use saola_theme::{indeterminate::indeterminate_rule, Surface, Theme};
+/// use saola_theme::{indeterminate::indeterminate_rule, Chrome, Theme};
 /// use std::time::Duration;
 ///
-/// let t = Theme::saola();
+/// let t = Theme::default();
 /// let _rule: iced::Element<'_, ()> =
-///     indeterminate_rule(&t, Surface::Paper, Duration::from_millis(400)).into();
+///     indeterminate_rule(&t, Chrome::Window, Duration::from_millis(400)).into();
 /// ```
 pub fn indeterminate_rule<Message>(
     t: &Theme,
-    s: Surface,
+    cx: Chrome,
     elapsed: Duration,
 ) -> Canvas<IndeterminateRule, Message> {
-    canvas(program(t, s, elapsed))
+    canvas(program(t, cx, elapsed))
         .width(Fill)
         .height(t.sizes.progress_girth)
 }
@@ -110,12 +113,15 @@ pub fn indeterminate_rule<Message>(
 /// split out from [`indeterminate_rule`] so the tests below can inspect the
 /// struct directly without reaching into a `Canvas`, which keeps its
 /// `program` field private.
-fn program(t: &Theme, s: Surface, elapsed: Duration) -> IndeterminateRule {
+fn program(t: &Theme, cx: Chrome, elapsed: Duration) -> IndeterminateRule {
+    let g = t.ground(cx);
+    let still = matches!(t.motion.indeterminate, Indeterminate::Static);
     IndeterminateRule {
-        track: t.on(s).track.into_iced(),
-        accent: t.palette.accent.into_iced(),
-        radius: t.radii.pill,
-        speed: t.motion.marquee_speed,
+        track: g.fill.track.into_iced(),
+        accent: g.interaction.active.into_iced(),
+        radius: t.geometry.radius.control,
+        speed: if still { 0.0 } else { BEHAVIOUR.marquee_speed },
+        still,
         elapsed,
     }
 }
@@ -126,16 +132,17 @@ fn program(t: &Theme, s: Surface, elapsed: Duration) -> IndeterminateRule {
 /// changes frame to frame. Construct it through [`indeterminate_rule`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct IndeterminateRule {
-    /// The track's fill (the surface's `track` role).
+    /// The track's fill (`fill.track`).
     track: iced::Color,
-    /// The moving segment's fill (`palette.accent`).
+    /// The moving segment's fill (`interaction.active`).
     accent: iced::Color,
-    /// Corner radius of both the track and the segment (`radii.pill`,
-    /// auto-clamped by `Path::rounded_rectangle` to half the girth, so it
-    /// always reads as fully rounded regardless of thickness).
+    /// Corner radius of both the track and the segment (`radius.control`,
+    /// auto-clamped by `Path::rounded_rectangle` to half the girth).
     radius: f32,
-    /// The segment's travel rate in px/s (`motion.marquee_speed`).
+    /// The segment's travel rate in px/s (`BEHAVIOUR.marquee_speed`).
     speed: f32,
+    /// Reduced motion: the segment sits still in the centre.
+    still: bool,
     /// How long the current run has been going.
     elapsed: Duration,
 }
@@ -161,7 +168,12 @@ impl<Message> canvas::Program<Message> for IndeterminateRule {
 
         let segment_width = (size.width * SEGMENT_FRACTION).min(size.width);
         let travel = (size.width - segment_width).max(0.0);
-        let x = ping_pong(self.elapsed, travel, self.speed) * travel;
+        let position = if self.still {
+            0.5
+        } else {
+            ping_pong(self.elapsed, travel, self.speed)
+        };
+        let x = position * travel;
 
         let segment = canvas::Path::rounded_rectangle(
             Point::new(x, 0.0),
@@ -294,24 +306,43 @@ mod tests {
     }
 
     #[test]
-    fn the_program_reads_tokens_from_the_theme() {
-        let t = Theme::saola();
-        for s in [Surface::Ink, Surface::Paper] {
-            let rule = program(&t, s, Duration::from_millis(500));
-            assert_eq!(rule.track, t.on(s).track.into_iced());
-            assert_eq!(rule.accent, t.palette.accent.into_iced());
-            assert_eq!(rule.radius, t.radii.pill);
-            assert_eq!(rule.speed, t.motion.marquee_speed);
+    fn the_program_reads_roles_from_the_theme() {
+        let t = Theme::classic(saola_tokens::Mode::Light);
+        for cx in [Chrome::Shell, Chrome::Window] {
+            let g = t.ground(cx);
+            let rule = program(&t, cx, Duration::from_millis(500));
+            assert_eq!(rule.track, g.fill.track.into_iced());
+            assert_eq!(rule.accent, g.interaction.active.into_iced());
+            assert_eq!(rule.radius, t.geometry.radius.control);
+            assert_eq!(rule.speed, BEHAVIOUR.marquee_speed);
+            assert!(!rule.still);
             assert_eq!(rule.elapsed, Duration::from_millis(500));
         }
+    }
+
+    #[test]
+    fn reduced_motion_holds_the_segment_still() {
+        let file = saola_tokens::ThemeFile::from_toml_str(saola_tokens::resolved::INDEX_TOML)
+            .expect("Index loads");
+        let t = Theme::resolve(
+            &file,
+            saola_tokens::ResolveOptions {
+                mode: saola_tokens::Mode::Light,
+                reduce_motion: true,
+            },
+        )
+        .expect("Index resolves");
+        let rule = program(&t, Chrome::Shell, Duration::from_millis(500));
+        assert!(rule.still);
+        assert_eq!(rule.speed, 0.0);
     }
 
     /// A smoke test that the generics line up: [`indeterminate_rule`]
     /// builds a real `Element` without a renderer.
     #[test]
     fn constructor_builds() {
-        let t = Theme::saola();
+        let t = Theme::default();
         let _: iced::Element<'_, ()> =
-            indeterminate_rule(&t, Surface::Ink, Duration::from_millis(0)).into();
+            indeterminate_rule(&t, Chrome::Shell, Duration::from_millis(0)).into();
     }
 }

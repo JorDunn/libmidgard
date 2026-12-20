@@ -1,20 +1,23 @@
 //! Style helpers — the heart of the crate.
 //!
-//! Every helper takes `(&saola_tokens::Theme, Surface)` (or just the theme,
-//! when the look is surface-independent), copies the handful of `Copy`
-//! token values it needs, and returns a `'static` closure in the exact shape
-//! iced's `.style(...)` methods want. Copying up front is what makes the
-//! closure `'static`: it owns plain colors and numbers instead of borrowing
-//! the theme, so the returned widget can outlive the `&Theme` borrow.
+//! Every helper takes `(&saola_tokens::resolved::Theme, Chrome)`: the
+//! theme already carries its mode, and [`Chrome`] says which of its two
+//! grounds the widget sits on ([`Theme::ground`]). The helper copies the
+//! handful of `Copy` role values it needs out of that ground and returns a
+//! `'static` closure in the exact shape iced's `.style(...)` methods want.
+//! Copying up front is what makes the closure `'static`: it owns plain
+//! colors and numbers instead of borrowing the theme, so the returned
+//! widget can outlive the `&Theme` borrow.
 //!
-//! The design language in one sentence: **ivory fill = a control at rest
-//! (ink text on it); terracotta fill = on/selected/live (ivory text on it);
-//! hover and press move through the alpha fill steps, never new colors;
-//! everything is a pill or an over-rounded rectangle; keyboard focus is a
-//! 2 px terracotta ring.**
+//! The rules every helper follows: a control at rest takes
+//! `control.rest` with `control.rest_text`; on, selected and live take
+//! `interaction.active` (or `interaction.selection`) with its `on_*` text;
+//! hover and press move through `fill.subtle → fill.default → fill.strong`
+//! or the resolver's finished `*_hover`/`*_pressed` colors, never new hues;
+//! keyboard focus is the `interaction.focus` ring at `stroke.ring`.
 //!
 //! Every helper's return type is `impl Fn(...) -> Style + Clone`: the
-//! closures capture only `Copy` token values, so the `Clone` bound is free —
+//! closures capture only `Copy` values, so the `Clone` bound is free —
 //! and without it, a consumer building a list could not reuse one closure
 //! across rows (`.style(...)` takes it by value), forcing a rebuild per row
 //! (saola-panel documented that cost three separate times before the bound
@@ -37,8 +40,10 @@ pub mod text_editor;
 pub mod text_input;
 pub mod toggles;
 
-use crate::convert::ColorExt;
-use saola_tokens::Theme;
+use saola_tokens::resolved::{ElevationLevel, Theme};
+use saola_tokens::{Chrome, Color};
+
+use crate::convert::{ColorExt, ShadowExt};
 
 /// The transparent no-op border every borderless Saola shape carries: iced
 /// styles have no "no border" — the closest thing is a zero-width
@@ -53,68 +58,203 @@ pub fn border_none(radius: f32) -> iced::Border {
     }
 }
 
-/// The accent ring: a `sizes.ring` (2 px) terracotta border at the given
-/// radius — the one emphasis stroke in the design language, whether it
-/// means keyboard focus ([`focus_border`]), urgency
-/// ([`container::card_urgent`]), or needs-attention (the panel's tray badge
-/// ring). Consumers that need the ring as a raw [`iced::Border`] (e.g. to
-/// place on a widget whose style helper can't know about the state) take it
-/// from here instead of re-deriving `accent` + a hardcoded `2.0`.
-pub fn accent_ring(theme: &Theme, radius: f32) -> iced::Border {
+/// The accent ring: `interaction.active` at `stroke.ring` (2 px in both
+/// built-in themes) at the given radius — the emphasis stroke for urgency
+/// ([`container::card_urgent`]) and needs-attention (the panel's tray badge
+/// ring). Consumers that need the ring as a raw [`iced::Border`] take it
+/// from here instead of re-deriving the color and width.
+pub fn accent_ring(t: &Theme, cx: Chrome, radius: f32) -> iced::Border {
     iced::Border {
-        color: theme.palette.accent.into_iced(),
-        width: theme.sizes.ring,
+        color: t.ground(cx).interaction.active.into_iced(),
+        width: t.geometry.stroke.ring,
         radius: radius.into(),
     }
 }
 
-/// The keyboard-focus ring: a `sizes.ring` (2 px) terracotta border at the
+/// The keyboard-focus ring: `interaction.focus` at `stroke.ring` at the
 /// given radius. Never a platform default.
 ///
-/// This is [`accent_ring`] under its keyboard-focus name: iced 0.14's
-/// per-widget `Status` enums do not (yet) carry a focus state for buttons,
-/// so this is a building block for consumers that track focus themselves
-/// (and for the widgets whose `Status` *does* include focus, like
-/// `text_input`, in later style modules).
-pub fn focus_border(theme: &Theme, radius: f32) -> iced::Border {
-    accent_ring(theme, radius)
+/// iced 0.14's per-widget `Status` enums do not carry a focus state for
+/// buttons, so this is a building block for consumers that track focus
+/// themselves (and for the widgets whose `Status` *does* include focus,
+/// like `text_input`). The ring is drawn as the widget's own border, so it
+/// sits inside the widget's bounds whatever `stroke.ring_offset` says;
+/// an outset ring needs a wrapper (spec section 6.2's `focus_frame`).
+pub fn focus_border(t: &Theme, cx: Chrome, radius: f32) -> iced::Border {
+    iced::Border {
+        color: t.ground(cx).interaction.focus.into_iced(),
+        width: t.geometry.stroke.ring,
+        radius: radius.into(),
+    }
+}
+
+/// Clamp a fade factor to `0.0..=1.0`; a non-finite value reads as `1.0`.
+/// Fade factors come from animation clocks, and one overshooting frame (or
+/// a `NaN` from a bad division) should look right, not glitch.
+pub(crate) fn clamp_alpha(alpha: f32) -> f32 {
+    if alpha.is_finite() {
+        alpha.clamp(0.0, 1.0)
+    } else {
+        1.0
+    }
+}
+
+/// A text tier for content drawn *on a control's fill* rather than on the
+/// ground.
+///
+/// The ground's text tiers are made for the ground. Where `control.rest` is
+/// translucent or `none`, the ground shows through and they still read.
+/// Where it is opaque (Classic's ivory shell controls), the control is a
+/// small surface of its own whose label is `control.rest_text`; a
+/// translucent ground tier (ivory on ink) laid on it would vanish, so the
+/// tier keeps its opacity but takes the control's label color.
+pub(crate) fn on_control(tier: Color, rest: Color, rest_text: Color) -> Color {
+    if rest.a == u8::MAX {
+        rest_text.with_alpha(tier.a)
+    } else {
+        tier
+    }
+}
+
+/// An elevation level's shadow as an iced shadow; no shadow when the theme
+/// says `shadow = "none"`.
+pub(crate) fn elevation_shadow(level: ElevationLevel) -> iced::Shadow {
+    level.shadow.map(ShadowExt::into_iced).unwrap_or_default()
+}
+
+/// An elevation level's outline as an iced border at `stroke.hairline`
+/// (spec section 3.4); fully transparent when the theme says
+/// `outline = "none"`.
+pub(crate) fn elevation_outline(t: &Theme, level: ElevationLevel, radius: f32) -> iced::Border {
+    iced::Border {
+        color: level.outline.into_iced(),
+        width: t.geometry.stroke.hairline,
+        radius: radius.into(),
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use saola_tokens::{Surface, Theme};
+    use saola_tokens::resolved::Theme;
+    use saola_tokens::{Chrome, Color, Mode};
+
+    use super::container::{DashState, ScrimKind, SessionStatus};
+
+    /// Asserts at compile time that `f` is `Clone` and borrows nothing
+    /// (`'static`), then clones it once at run time.
+    fn reusable<F: Clone + 'static>(f: F) {
+        let _copies = [f.clone(), f];
+    }
 
     /// The whole point of the `+ Clone` bound on every helper's return
     /// type: one closure, built once, reused across a list of rows. This
-    /// compiles only while the bound holds, and exercises one helper of
-    /// each closure shape (with-`Status` and without).
+    /// compiles only while the bound (and `'static`) holds for **every**
+    /// public style helper, and runs each one on both chromes of a theme
+    /// whose shell and window grounds differ in each mode.
     #[test]
     fn style_closures_are_clone() {
-        let t = Theme::saola();
+        use super::*;
+        let picked = Color::rgb(40, 120, 200);
+        for t in [
+            Theme::index(Mode::Light),
+            Theme::index(Mode::Dark),
+            Theme::classic(Mode::Light),
+            Theme::classic(Mode::Dark),
+        ] {
+            for cx in [Chrome::Shell, Chrome::Window] {
+                reusable(button::rest(&t, cx));
+                reusable(button::rest_faded(&t, cx, 0.5));
+                reusable(button::active(&t, cx));
+                reusable(button::muted(&t, cx));
+                reusable(button::list_row(&t, cx, true, false));
+                reusable(button::selection_tile(&t, cx, false, true));
+                reusable(button::app_tile(&t, cx, false, false));
+                reusable(button::bare(&t, cx));
+                reusable(button::menu_row(&t, cx, true));
+                reusable(button::emphasis(&t, cx, true));
+                reusable(button::emphasis_faded(&t, cx, false, 0.5));
+                reusable(button::breadcrumb(&t, cx, false));
+                reusable(button::bare_icon(&t, cx));
 
-        let row = super::button::list_row(&t, Surface::Paper, false, false);
-        let clones = [row.clone(), row.clone(), row];
-        assert_eq!(clones.len(), 3);
+                reusable(combo_box::field(&t, cx));
+                reusable(combo_box::menu(&t, cx));
 
-        let tile = super::container::tile(&t, Surface::Ink);
-        let _reused = tile.clone();
+                reusable(container::surface(&t, cx));
+                reusable(container::window(&t, cx));
+                reusable(container::status_bar(&t, cx));
+                reusable(container::card(&t, cx));
+                reusable(container::translucent_panel(&t, cx));
+                reusable(container::bar_pill(&t, cx));
+                reusable(container::popover(&t, cx));
+                reusable(container::tile(&t, cx));
+                reusable(container::icon_placeholder(&t, cx));
+                reusable(container::inset(&t, cx));
+                reusable(container::card_urgent(&t, cx));
+                reusable(container::keycap(&t, cx));
+                reusable(container::badge(&t, cx));
+                reusable(container::dash(&t, cx, DashState::Focused));
+                reusable(container::status_dot(&t, cx, SessionStatus::Idle, 1.0));
+                reusable(container::tooltip(&t, cx));
+                reusable(container::scrim(&t, cx, ScrimKind::LockRest));
+                reusable(container::disc(&t, cx));
+                reusable(container::chip(&t, cx));
+                reusable(container::notification_card(&t, cx, 0.5));
+                reusable(container::notification_card_urgent(&t, cx, 0.5));
 
-        let app_tile = super::button::app_tile(&t, Surface::Ink, false, false);
-        let _reused = app_tile.clone();
-        let placeholder = super::container::icon_placeholder(&t);
-        let _reused = placeholder.clone();
+                reusable(dialog::surface(&t, cx));
 
-        let field = super::text_input::rest(&t, Surface::Ink);
-        let _reused = field.clone();
+                reusable(notification::life_rule(&t, cx, 0.5));
+                reusable(notification::icon_tile(&t, cx, 0.5));
+                reusable(notification::icon_tile_colored(&t, cx, picked, 0.5));
 
-        let combo_field = super::combo_box::field(&t, Surface::Paper);
-        let _reused = combo_field.clone();
-        let combo_menu = super::combo_box::menu(&t, Surface::Paper);
-        let _reused = combo_menu.clone();
+                reusable(pick_list::field(&t, cx));
+                reusable(pick_list::menu(&t, cx));
+                reusable(progress::bar(&t, cx));
+                reusable(progress::meter(&t, cx));
+                reusable(radio::radio(&t, cx));
+                reusable(rule::rest(&t, cx));
+                reusable(scrollable::rest(&t, cx));
+                reusable(segmented::track(&t, cx));
+                reusable(segmented::segment(&t, cx, true));
+                reusable(slider::rest(&t, cx));
+                reusable(table::rest(&t, cx));
+                reusable(text_editor::rest(&t, cx));
+                reusable(text_input::rest(&t, cx));
+                reusable(text_input::rejected(&t, cx));
+                reusable(text_input::prompt(&t, cx));
+                reusable(text_input::prompt_rejected(&t, cx));
+                reusable(text_input::search(&t, cx));
+                reusable(toggles::checkbox(&t, cx));
+                reusable(toggles::toggler(&t, cx));
+            }
+        }
+    }
 
-        let editor = super::text_editor::rest(&t, Surface::Ink);
-        let _reused = editor.clone();
-        let table = super::table::rest(&t, Surface::Paper);
-        let _reused = table.clone();
+    #[test]
+    fn focus_and_accent_rings_read_their_roles_at_the_ring_stroke() {
+        let t = Theme::classic(Mode::Light);
+        for cx in [Chrome::Shell, Chrome::Window] {
+            let g = t.ground(cx);
+            let focus = super::focus_border(&t, cx, 4.0);
+            assert_eq!(focus.color, g.interaction.focus.into_iced());
+            assert_eq!(focus.width, t.geometry.stroke.ring);
+            let ring = super::accent_ring(&t, cx, 4.0);
+            assert_eq!(ring.color, g.interaction.active.into_iced());
+            assert_eq!(ring.width, t.geometry.stroke.ring);
+        }
+    }
+
+    use crate::convert::ColorExt;
+
+    #[test]
+    fn on_control_keeps_ground_tiers_unless_the_control_is_opaque() {
+        let ink = Color::rgb(12, 10, 0);
+        let ivory = Color::rgb(255, 255, 240);
+        let tier = ivory.with_alpha(117);
+        // Translucent or `none` rest: the ground shows through.
+        assert_eq!(super::on_control(tier, ink.with_alpha(20), ink), tier);
+        assert_eq!(super::on_control(tier, Color::rgba(0, 0, 0, 0), ink), tier);
+        // Opaque rest: the tier's opacity in the control's label color.
+        assert_eq!(super::on_control(tier, ivory, ink), ink.with_alpha(117));
     }
 }

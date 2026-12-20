@@ -328,3 +328,15 @@ pub const SIZES: Sizes = Sizes {
     scrim_blur_overview: 6.0,
     scrim_blur_modal: 7.0,
 };
+
+/// The Saola-fixed control paddings, `[vertical, horizontal]` logical
+/// pixels (spec section 3.3: "`Paddings` stay fixed too"). Like [`SIZES`],
+/// they are not theme values; the values are v1's
+/// [`crate::Paddings::default`].
+pub const PADDINGS: crate::Paddings = crate::Paddings {
+    pill_button: [6.0, 14.0],
+    icon_button: [6.0, 12.0],
+    strip: [6.0, 10.0],
+    breadcrumb: [4.0, 10.0],
+    dialog_button: [10.0, 16.0],
+};

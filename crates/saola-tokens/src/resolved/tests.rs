@@ -949,3 +949,10 @@ fn the_built_in_index_theme_resolves_cleanly_in_both_modes() {
 fn the_default_theme_is_index_light() {
     assert_eq!(Theme::default(), Theme::index(Mode::Light));
 }
+
+#[test]
+fn paddings_are_the_fixed_constant_with_v1_values() {
+    // Spec section 3.3: "Paddings stay fixed too", like SIZES.
+    assert_eq!(super::PADDINGS, crate::Paddings::default());
+    assert_eq!(crate::PADDINGS, super::PADDINGS);
+}

@@ -2,58 +2,51 @@
 //! dropdown overlay (`.style(...)` and `.menu_style(...)` on the widget,
 //! respectively — two separate `Catalog`s in iced 0.14).
 //!
-//! The field follows the same rest/active shape as
-//! [`crate::style::text_input::rest`]: ivory on ink / fill on paper at rest,
-//! with the 2px accent ring in `Status::Opened` doubling as the field's
-//! focus indicator (`pick_list::Status` has no separate `Focused` — `Opened`
-//! covers it, since the menu can only be open while focused). The menu's
-//! hovered-option highlight is where the design language's "selection
-//! highlights use accent at the selection radius" is expressed literally:
-//! `overlay::menu::Style::selected_background` is accent, and
-//! `border.radius` (which the menu also uses to round each highlighted row,
-//! not just the menu's own outline) is `radii.selection`.
+//! The field follows [`crate::style::text_input::rest`]: the control fill
+//! and boundary at rest, the `interaction.focus` ring in `Status::Opened`
+//! doubling as the field's focus indicator (`pick_list::Status` has no
+//! separate `Focused` — the menu can only be open while focused). The
+//! menu's hovered option is the `interaction.selection` fill; iced uses
+//! the menu's `border.radius` to round each highlighted row too, so the
+//! menu sits at `radius.selection`.
 
 use iced::overlay::menu;
 use iced::widget::pick_list::{Status, Style};
-use iced::{Background, Border, Color};
-use saola_tokens::{Surface, Theme};
+use iced::{Background, Border};
+use saola_tokens::resolved::Theme;
+use saola_tokens::Chrome;
 
-use crate::convert::{ColorExt, ShadowExt};
+use crate::convert::ColorExt;
 
 /// The closed pick-list field.
-pub fn field(t: &Theme, s: Surface) -> impl Fn(&iced::Theme, Status) -> Style + Clone {
-    let radius = t.radii.pill;
-    let on = *t.on(s);
-    let ring_width = t.sizes.ring;
-    let hairline = t.sizes.hairline;
-    let accent = t.palette.accent.into_iced();
-
-    let background = match s {
-        Surface::Ink => t.palette.paper,
-        Surface::Paper => t.on_paper.fill,
-    }
-    .into_iced();
-    let text_color = match s {
-        Surface::Ink => t.palette.ink,
-        Surface::Paper => on.primary,
-    }
-    .into_iced();
-    let handle_color = on.secondary.into_iced();
-    let placeholder_color = on.quaternary.into_iced();
-    let divider = on.divider.into_iced();
+pub fn field(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + Clone {
+    let g = t.ground(cx);
+    let radius = t.geometry.radius.control;
+    let ring_width = t.geometry.stroke.ring;
+    let rest_width = t.geometry.stroke.control_border;
+    let hover_width = rest_width.max(t.geometry.stroke.hairline);
+    let (rest, rest_text) = (g.control.rest, g.control.rest_text);
+    let background = rest.into_iced();
+    let text_color = rest_text.into_iced();
+    // Same opaque-fill rule as `text_input::rest`: on an opaque control
+    // fill the ground's tiers take the control's label color.
+    let handle_color = super::on_control(g.text.secondary, rest, rest_text).into_iced();
+    let placeholder_color = super::on_control(g.text.placeholder, rest, rest_text).into_iced();
+    let boundary = g.control.border.into_iced();
+    let focus = g.interaction.focus.into_iced();
 
     move |_, status| {
-        let border = |color: Color, width: f32| Border {
+        let border = |color, width: f32| Border {
             color,
             width,
             radius: radius.into(),
         };
         let border = match status {
-            Status::Active => border(Color::TRANSPARENT, 0.0),
-            Status::Hovered => border(divider, hairline),
+            Status::Active => border(boundary, rest_width),
+            Status::Hovered => border(boundary, hover_width),
             // The menu can only be open while the field is effectively
             // focused, so this doubles as the focus ring.
-            Status::Opened { .. } => border(accent, ring_width),
+            Status::Opened { .. } => border(focus, ring_width),
         };
         Style {
             text_color,
@@ -65,29 +58,26 @@ pub fn field(t: &Theme, s: Surface) -> impl Fn(&iced::Theme, Status) -> Style + 
     }
 }
 
-/// The dropdown menu's own style: background, outline, and the
-/// accent/`radii.selection` hovered-option highlight.
-///
-/// A menu is a popover, not a page surface — it reads as an ivory card on
-/// either surface, the same way [`crate::style::container::card`] stays
-/// paper-based on ink.
-pub fn menu(t: &Theme, s: Surface) -> impl Fn(&iced::Theme) -> menu::Style + Clone {
-    let radius = t.radii.selection;
-    let on = *t.on(s);
-    let accent = t.palette.accent;
-
-    let background = t.palette.paper.into_iced();
-    let text_color = t.palette.ink.into_iced();
-    let border_color = on.divider.into_iced();
-    let selected_background = accent.into_iced();
-    let selected_text_color = t.palette.paper.into_iced();
-    let shadow = t.shadows.popover.into_iced();
+/// The dropdown menu's own style: `surface.raised` with `text.primary`, a
+/// `rule.hairline` outline at `stroke.hairline`, the ground's `popover`
+/// elevation shadow, and the `interaction.selection` hovered-option
+/// highlight at `radius.selection`.
+pub fn menu(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> menu::Style + Clone {
+    let g = t.ground(cx);
+    let radius = t.geometry.radius.selection;
+    let width = t.geometry.stroke.hairline;
+    let background = g.surface.raised.into_iced();
+    let text_color = g.text.primary.into_iced();
+    let border_color = g.rule.hairline.into_iced();
+    let selected_background = g.interaction.selection.into_iced();
+    let selected_text_color = g.interaction.on_selection.into_iced();
+    let shadow = super::elevation_shadow(g.elevation.popover);
 
     move |_| menu::Style {
         background: Background::Color(background),
         border: Border {
             color: border_color,
-            width: 1.0,
+            width,
             radius: radius.into(),
         },
         text_color,

@@ -1,59 +1,56 @@
-//! Colors page: every color token in the theme, as labeled swatches.
+//! Colors page: every color role of the theme, as labeled swatches.
 //!
-//! Four sections:
-//! 1. The identity trio (ink, paper, accent, plus the two accent text
-//!    variants) — the three colors Saola is built from.
-//! 2. The alpha-stepped on-surface role steps, *each rendered on its own
-//!    surface* (on-ink roles sit on a real ink background, on-paper roles
-//!    on a real paper background) — that's the only way a translucent color
-//!    actually shows what it looks like.
-//! 3. Wallpaper scrims.
-//! 4. The terminal's 16 ANSI colors.
+//! Three sections:
+//! 1. The roles of each ground (shell and window), *each rendered on its
+//!    own ground* — that's the only way a translucent color actually shows
+//!    what it looks like.
+//! 2. Wallpaper scrims.
+//! 3. The terminal's 16 ANSI colors.
 
 use iced::widget::{column, container, row, text, Space};
 use iced::{Background, Border, Color as IcedColor, Element, Fill};
-use saola_theme::tokens::{Color, OnSurface};
-use saola_theme::{convert, style, ColorExt, Surface, Theme};
+use saola_theme::tokens::resolved::{Ground, TypeRole};
+use saola_theme::tokens::Color;
+use saola_theme::{convert, style, Chrome, ColorExt, Theme};
 
 use crate::Message;
 
-/// The Colors page. `primary` is which surface's role-step section is shown
+/// The Colors page. `primary` is which chrome's role section is shown
 /// first — it's `self.surface` from the sidebar toggle, so flipping the
-/// toggle visibly reorders this page (the clearest place in the gallery to
-/// see the surface axis affect layout, since both role-step sets stay on
-/// screen together for comparison — that's the whole point of this page).
-pub fn view(t: &Theme, primary: Surface) -> Element<'static, Message> {
-    let heading_size = t.typography.size.section_heading;
-    let label_size = t.typography.size.secondary;
+/// toggle visibly reorders this page while both sets stay on screen
+/// together for comparison.
+pub fn view(t: &Theme, primary: Chrome) -> Element<'static, Message> {
+    let heading_size = t.typography.role(TypeRole::Section).size;
+    let label_size = t.typography.role(TypeRole::Secondary).size;
     // Everything on this page that isn't explicitly wrapped in its own
-    // surface container sits directly on the app shell, which is always
-    // ink (per Architecture: "ink: every shell surface") — so secondary
-    // labels default to the on-ink role.
-    let ambient_label = t.on_ink.secondary.into_iced();
+    // ground container sits directly on the app shell, so secondary labels
+    // default to the shell's role.
+    let ambient_label = t.shell.text.secondary.into_iced();
 
     let (first, second) = match primary {
-        Surface::Ink => (
-            role_steps_section(t, Surface::Ink),
-            role_steps_section(t, Surface::Paper),
+        Chrome::Shell => (
+            ground_section(t, Chrome::Shell),
+            ground_section(t, Chrome::Window),
         ),
-        Surface::Paper => (
-            role_steps_section(t, Surface::Paper),
-            role_steps_section(t, Surface::Ink),
+        Chrome::Window => (
+            ground_section(t, Chrome::Window),
+            ground_section(t, Chrome::Shell),
         ),
     };
 
     column![
         text("Colors").size(heading_size),
-        text("Identity — the three colors everything else derives from")
+        text(format!("{} — {:?}", t.name, t.mode))
             .size(label_size)
             .color(ambient_label),
-        identity_section(t),
-        text("On-surface role steps — rendered on their own surface")
+        text("Ground roles — rendered on their own ground")
             .size(label_size)
             .color(ambient_label),
         first,
         second,
-        text("Scrims").size(label_size).color(ambient_label),
+        text("Scrims (shell ground)")
+            .size(label_size)
+            .color(ambient_label),
         scrims_section(t),
         text("Terminal — the 16 ANSI colors")
             .size(label_size)
@@ -75,7 +72,7 @@ fn swatch(
     name: &'static str,
     label_color: IcedColor,
 ) -> Element<'static, Message> {
-    let tile_radius = t.radii.tile;
+    let tile_radius = t.geometry.radius.tile;
     let iced_color = color.into_iced();
     let tile = container(Space::new())
         .width(88)
@@ -92,9 +89,11 @@ fn swatch(
 
     column![
         tile,
-        text(name).size(t.typography.size.label).color(label_color),
+        text(name)
+            .size(t.typography.role(TypeRole::Label).size)
+            .color(label_color),
         text(color.to_string())
-            .size(t.typography.size.label)
+            .size(t.typography.role(TypeRole::Label).size)
             .font(convert::mono_font(t))
             .color(label_color),
     ]
@@ -125,91 +124,132 @@ fn swatch_grid(
     column(rows).spacing(12).into()
 }
 
-/// Ink, paper, accent, accent_light, accent_dark — the three-color identity
-/// plus its two accent-as-text variants. Shown directly on the ink shell.
-fn identity_section(t: &Theme) -> Element<'static, Message> {
-    let p = t.palette;
-    let entries = [
-        ("ink", p.ink),
-        ("paper", p.paper),
-        ("accent", p.accent),
-        ("accent_light", p.accent_light),
-        ("accent_dark", p.accent_dark),
-    ];
-    swatch_grid(t, &entries, t.on_ink.secondary.into_iced(), 5)
-}
-
-/// The 10 `OnSurface` role steps for one surface, rendered inside a real
-/// container styled for that surface — so the translucent fill/divider
-/// steps actually alpha-composite against the right background, instead of
-/// being shown as flat swatches that wouldn't demonstrate what "stepped
-/// with alpha" actually looks like.
+/// Every color role of one ground, grouped by family, rendered inside a
+/// real container styled for that chrome — so the translucent steps
+/// actually alpha-composite against the right background.
 ///
 /// The two match arms are intentionally not merged behind a boxed closure:
-/// `style::container::ink_surface` and `style::container::window`
-/// return two *different* concrete (if opaque) closure types, so a shared
-/// variable would need `Box<dyn Fn(..)>` — more machinery than a straight
-/// if/match needs here.
-fn role_steps_section(t: &Theme, surface: Surface) -> Element<'static, Message> {
-    let on: OnSurface = *t.on(surface);
-    let entries = [
-        ("primary", on.primary),
-        ("secondary", on.secondary),
-        ("tertiary", on.tertiary),
-        ("quaternary", on.quaternary),
-        ("disabled", on.disabled),
-        ("divider", on.divider),
-        ("fill_subtle", on.fill_subtle),
-        ("fill", on.fill),
-        ("fill_strong", on.fill_strong),
-        ("track", on.track),
+/// `style::container::surface` and `style::container::window` return two
+/// *different* concrete (if opaque) closure types.
+fn ground_section(t: &Theme, cx: Chrome) -> Element<'static, Message> {
+    let g: &Ground = t.ground(cx);
+    let label_color = g.text.secondary.into_iced();
+    let label_size = t.typography.role(TypeRole::Secondary).size;
+    let groups: [(&'static str, Vec<(&'static str, Color)>); 8] = [
+        (
+            "surface",
+            vec![
+                ("base", g.surface.base),
+                ("raised", g.surface.raised),
+                ("sunken", g.surface.sunken),
+            ],
+        ),
+        (
+            "text",
+            vec![
+                ("primary", g.text.primary),
+                ("secondary", g.text.secondary),
+                ("tertiary", g.text.tertiary),
+                ("placeholder", g.text.placeholder),
+                ("disabled", g.text.disabled),
+            ],
+        ),
+        (
+            "rule and fill",
+            vec![
+                ("hairline", g.rule.hairline),
+                ("strong", g.rule.strong),
+                ("subtle", g.fill.subtle),
+                ("default", g.fill.default),
+                ("strong", g.fill.strong),
+                ("track", g.fill.track),
+            ],
+        ),
+        (
+            "control",
+            vec![
+                ("rest", g.control.rest),
+                ("rest_text", g.control.rest_text),
+                ("rest_hover", g.control.rest_hover),
+                ("rest_pressed", g.control.rest_pressed),
+                ("border", g.control.border),
+            ],
+        ),
+        (
+            "interaction",
+            vec![
+                ("focus", g.interaction.focus),
+                ("active", g.interaction.active),
+                ("on_active", g.interaction.on_active),
+                ("active_hover", g.interaction.active_hover),
+                ("active_pressed", g.interaction.active_pressed),
+            ],
+        ),
+        (
+            "selection and text",
+            vec![
+                ("selection", g.interaction.selection),
+                ("on_selection", g.interaction.on_selection),
+                ("text_highlight", g.interaction.text_highlight),
+                ("on_text_highlight", g.interaction.on_text_highlight),
+                ("accent_text", g.interaction.accent_text),
+            ],
+        ),
+        (
+            "status",
+            vec![
+                ("info", g.status.info),
+                ("success", g.status.success),
+                ("warning", g.status.warning),
+                ("danger", g.status.danger),
+            ],
+        ),
+        (
+            "category",
+            vec![
+                ("c1", g.category.c1),
+                ("c2", g.category.c2),
+                ("c3", g.category.c3),
+            ],
+        ),
     ];
 
-    match surface {
-        Surface::Ink => {
-            let label_color = t.on_ink.secondary.into_iced();
-            container(
-                column![
-                    text("On ink")
-                        .size(t.typography.size.secondary)
-                        .color(label_color),
-                    swatch_grid(t, &entries, label_color, 5),
-                ]
-                .spacing(10),
-            )
-            .style(style::container::ink_surface(t))
+    let mut body = column![text(match cx {
+        Chrome::Shell => "Shell ground",
+        Chrome::Window => "Window ground",
+    })
+    .size(label_size)
+    .color(label_color)]
+    .spacing(10);
+    for (name, entries) in groups {
+        body = body.push(text(name).size(label_size).color(label_color));
+        body = body.push(swatch_grid(t, &entries, label_color, 6));
+    }
+
+    match cx {
+        Chrome::Shell => container(body)
+            .style(style::container::surface(t, Chrome::Shell))
             .padding(20)
             .width(Fill)
-            .into()
-        }
-        Surface::Paper => {
-            let label_color = t.on_paper.secondary.into_iced();
-            container(
-                column![
-                    text("On paper")
-                        .size(t.typography.size.secondary)
-                        .color(label_color),
-                    swatch_grid(t, &entries, label_color, 5),
-                ]
-                .spacing(10),
-            )
-            .style(style::container::window(t, Surface::Paper))
+            .into(),
+        Chrome::Window => container(body)
+            .style(style::container::window(t, Chrome::Window))
             .padding(20)
             .width(Fill)
-            .into()
-        }
+            .into(),
     }
 }
 
-/// The nine *flat* wallpaper scrims — all ink-tinted, varying only in how
+/// The *flat* wallpaper scrims of the shell ground, varying only in how
 /// much of the wallpaper they let through. Shown as flat swatches (the
 /// gallery has no live wallpaper to composite them onto); the hex alpha
 /// value is the informative part. The tenth scrim, `lock_rest`, is a
 /// three-stop gradient rather than one color, so it has no single swatch —
 /// the Widgets page's Scrims section paints it for real.
 fn scrims_section(t: &Theme) -> Element<'static, Message> {
-    let s = t.scrim;
+    let s = &t.shell.scrim;
     let entries = [
+        ("tint", s.tint),
         ("boot", s.boot),
         ("shutdown", s.shutdown),
         ("lock_awake", s.lock_awake),
@@ -220,7 +260,7 @@ fn scrims_section(t: &Theme) -> Element<'static, Message> {
         ("translucent_panel", s.translucent_panel),
         ("canvas", s.canvas),
     ];
-    swatch_grid(t, &entries, t.on_ink.secondary.into_iced(), 5)
+    swatch_grid(t, &entries, t.shell.text.secondary.into_iced(), 5)
 }
 
 /// The 16 terminal ANSI colors: the 8 `normal` colors, then the 8 `bright`
@@ -249,7 +289,7 @@ fn terminal_section(t: &Theme) -> Element<'static, Message> {
         ("bright_cyan", term.bright.cyan),
         ("bright_white", term.bright.white),
     ];
-    let label_color = t.on_ink.secondary.into_iced();
+    let label_color = t.shell.text.secondary.into_iced();
 
     column![
         swatch_grid(t, &normal, label_color, 8),

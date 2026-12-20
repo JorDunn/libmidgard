@@ -1,25 +1,27 @@
-//! Progress bar style: [`bar`].
+//! Progress bar style: [`bar`] and [`meter`].
 //!
 //! `progress_bar::Style` has no `Status` — a progress bar is never hovered
 //! or pressed — so, like [`crate::style::container`], the closure takes only
-//! `&iced::Theme`. Track background reads the surface's `track` role; the
-//! filled portion is terracotta, same "track role + accent fill" pairing as
-//! [`crate::style::slider`].
+//! `&iced::Theme`. The track reads `fill.track`; the filled portion is
+//! `interaction.active`, the same pairing as [`crate::style::slider`].
 
 use iced::widget::progress_bar::Style;
 use iced::{Background, Border, Color};
-use saola_tokens::{Surface, Theme};
+use saola_tokens::resolved::Theme;
+use saola_tokens::Chrome;
 
 use crate::convert::ColorExt;
 
-pub fn bar(t: &Theme, s: Surface) -> impl Fn(&iced::Theme) -> Style + Clone {
-    let track = t.on(s).track.into_iced();
-    let accent = t.palette.accent.into_iced();
-    let radius = t.radii.pill;
+/// A determinate progress bar at `radius.control`.
+pub fn bar(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let g = t.ground(cx);
+    let track = g.fill.track.into_iced();
+    let fill = g.interaction.active.into_iced();
+    let radius = t.geometry.radius.control;
 
     move |_| Style {
         background: Background::Color(track),
-        bar: Background::Color(accent),
+        bar: Background::Color(fill),
         border: Border {
             color: Color::TRANSPARENT,
             width: 0.0,
@@ -29,17 +31,16 @@ pub fn bar(t: &Theme, s: Surface) -> impl Fn(&iced::Theme) -> Style + Clone {
 }
 
 /// A static capacity meter: the same track-and-fill shape as [`bar`], but
-/// the fill is **neutral** (`fill_strong`) rather than terracotta.
+/// the fill is **neutral** (`fill.strong`) rather than `interaction.active`.
 ///
-/// Terracotta means on/selected/live (style guide §1); "how full is this
-/// disk" is none of those, so a capacity readout must not borrow it. The
-/// track steps down to `fill_subtle` so the neutral fill still separates
-/// from it (`fill_strong` equals `track` on both surfaces, so the track
-/// role itself would swallow the fill).
-pub fn meter(t: &Theme, s: Surface) -> impl Fn(&iced::Theme) -> Style + Clone {
-    let track = t.on(s).fill_subtle.into_iced();
-    let fill = t.on(s).fill_strong.into_iced();
-    let radius = t.radii.pill;
+/// Active means on/selected/live; "how full is this disk" is none of
+/// those, so a capacity readout must not borrow it. The track steps down to
+/// `fill.subtle` so the neutral fill still separates from it.
+pub fn meter(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let g = t.ground(cx);
+    let track = g.fill.subtle.into_iced();
+    let fill = g.fill.strong.into_iced();
+    let radius = t.geometry.radius.control;
 
     move |_| Style {
         background: Background::Color(track),
@@ -55,22 +56,39 @@ pub fn meter(t: &Theme, s: Surface) -> impl Fn(&iced::Theme) -> Style + Clone {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use saola_tokens::Mode;
 
     #[test]
-    fn meter_fill_is_neutral_not_accent() {
-        let t = Theme::saola();
-        let accent = t.palette.accent.into_iced();
-        for s in [Surface::Ink, Surface::Paper] {
-            let style = meter(&t, s)(&iced::Theme::Dark);
-            assert_eq!(
-                style.bar,
-                Background::Color(t.on(s).fill_strong.into_iced())
-            );
-            assert_ne!(style.bar, Background::Color(accent));
-            assert_eq!(
-                style.background,
-                Background::Color(t.on(s).fill_subtle.into_iced())
-            );
+    fn meter_fill_is_neutral_not_active() {
+        for t in [Theme::classic(Mode::Light), Theme::index(Mode::Dark)] {
+            for cx in [Chrome::Shell, Chrome::Window] {
+                let g = t.ground(cx);
+                let style = meter(&t, cx)(&iced::Theme::Dark);
+                assert_eq!(style.bar, Background::Color(g.fill.strong.into_iced()));
+                assert_ne!(
+                    style.bar,
+                    Background::Color(g.interaction.active.into_iced())
+                );
+                assert_eq!(
+                    style.background,
+                    Background::Color(g.fill.subtle.into_iced())
+                );
+            }
         }
+    }
+
+    #[test]
+    fn bar_fills_with_the_active_role_over_the_track() {
+        let t = Theme::index(Mode::Light);
+        let g = t.ground(Chrome::Window);
+        let style = bar(&t, Chrome::Window)(&iced::Theme::Dark);
+        assert_eq!(
+            style.bar,
+            Background::Color(g.interaction.active.into_iced())
+        );
+        assert_eq!(
+            style.background,
+            Background::Color(g.fill.track.into_iced())
+        );
     }
 }

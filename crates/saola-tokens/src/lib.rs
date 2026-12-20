@@ -51,7 +51,7 @@ pub use catalog::Catalog;
 pub use color::{Color, ColorParseError};
 pub use loader::{load, load_with, Loaded};
 pub use palette::{Chrome, GradientStop, OnSurface, Palette, Scrim, ScrimGradient, Surface};
-pub use resolved::{ResolveOptions, BEHAVIOUR, SIZES};
+pub use resolved::{ResolveOptions, BEHAVIOUR, PADDINGS, SIZES};
 pub use schema::{Mode, ThemeFile, ThemeSource};
 pub use selection::{Preference, Selection, SystemAppearance};
 pub use tokens::{

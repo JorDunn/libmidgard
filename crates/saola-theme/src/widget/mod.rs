@@ -48,7 +48,9 @@ use iced::widget::{
     Container, ProgressBar, Row, Rule, Space,
 };
 use iced::{Center, Element, Fill};
-use saola_tokens::{Chrome, Surface, Theme};
+use saola_tokens::resolved::{Theme, TypeRole, PADDINGS};
+use saola_tokens::schema::Case;
+use saola_tokens::Chrome;
 
 use crate::convert::{ui_font, ui_font_regular, ColorExt};
 use crate::icon::{icon, Icon};
@@ -58,26 +60,26 @@ use crate::style;
 // Rules
 // ---------------------------------------------------------------------------
 
-/// A horizontal hairline rule: `sizes.hairline` (1 px) thick, in the
-/// surface's `divider` role ([`style::rule::rest`]). It fills the available
+/// A horizontal hairline rule: `stroke.hairline` thick, in the ground's
+/// `rule.hairline` role ([`style::rule::rest`]). It fills the available
 /// width, like any horizontal `Rule`.
 ///
 /// ```no_run
-/// use saola_theme::{widget, Surface, Theme};
+/// use saola_theme::{widget, Chrome, Theme};
 ///
-/// let t = Theme::saola();
-/// let divider: iced::widget::Rule<'_> = widget::hairline(&t, Surface::Paper);
+/// let t = Theme::default();
+/// let divider: iced::widget::Rule<'_> = widget::hairline(&t, Chrome::Window);
 /// ```
-pub fn hairline<'a>(t: &Theme, s: Surface) -> Rule<'a> {
-    rule::horizontal(t.sizes.hairline).style(style::rule::rest(t, s))
+pub fn hairline<'a>(t: &Theme, cx: Chrome) -> Rule<'a> {
+    rule::horizontal(t.geometry.stroke.hairline).style(style::rule::rest(t, cx))
 }
 
-/// The vertical counterpart of [`hairline`]: `sizes.hairline` (1 px) wide,
+/// The vertical counterpart of [`hairline`]: `stroke.hairline` wide,
 /// filling the available height. iced names the two orientations as
 /// separate constructors (`rule::horizontal` / `rule::vertical`), so this
 /// crate does too.
-pub fn vertical_hairline<'a>(t: &Theme, s: Surface) -> Rule<'a> {
-    rule::vertical(t.sizes.hairline).style(style::rule::rest(t, s))
+pub fn vertical_hairline<'a>(t: &Theme, cx: Chrome) -> Rule<'a> {
+    rule::vertical(t.geometry.stroke.hairline).style(style::rule::rest(t, cx))
 }
 
 /// A [`hairline`] wrapped in `sizes.popover_separator_gap` of vertical
@@ -88,8 +90,8 @@ pub fn vertical_hairline<'a>(t: &Theme, s: Surface) -> Rule<'a> {
 /// `claude_usage::separator` were byte-identical (both reserving
 /// `island_gap / 2` around the rule — the flagged gap that became the
 /// `popover_separator_gap` token).
-pub fn separator<'a, M: 'a>(t: &Theme, s: Surface) -> Element<'a, M> {
-    container(hairline(t, s))
+pub fn separator<'a, M: 'a>(t: &Theme, cx: Chrome) -> Element<'a, M> {
+    container(hairline(t, cx))
         .padding(iced::padding::vertical(t.sizes.popover_separator_gap))
         .width(Fill)
         .into()
@@ -115,16 +117,16 @@ pub fn separator<'a, M: 'a>(t: &Theme, s: Surface) -> Element<'a, M> {
 /// without either one picking a different height.
 ///
 /// ```no_run
-/// use saola_theme::{widget, Surface, Theme};
+/// use saola_theme::{widget, Chrome, Theme};
 ///
-/// let t = Theme::saola();
-/// let _rule: iced::widget::ProgressBar<'_> = widget::progress_rule(&t, Surface::Paper, 0.4);
+/// let t = Theme::default();
+/// let _rule: iced::widget::ProgressBar<'_> = widget::progress_rule(&t, Chrome::Window, 0.4);
 /// ```
-pub fn progress_rule<'a>(t: &Theme, s: Surface, value: f32) -> ProgressBar<'a> {
+pub fn progress_rule<'a>(t: &Theme, cx: Chrome, value: f32) -> ProgressBar<'a> {
     progress_bar(0.0..=1.0, value)
         .length(Fill)
         .girth(t.sizes.progress_girth)
-        .style(style::progress::bar(t, s))
+        .style(style::progress::bar(t, cx))
 }
 
 /// Clamp a used-capacity fraction to `0.0..=1.0`; `NaN` reads as empty.
@@ -146,16 +148,16 @@ fn clamp_fraction(used_fraction: f32) -> f32 {
 /// sits in a [`status_bar`] slot.
 ///
 /// ```no_run
-/// use saola_theme::{widget, Surface, Theme};
+/// use saola_theme::{widget, Chrome, Theme};
 ///
-/// let t = Theme::saola();
-/// let _meter: iced::widget::ProgressBar<'_> = widget::capacity_meter(&t, Surface::Paper, 0.62);
+/// let t = Theme::default();
+/// let _meter: iced::widget::ProgressBar<'_> = widget::capacity_meter(&t, Chrome::Window, 0.62);
 /// ```
-pub fn capacity_meter<'a>(t: &Theme, s: Surface, used_fraction: f32) -> ProgressBar<'a> {
+pub fn capacity_meter<'a>(t: &Theme, cx: Chrome, used_fraction: f32) -> ProgressBar<'a> {
     progress_bar(0.0..=1.0, clamp_fraction(used_fraction))
         .length(Fill)
         .girth(t.sizes.progress_girth)
-        .style(style::progress::meter(t, s))
+        .style(style::progress::meter(t, cx))
 }
 
 // ---------------------------------------------------------------------------
@@ -185,7 +187,7 @@ pub fn centered<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Container<'a, 
 ///
 /// Named `list_row_container` (not `list_row`) to stay clear of
 /// [`style::button::list_row`], which styles the *interactive* row this
-/// envelope often wraps. Takes no `Surface`: the envelope is pure geometry —
+/// envelope often wraps. Takes no `Chrome`: the envelope is pure geometry —
 /// height and centering — and paints nothing surface-dependent.
 pub fn list_row_container<'a, M: 'a>(
     t: &Theme,
@@ -199,7 +201,7 @@ pub fn list_row_container<'a, M: 'a>(
 /// list row — the notification centre's header row (style guide §6: "It is
 /// `sizes.hit_target_bar` tall"), or any title band that sits above a list.
 /// Two pixels taller than a list row, on purpose. Pure geometry, like its
-/// twin: no `Surface`, paints nothing.
+/// twin: no `Chrome`, paints nothing.
 pub fn bar_row_container<'a, M: 'a>(
     t: &Theme,
     content: impl Into<Element<'a, M>>,
@@ -216,13 +218,13 @@ pub fn bar_row_container<'a, M: 'a>(
 ///
 /// Promoted from saola-panel, where `quick_settings::quiet_row` and
 /// `claude_usage::quiet_line` were the same function written twice.
-pub fn quiet_row<'a, M: 'a>(t: &Theme, s: Surface, label: &'a str) -> Element<'a, M> {
+pub fn quiet_row<'a, M: 'a>(t: &Theme, cx: Chrome, label: &'a str) -> Element<'a, M> {
     list_row_container(
         t,
         text_widget(label)
-            .size(t.typography.size.bar)
+            .size(t.typography.role(TypeRole::Bar).size)
             .font(ui_font_regular(t))
-            .color(t.on(s).secondary.into_iced()),
+            .color(t.ground(cx).text.secondary.into_iced()),
     )
     .into()
 }
@@ -233,12 +235,12 @@ pub fn quiet_row<'a, M: 'a>(t: &Theme, s: Surface, label: &'a str) -> Element<'a
 ///
 /// Promoted from saola-files, where `dirview::list`, `dirview::grid`, and
 /// `trashview` carried three byte-identical copies.
-pub fn empty_state<'a, M: 'a>(t: &Theme, s: Surface, message: &'a str) -> Element<'a, M> {
+pub fn empty_state<'a, M: 'a>(t: &Theme, cx: Chrome, message: &'a str) -> Element<'a, M> {
     container(
         text_widget(message)
-            .size(t.typography.size.secondary)
+            .size(t.typography.role(TypeRole::Secondary).size)
             .font(ui_font_regular(t))
-            .color(t.on(s).tertiary.into_iced()),
+            .color(t.ground(cx).text.tertiary.into_iced()),
     )
     .width(Fill)
     .height(Fill)
@@ -257,31 +259,39 @@ pub fn empty_state<'a, M: 'a>(t: &Theme, s: Surface, message: &'a str) -> Elemen
 /// and so cannot give `empty_state` the Fill×Fill space it needs to center
 /// in — a notification centre or popover list with nothing to show still has
 /// to report one fixed-height row, not stretch to claim the whole surface.
-pub fn empty_state_row<'a, M: 'a>(t: &Theme, s: Surface, message: &'a str) -> Element<'a, M> {
+pub fn empty_state_row<'a, M: 'a>(t: &Theme, cx: Chrome, message: &'a str) -> Element<'a, M> {
     list_row_container(
         t,
         text_widget(message)
-            .size(t.typography.size.secondary)
+            .size(t.typography.role(TypeRole::Secondary).size)
             .font(ui_font_regular(t))
-            .color(t.on(s).tertiary.into_iced()),
+            .color(t.ground(cx).text.tertiary.into_iced()),
     )
     .width(Fill)
     .into()
 }
 
-/// A section heading for a sidebar or settings group: `sizes.label`-sized
-/// mono-medium text in the `tertiary` role ([`text::label`]), padded
-/// `sizes.pill_gap` all round so it holds its own band in a list.
+/// A section heading for a sidebar or settings group: the `label` type role
+/// in `text.tertiary` ([`text::label`]), padded `sizes.pill_gap` all round
+/// so it holds its own band in a list.
 ///
-/// iced has no letter-spacing, and this crate applies no case transform —
-/// the uppercase look the style guide asks for is the caller passing an
-/// uppercase string (saola-files `sidebar.rs::section_label`, the source of
-/// this shape, does exactly that).
-pub fn section_label<'a, M: 'a>(t: &Theme, s: Surface, label: &'a str) -> Element<'a, M> {
+/// Honours the theme's `motifs.label_case` (spec section 3.6): Classic
+/// upper-cases the label, as v1's callers did by hand; Index leaves it as
+/// written. iced has no letter-spacing, so the role's tracking is not
+/// rendered.
+pub fn section_label<'a, M: 'a>(t: &Theme, cx: Chrome, label: &'a str) -> Element<'a, M> {
     let gap = t.sizes.pill_gap;
-    container(text::label(t, s, label))
+    container(text::label(t, cx, section_label_text(t, label)))
         .padding([gap, gap])
         .into()
+}
+
+/// The label as [`section_label`] shows it, after `motifs.label_case`.
+fn section_label_text<'a>(t: &Theme, label: &'a str) -> std::borrow::Cow<'a, str> {
+    match t.motifs.label_case {
+        Case::Upper => std::borrow::Cow::Owned(label.to_uppercase()),
+        Case::None => std::borrow::Cow::Borrowed(label),
+    }
 }
 
 /// The footer band a window docks its transient chrome into (a progress
@@ -296,23 +306,20 @@ pub fn section_label<'a, M: 'a>(t: &Theme, s: Surface, label: &'a str) -> Elemen
 /// "occupy the identical footer band and must read as one continuous piece
 /// of chrome when one replaces the other".
 ///
-/// **Content surface:** `s` picks the card's style; the content must always
-/// be built for [`Surface::Paper`], whatever `s` is. [`style::container::card`]
-/// is an ivory card on `Surface::Ink` and a paper inset on `Surface::Paper`,
-/// and its text is `on_paper` in both, so ink-surface text or an ink-surface
-/// pill on it is light on light and invisible.
+/// `cx` picks the card's ground; build the content for the same `cx`
+/// ([`style::container::card`] is a `surface.sunken` recess of that ground,
+/// so the ground's text roles read on it).
 ///
 /// ```ignore
-/// // Page surface `s` may be ink; the strip's content is still paper.
-/// widget::footer_strip(&t, s, widget::text::secondary(&t, Surface::Paper, "Moving 3 items…"))
+/// widget::footer_strip(&t, cx, widget::text::secondary(&t, cx, "Moving 3 items…"))
 /// ```
 pub fn footer_strip<'a, M: 'a>(
     t: &Theme,
-    s: Surface,
+    cx: Chrome,
     content: impl Into<Element<'a, M>>,
 ) -> Element<'a, M> {
     container(content)
-        .style(style::container::card(t, s))
+        .style(style::container::card(t, cx))
         .width(Fill)
         .height(t.sizes.ops_strip)
         .padding([0.0, t.sizes.popover_padding / 2.0])
@@ -323,13 +330,13 @@ pub fn footer_strip<'a, M: 'a>(
 /// The always-present status band at the bottom of a window (item count,
 /// selection size, free space): `start` left-aligned, `end` right-aligned,
 /// full width, `sizes.ops_strip` tall in total, with a hairline top edge in
-/// the surface's `divider` role. Ambient chrome: no fill, no card raise, so
+/// the ground's `rule.hairline` role. Ambient chrome: no fill, no card raise, so
 /// it must not read as a notification. Style the slots with
 /// [`text::meta`] (metadata size, tertiary role) and [`capacity_meter`].
 ///
 /// The band paints nothing itself, so there is no visible corner to round.
 /// Its style carries the window's inner bottom radius
-/// (`radii.window - sizes.window_border`) so a consumer that gives the band
+/// (`radius.window - stroke.window_border`) so a consumer that gives the band
 /// a fill gets matching corners. Content stays clear of the corners through
 /// the band's horizontal padding (`sizes.popover_padding / 2`, 10 px) plus
 /// vertical centering: with the saola tokens (22 px inner radius) the arc
@@ -345,20 +352,20 @@ pub fn footer_strip<'a, M: 'a>(
 /// a raised card directly on top of ambient chrome.
 ///
 /// ```no_run
-/// use saola_theme::{widget, Surface, Theme};
+/// use saola_theme::{widget, Chrome, Theme};
 ///
-/// let t = Theme::saola();
-/// let s = Surface::Paper;
+/// let t = Theme::default();
+/// let cx = Chrome::Window;
 /// let _bar: iced::Element<'_, ()> = widget::status_bar(
 ///     &t,
-///     s,
-///     widget::text::meta(&t, s, "12 items, 3 selected"),
-///     widget::text::meta(&t, s, "48 GB free"),
+///     cx,
+///     widget::text::meta(&t, cx, "12 items, 3 selected"),
+///     widget::text::meta(&t, cx, "48 GB free"),
 /// );
 /// ```
 pub fn status_bar<'a, M: 'a>(
     t: &Theme,
-    s: Surface,
+    cx: Chrome,
     start: impl Into<Element<'a, M>>,
     end: impl Into<Element<'a, M>>,
 ) -> Element<'a, M> {
@@ -369,14 +376,14 @@ pub fn status_bar<'a, M: 'a>(
             .align_y(Center)
             .width(Fill),
     )
-    .style(style::container::status_bar(t, s))
+    .style(style::container::status_bar(t, cx))
     .width(Fill)
-    .height(t.sizes.ops_strip - t.sizes.hairline)
+    .height(t.sizes.ops_strip - t.geometry.stroke.hairline)
     .padding([0.0, t.sizes.popover_padding / 2.0])
     .align_y(Center)
     // Rectangular overflow clip only (see the docs above).
     .clip(true);
-    column![hairline(t, s), band].width(Fill).into()
+    column![hairline(t, cx), band].width(Fill).into()
 }
 
 // ---------------------------------------------------------------------------
@@ -408,7 +415,7 @@ pub fn swatch<'a, M: 'a>(
 }
 
 /// A square [`swatch`] — the status-dot shape. Pair it with
-/// [`style::container::status_dot`] (which supplies `radii.pill`, so any
+/// [`style::container::status_dot`] (which supplies `radius.indicator`, so any
 /// square swatch it paints is a disc) and `sizes.dash_height`.
 pub fn dot<'a, M: 'a>(
     size: f32,
@@ -424,7 +431,7 @@ pub fn dot<'a, M: 'a>(
 /// A text pill button: [`style::button::emphasis`] (terracotta when
 /// `emphasized`, the rest recipe for `s`/`c` otherwise) at fixed
 /// `sizes.hit_target_bar` height, label centered via [`centered`],
-/// horizontal padding from `paddings.pill_button`. Vertical padding is zero
+/// horizontal padding from `PADDINGS.pill_button`. Vertical padding is zero
 /// — under a fixed height the centering sandwich replaces it (the pattern
 /// every consumer copy used: saola-capture `overlay.rs`/`editor.rs`/
 /// `app.rs`, saola-files ×8).
@@ -434,21 +441,20 @@ pub fn dot<'a, M: 'a>(
 /// `Status::Disabled` is a feature here, not a gotcha.
 ///
 /// ```no_run
-/// use saola_theme::{widget, Chrome, Surface, Theme};
+/// use saola_theme::{widget, Chrome, Theme};
 ///
-/// let t = Theme::saola();
+/// let t = Theme::default();
 /// let _save: iced::Element<'_, ()> =
-///     widget::pill_button(&t, Surface::Paper, Chrome::Window, "Save", Some(()), true);
+///     widget::pill_button(&t, Chrome::Window, "Save", Some(()), true);
 /// ```
 pub fn pill_button<'a, M: Clone + 'a>(
     t: &Theme,
-    s: Surface,
-    c: Chrome,
+    cx: Chrome,
     label: &'a str,
     on_press: Option<M>,
     emphasized: bool,
 ) -> Element<'a, M> {
-    pill_button_faded(t, s, c, label, on_press, emphasized, 1.0)
+    pill_button_faded(t, cx, label, on_press, emphasized, 1.0)
 }
 
 /// [`pill_button`] at `alpha` opacity: identical geometry, styled with
@@ -464,16 +470,15 @@ pub fn pill_button<'a, M: Clone + 'a>(
 /// `emphasis_faded`.
 ///
 /// ```no_run
-/// use saola_theme::{widget, Chrome, Surface, Theme};
+/// use saola_theme::{widget, Chrome, Theme};
 ///
-/// let t = Theme::saola();
+/// let t = Theme::default();
 /// let _fading_save: iced::Element<'_, ()> =
-///     widget::pill_button_faded(&t, Surface::Paper, Chrome::Window, "Save", Some(()), true, 0.5);
+///     widget::pill_button_faded(&t, Chrome::Window, "Save", Some(()), true, 0.5);
 /// ```
 pub fn pill_button_faded<'a, M: Clone + 'a>(
     t: &Theme,
-    s: Surface,
-    c: Chrome,
+    cx: Chrome,
     label: &'a str,
     on_press: Option<M>,
     emphasized: bool,
@@ -482,12 +487,12 @@ pub fn pill_button_faded<'a, M: Clone + 'a>(
     let content = centered(
         text_widget(label)
             .font(ui_font(t))
-            .size(t.typography.size.body),
+            .size(t.typography.role(TypeRole::Body).size),
     );
     button(content)
         .height(t.sizes.hit_target_bar)
-        .padding([0.0, t.paddings.pill_button[1]])
-        .style(style::button::emphasis_faded(t, s, c, emphasized, alpha))
+        .padding([0.0, PADDINGS.pill_button[1]])
+        .style(style::button::emphasis_faded(t, cx, emphasized, alpha))
         .on_press_maybe(on_press)
         .into()
 }
@@ -495,19 +500,19 @@ pub fn pill_button_faded<'a, M: Clone + 'a>(
 /// An icon pill button, optionally with a trailing label: the glyph at
 /// `sizes.icon_row` and the label a `sizes.pill_gap` apart, centered inside
 /// a quiet [`style::button::bare`] pill at `sizes.hit_target_bar` height.
-/// Horizontal padding is `paddings.pill_button` with a label,
-/// `paddings.icon_button` without.
+/// Horizontal padding is `PADDINGS.pill_button` with a label,
+/// `PADDINGS.icon_button` without.
 ///
 /// **The caller supplies `tint`** — iced 0.14 workaround #3 (module docs):
 /// an `Svg`'s color closure is baked in at build time and never re-evaluated
 /// per `button::Status`, so the button style cannot dim or highlight the
 /// glyph; only the caller knows whether the icon should read enabled,
 /// selected, or disabled (saola-files `header.rs::nav_button` picks
-/// `on_paper.disabled` itself when the button has no `on_press`, and
+/// `text.disabled` itself when the button has no `on_press`, and
 /// [`role`] exists to make that choice a one-liner).
 pub fn icon_button<'a, M: Clone + 'a>(
     t: &Theme,
-    s: Surface,
+    cx: Chrome,
     kind: Icon,
     label: Option<&'a str>,
     tint: iced::Color,
@@ -521,43 +526,45 @@ pub fn icon_button<'a, M: Clone + 'a>(
                 .push(
                     text_widget(label)
                         .font(ui_font(t))
-                        .size(t.typography.size.body),
+                        .size(t.typography.role(TypeRole::Body).size),
                 )
                 .spacing(t.sizes.pill_gap)
                 .align_y(Center)
                 .into(),
-            t.paddings.pill_button[1],
+            PADDINGS.pill_button[1],
         ),
-        None => (glyph.into(), t.paddings.icon_button[1]),
+        None => (glyph.into(), PADDINGS.icon_button[1]),
     };
     button(centered(content))
         .height(t.sizes.hit_target_bar)
         .padding([0.0, horizontal_padding])
-        .style(style::button::bare(t, s))
+        .style(style::button::bare(t, cx))
         .on_press_maybe(on_press)
         .into()
 }
 
 /// The panel's islands-shape trigger: an outer container drawing the solid
-/// ink pill ([`style::container::bar_pill`]) with **no padding**, and an
+/// bar shape ([`style::container::bar_pill`]) with **no padding**, and an
 /// inner [`style::button::bare`] button filling it, carrying both the hover
 /// fill and the pill's content padding.
 ///
 /// The layering is iced 0.14 workaround #2 (module docs) and the order is
 /// load-bearing: iced paints a container's background first and its content
-/// on top, so the button's hover fill (`fill_subtle` at `radii.pill`, the
-/// exact same rounded rect) lands *above* the ink and tints the whole pill.
-/// Wrapping the ink pill in the button instead would paint the hover fill
-/// underneath the ink, where it could never be seen (saola-panel `main.rs`'s
+/// on top, so the button's hover fill (`fill.subtle` at `radius.control`,
+/// the exact same rounded rect) lands *above* the fill and tints the whole
+/// shape. Wrapping the shape in the button instead would paint the hover
+/// fill underneath it, where it could never be seen (saola-panel `main.rs`'s
 /// island pill, copied verbatim by its `claude_island_pill`).
 ///
 /// The `[0, height / 2]` padding is the pill-padding law: iced clamps a
 /// radius-999 pill's corner radius to `height / 2`, so `height / 2` is the
 /// closest content can sit to the pill's end without leaving the rounded
-/// fill. Nesting the content's own buttons inside this one is safe —
+/// fill (kept for every theme, so layout does not move between themes).
+/// `cx` is the bar's chrome, normally [`Chrome::Shell`]. Nesting the content's own buttons inside this one is safe —
 /// children update first, and a captured event stops there.
 pub fn hover_pill<'a, M: Clone + 'a>(
     t: &Theme,
+    cx: Chrome,
     height: f32,
     content: impl Into<Element<'a, M>>,
     on_press: M,
@@ -566,16 +573,16 @@ pub fn hover_pill<'a, M: Clone + 'a>(
         button(centered(content))
             .height(Fill)
             .padding([0.0, height / 2.0])
-            .style(style::button::bare(t, Surface::Ink))
+            .style(style::button::bare(t, cx))
             .on_press(on_press),
     )
     .height(height)
-    .style(style::container::bar_pill(t))
+    .style(style::container::bar_pill(t, cx))
     .into()
 }
 
 /// One row in a menu (tray menu, context menu): an optional leading glyph
-/// at `sizes.icon_menu`, a body-sized label, `paddings.strip` padding, full
+/// at `sizes.icon_menu`, a body-sized label, `PADDINGS.strip` padding, full
 /// width, styled [`style::button::menu_row`] (quiet at rest, full terracotta
 /// with an ivory label on hover — hover is the selection preview).
 ///
@@ -590,7 +597,7 @@ pub fn hover_pill<'a, M: Clone + 'a>(
 /// `menus.rs`, two near-identical clones; saola-panel's tray rows.)
 pub fn menu_row<'a, M: Clone + 'a>(
     t: &Theme,
-    s: Surface,
+    cx: Chrome,
     kind: Option<Icon>,
     label: &'a str,
     tint: iced::Color,
@@ -603,14 +610,14 @@ pub fn menu_row<'a, M: Clone + 'a>(
     content = content.push(
         text_widget(label)
             .font(ui_font(t))
-            .size(t.typography.size.body),
+            .size(t.typography.role(TypeRole::Body).size),
     );
 
     let enabled = on_press.is_some();
     button(content)
-        .style(style::button::menu_row(t, s, enabled))
+        .style(style::button::menu_row(t, cx, enabled))
         .width(Fill)
-        .padding(t.paddings.strip)
+        .padding(PADDINGS.strip)
         .on_press_maybe(on_press)
         .into()
 }
@@ -620,18 +627,18 @@ pub fn menu_row<'a, M: Clone + 'a>(
 // ---------------------------------------------------------------------------
 
 /// A file-picker breadcrumb trail (style guide §7): one
-/// [`style::button::breadcrumb`] pill per crumb with `paddings.breadcrumb`
+/// [`style::button::breadcrumb`] pill per crumb with `PADDINGS.breadcrumb`
 /// applied — the padding a button *style* closure can't set, same gap this
 /// crate's other token-plus-style pairings close (`life_rule`/`icon_tile`'s
 /// split in Stage 13, `hairline`'s thickness above) — separated by a
-/// `sizes.icon_bar`-sized [`Icon::ChevronRight`] glyph in the surface's
-/// `quaternary` role.
+/// `sizes.icon_bar`-sized [`Icon::ChevronRight`] glyph in the ground's
+/// `text.placeholder` role (v1's `quaternary`).
 ///
 /// The separator is traced from the concepts' file-picker row (`9f File
 /// picker ink`'s `crumbsInk` list): each segment is followed by an `#i-chev`
 /// glyph — Lucide's `chevron-right`, unrotated — stroked at `rgba(*, .35)`,
-/// which lands almost exactly on `quaternary`'s alpha step (`.40` on ink,
-/// `.45` on paper) rather than any other role on the ladder.
+/// which lands almost exactly on the placeholder step in Classic (`.40` on
+/// ink, `.45` on paper) rather than any other role on the ladder.
 ///
 /// A crumb's `on_press` doubles as "is this the current folder?" — `None`
 /// marks the current crumb, mirroring [`menu_row`]'s "enabled derived from
@@ -674,26 +681,26 @@ pub fn menu_row<'a, M: Clone + 'a>(
 /// height, and the rail is painted only while the content actually overflows.
 ///
 /// ```no_run
-/// use saola_theme::{widget, Surface, Theme};
+/// use saola_theme::{widget, Chrome, Theme};
 ///
-/// let t = Theme::saola();
+/// let t = Theme::default();
 /// let _trail: iced::Element<'_, ()> = widget::breadcrumb(
 ///     &t,
-///     Surface::Paper,
+///     Chrome::Window,
 ///     [("Home", Some(())), ("Projects", Some(())), ("saola-theme", None)],
 ///     iced::Length::Shrink,
 /// );
 /// let name = String::from("saola-theme");
 /// let _owned: iced::Element<'_, ()> = widget::breadcrumb(
 ///     &t,
-///     Surface::Paper,
+///     Chrome::Window,
 ///     [(String::from("Home"), Some(())), (name, None)],
 ///     iced::Fill,
 /// );
 /// ```
 pub fn breadcrumb<'a, L, M>(
     t: &Theme,
-    s: Surface,
+    cx: Chrome,
     crumbs: impl IntoIterator<Item = (L, Option<M>)>,
     width: impl Into<iced::Length>,
 ) -> Element<'a, M>
@@ -701,7 +708,7 @@ where
     L: IntoFragment<'a>,
     M: Clone + 'a,
 {
-    let separator_tint = t.on(s).quaternary.into_iced();
+    let separator_tint = t.ground(cx).text.placeholder.into_iced();
     let mut crumbs = crumbs.into_iter().peekable();
     let mut trail = Row::new().spacing(t.sizes.pill_gap).align_y(Center);
     while let Some((label, on_press)) = crumbs.next() {
@@ -710,10 +717,10 @@ where
             button(
                 text_widget(label)
                     .font(ui_font(t))
-                    .size(t.typography.size.secondary),
+                    .size(t.typography.role(TypeRole::Secondary).size),
             )
-            .padding(t.paddings.breadcrumb)
-            .style(style::button::breadcrumb(t, s, is_current))
+            .padding(PADDINGS.breadcrumb)
+            .style(style::button::breadcrumb(t, cx, is_current))
             .on_press_maybe(on_press),
         );
         if crumbs.peek().is_some() {
@@ -727,7 +734,7 @@ where
         .direction(Direction::Horizontal(rail))
         .anchor_x(Anchor::End)
         .width(width)
-        .style(style::scrollable::rest(t, s))
+        .style(style::scrollable::rest(t, cx))
         .into()
 }
 
@@ -737,12 +744,10 @@ where
 
 /// One item in a bare-icon menu — the power/boot menu's shape (style guide
 /// §6, captioned "bare icons on the panel — ivory at 55% at rest, full
-/// terracotta when hovered or selected"): the glyph at `sizes.icon_bare`
-/// (wired here — it had no callers before this), tinted `on_ink.tertiary`
-/// at rest (ivory's `.55`-alpha step — the concepts' "55%" verbatim) and
-/// [`Emphasis::Live`]'s ink-context accent (`palette.accent_light`, the same
-/// tint every other "on/selected" status glyph in this crate uses) when
-/// `hovered`. Reusing [`role`]/[`Emphasis`] here — rather than a new tint
+/// terracotta when hovered or selected"): the glyph at `sizes.icon_bare`,
+/// tinted `text.tertiary` at rest and [`Emphasis::Live`]'s
+/// `interaction.accent_text` (the same tint every other "on/selected"
+/// status glyph in this crate uses) when `hovered`. Reusing [`role`]/[`Emphasis`] here — rather than a new tint
 /// enum — is deliberate: the plan asked for it, and it is the same iced
 /// 0.14 workaround #3 every icon-bearing constructor in this module already
 /// documents (an `Svg`'s color is fixed at build time, so a button's live
@@ -760,24 +765,25 @@ where
 /// The outer button paints nothing at any state
 /// ([`style::button::bare_icon`]) — "icons directly on the surface" means
 /// no pill, no fill, ever; the glyph and its label carry the whole hover
-/// signal. Ink-only, no `Surface` parameter: these menus live on shell
-/// scrims (style guide §6), never a paper window.
+/// signal. These menus live on shell scrims (style guide §6), so callers
+/// pass [`Chrome::Shell`].
 pub fn bare_icon_item<'a, M: Clone + 'a>(
     t: &Theme,
+    cx: Chrome,
     kind: Icon,
     label: &'a str,
     hovered: bool,
     on_press: Option<M>,
 ) -> Element<'a, M> {
     let tint = if hovered {
-        role(t, Surface::Ink, Emphasis::Live)
+        role(t, cx, Emphasis::Live)
     } else {
-        t.on_ink.tertiary.into_iced()
+        t.ground(cx).text.tertiary.into_iced()
     };
     let caption: Element<'a, M> = if hovered {
         text_widget(label)
             .font(ui_font_regular(t))
-            .size(t.typography.size.secondary)
+            .size(t.typography.role(TypeRole::Secondary).size)
             .color(tint)
             .into()
     } else {
@@ -795,7 +801,7 @@ pub fn bare_icon_item<'a, M: Clone + 'a>(
                 .align_y(Center),
         );
     button(content)
-        .style(style::button::bare_icon(t))
+        .style(style::button::bare_icon(t, cx))
         .on_press_maybe(on_press)
         .into()
 }
@@ -838,8 +844,7 @@ fn segment_height(t: &Theme) -> f32 {
 /// usually pass the constructor bare.
 pub fn segmented_row<'a, T, M>(
     t: &Theme,
-    s: Surface,
-    c: Chrome,
+    cx: Chrome,
     options: &[(T, &'a str)],
     selected: &T,
     on_select: impl Fn(T) -> M,
@@ -852,7 +857,7 @@ where
     let segment_gap = t.sizes.segment_inset;
     let height = segment_height(t);
     let font = ui_font(t);
-    let size = t.typography.size.secondary;
+    let size = t.typography.role(TypeRole::Secondary).size;
 
     let mut segments = Row::new().spacing(segment_gap);
     for (value, label) in options {
@@ -870,31 +875,28 @@ where
             button(content)
                 .height(height)
                 .padding([0.0, t.sizes.island_gap])
-                .style(style::segmented::segment(t, s, c, is_selected))
+                .style(style::segmented::segment(t, cx, is_selected))
                 .on_press(on_select(value.clone())),
         );
     }
 
     container(segments)
         .padding(track_inset)
-        .style(style::segmented::track(t, s))
+        .style(style::segmented::track(t, cx))
         .into()
 }
 
 /// The content color [`style::segmented::segment`] gives a segment's label
 /// at rest/hover/press — computed up front because an `Svg`'s tint is baked
-/// at build time (workaround #3 in the module docs). The three values are
-/// copied verbatim from that style's `selected_label`/`rest_label` locals;
-/// parity is asserted in [`tests::segment_tint_matches_the_segment_styles_label_color`].
-fn segment_tint(t: &Theme, s: Surface, c: Chrome, is_selected: bool) -> iced::Color {
+/// at build time (workaround #3 in the module docs): `on_selection` for the
+/// lit segment, `control.rest_text` otherwise. Parity is asserted in
+/// [`tests::segment_tint_matches_the_segment_styles_label_color`].
+fn segment_tint(t: &Theme, cx: Chrome, is_selected: bool) -> iced::Color {
+    let g = t.ground(cx);
     if is_selected {
-        t.palette.paper.into_iced()
+        g.interaction.on_selection.into_iced()
     } else {
-        match (s, c) {
-            (Surface::Ink, Chrome::Shell) => t.palette.ink.into_iced(),
-            (Surface::Ink, Chrome::Window) => t.on_ink.primary.into_iced(),
-            (Surface::Paper, _) => t.on_paper.primary.into_iced(),
-        }
+        g.control.rest_text.into_iced()
     }
 }
 
@@ -916,8 +918,7 @@ fn segment_tint(t: &Theme, s: Surface, c: Chrome, is_selected: bool) -> iced::Co
 /// pins the recipe so that can't happen silently.
 pub fn segmented_row_icons<'a, T, M>(
     t: &Theme,
-    s: Surface,
-    c: Chrome,
+    cx: Chrome,
     options: &[(T, Icon)],
     selected: &T,
     on_select: impl Fn(T) -> M,
@@ -937,7 +938,7 @@ where
         let content = container(icon(
             *kind,
             t.sizes.icon_row,
-            segment_tint(t, s, c, is_selected),
+            segment_tint(t, cx, is_selected),
         ))
         .align_x(Center)
         .align_y(Center)
@@ -946,14 +947,14 @@ where
             button(content)
                 .height(height)
                 .padding([0.0, t.sizes.island_gap])
-                .style(style::segmented::segment(t, s, c, is_selected))
+                .style(style::segmented::segment(t, cx, is_selected))
                 .on_press(on_select(value.clone())),
         );
     }
 
     container(segments)
         .padding(track_inset)
-        .style(style::segmented::track(t, s))
+        .style(style::segmented::track(t, cx))
         .into()
 }
 
@@ -997,7 +998,7 @@ where
 /// See [`search_field_disabled`] for the disabled state.
 ///
 /// ```no_run
-/// use saola_theme::{icon::Icon, widget, Surface, Theme};
+/// use saola_theme::{icon::Icon, widget, Chrome, Theme};
 ///
 /// #[derive(Clone)]
 /// enum Msg {
@@ -1005,10 +1006,10 @@ where
 ///     ClearQuery,
 /// }
 ///
-/// let t = Theme::saola();
+/// let t = Theme::default();
 /// let _field: iced::Element<'_, Msg> = widget::search_field(
 ///     &t,
-///     Surface::Paper,
+///     Chrome::Window,
 ///     Icon::Search,
 ///     "Filter files",
 ///     "report",
@@ -1020,7 +1021,7 @@ where
 #[allow(clippy::too_many_arguments)]
 pub fn search_field<'a, M: Clone + 'a>(
     t: &Theme,
-    s: Surface,
+    cx: Chrome,
     glyph: Icon,
     placeholder: &str,
     value: &str,
@@ -1030,7 +1031,7 @@ pub fn search_field<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     search_field_inner(
         t,
-        s,
+        cx,
         glyph,
         placeholder,
         value,
@@ -1046,14 +1047,14 @@ pub fn search_field<'a, M: Clone + 'a>(
 /// button** — a field you cannot edit has nothing to clear.
 pub fn search_field_disabled<'a, M: Clone + 'a>(
     t: &Theme,
-    s: Surface,
+    cx: Chrome,
     glyph: Icon,
     placeholder: &str,
     value: &str,
 ) -> Element<'a, M> {
     search_field_inner(
         t,
-        s,
+        cx,
         glyph,
         placeholder,
         value,
@@ -1066,7 +1067,7 @@ pub fn search_field_disabled<'a, M: Clone + 'a>(
 #[allow(clippy::too_many_arguments)]
 fn search_field_inner<'a, M: Clone + 'a>(
     t: &Theme,
-    s: Surface,
+    cx: Chrome,
     glyph: Icon,
     placeholder: &str,
     value: &str,
@@ -1074,18 +1075,18 @@ fn search_field_inner<'a, M: Clone + 'a>(
     on_clear: Option<M>,
     id: Option<iced::widget::Id>,
 ) -> Element<'a, M> {
-    let on = *t.on(s);
+    let g = t.ground(cx);
     let enabled = on_input.is_some();
     let height = t.sizes.list_row;
-    let ring = t.sizes.ring;
+    let ring = t.geometry.stroke.ring;
     let icon_size = t.sizes.icon_row;
-    let size = t.typography.size.body;
+    let size = t.typography.role(TypeRole::Body).size;
     let line_height = iced::widget::text::LineHeight::default();
     let vertical = (height - line_height.to_absolute(size.into()).0) / 2.0;
 
     // Left: where the glyph ends plus the glyph/label gap. Right: the
     // pill's end padding, or — with a clear button — that button's width.
-    let left = t.paddings.pill_button[1] + icon_size + t.sizes.pill_gap;
+    let left = PADDINGS.pill_button[1] + icon_size + t.sizes.pill_gap;
     // The clear button is a circle inset by the ring so its hover fill
     // never paints over the focus ring.
     let clear_size = height - 2.0 * ring;
@@ -1093,7 +1094,7 @@ fn search_field_inner<'a, M: Clone + 'a>(
     let right = if clear.is_some() {
         ring + clear_size + t.sizes.pill_gap
     } else {
-        t.paddings.pill_button[1]
+        PADDINGS.pill_button[1]
     };
 
     let mut input = text_input(placeholder, value)
@@ -1107,7 +1108,7 @@ fn search_field_inner<'a, M: Clone + 'a>(
             left,
         })
         .width(Fill)
-        .style(style::text_input::search(t, s));
+        .style(style::text_input::search(t, cx));
     if let Some(on_input) = on_input {
         input = input.on_input(on_input);
     }
@@ -1115,9 +1116,14 @@ fn search_field_inner<'a, M: Clone + 'a>(
         input = input.id(id);
     }
 
-    let tint = if enabled { on.secondary } else { on.disabled }.into_iced();
+    let tint = if enabled {
+        g.text.secondary
+    } else {
+        g.text.disabled
+    }
+    .into_iced();
     let glyph_layer = container(icon(glyph, icon_size, tint))
-        .padding(iced::Padding::ZERO.left(t.paddings.pill_button[1]))
+        .padding(iced::Padding::ZERO.left(PADDINGS.pill_button[1]))
         .width(Fill)
         .height(Fill)
         .align_y(Center);
@@ -1128,7 +1134,7 @@ fn search_field_inner<'a, M: Clone + 'a>(
         let clear_button = button(centered(icon(Icon::X, icon_size, tint)))
             .height(Fill)
             .padding([0.0, button_padding])
-            .style(style::button::bare(t, s))
+            .style(style::button::bare(t, cx))
             .on_press(on_clear);
         layers = layers.push(
             container(clear_button)
@@ -1154,7 +1160,7 @@ fn search_field_inner<'a, M: Clone + 'a>(
 ///
 /// Built over the same row mechanics [`quiet_row`]/[`list_row_container`]
 /// use ([`centered`]'s vertical-centering sandwich, `sizes.list_row` height,
-/// `paddings.strip` horizontal padding — [`menu_row`]'s exact geometry, since
+/// `PADDINGS.strip` horizontal padding — [`menu_row`]'s exact geometry, since
 /// a group header is a menu-row twin that happens to carry a chip and a
 /// glyph instead of a leading icon) and [`style::button::list_row`] for its
 /// rest/hover states — a header is a row you click to toggle, not a control
@@ -1169,46 +1175,44 @@ fn search_field_inner<'a, M: Clone + 'a>(
 /// rotation keeps the glyph's own layout box unrotated, so it doesn't
 /// nudge the row's height or the chip's position as it turns.
 ///
-/// Ink-only, no `Surface` parameter: the notification centre lives on the
-/// shell layer (style guide §6), the same ink-only rule
-/// [`crate::style::notification`]'s toast internals already follow.
+/// The notification centre lives on the shell layer (style guide §6), so
+/// callers pass [`Chrome::Shell`].
 ///
 /// `on_toggle: None` renders the disabled look and captures nothing — the
 /// same `button` convention every other constructor in this module uses.
 ///
 /// ```no_run
-/// use saola_theme::{widget, Theme};
+/// use saola_theme::{widget, Chrome, Theme};
 ///
-/// let t = Theme::saola();
+/// let t = Theme::default();
 /// let _closed: iced::Element<'_, ()> =
-///     widget::group_header(&t, "Files", 3, true, Some(()));
+///     widget::group_header(&t, Chrome::Shell, "Files", 3, true, Some(()));
 /// let _open: iced::Element<'_, ()> =
-///     widget::group_header(&t, "Files", 3, false, Some(()));
+///     widget::group_header(&t, Chrome::Shell, "Files", 3, false, Some(()));
 /// ```
 pub fn group_header<'a, M: Clone + 'a>(
     t: &Theme,
+    cx: Chrome,
     app_name: &'a str,
     count: usize,
     collapsed: bool,
     on_toggle: Option<M>,
 ) -> Element<'a, M> {
-    let s = Surface::Ink;
-
     let mut row = Row::new()
         .spacing(t.sizes.pill_gap)
         .align_y(Center)
         .width(Fill)
-        .push(text::label(t, s, app_name));
+        .push(text::label(t, cx, app_name));
 
     if count > 0 {
         row = row.push(
-            container(text_widget(count.to_string()).size(t.typography.size.meta))
-                .style(style::container::chip(t, s))
+            container(text_widget(count.to_string()).size(t.typography.role(TypeRole::Meta).size))
+                .style(style::container::chip(t, cx))
                 .padding([2.0, 8.0]),
         );
     }
 
-    let chevron_tint = t.on(s).secondary.into_iced();
+    let chevron_tint = t.ground(cx).text.secondary.into_iced();
     let rotation: f32 = if collapsed {
         0.0
     } else {
@@ -1221,8 +1225,8 @@ pub fn group_header<'a, M: Clone + 'a>(
     button(centered(row))
         .width(Fill)
         .height(t.sizes.list_row)
-        .padding(t.paddings.strip)
-        .style(style::button::list_row(t, s, false, false))
+        .padding(PADDINGS.strip)
+        .style(style::button::list_row(t, cx, false, false))
         .on_press_maybe(on_toggle)
         .into()
 }
@@ -1243,34 +1247,31 @@ pub fn group_header<'a, M: Clone + 'a>(
 /// `.style(...)` closure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Emphasis {
-    /// On / charging / playing — the accent, in its per-surface *text* form
-    /// (`accent_light` on ink, `accent_dark` on paper), because a status
+    /// On / charging / playing — `interaction.accent_text`, because a status
     /// glyph is stroke-drawn like text. A *filled* shape (saola-panel's
-    /// play glyph) takes raw `palette.accent` directly instead — see
+    /// play glyph) takes `interaction.active` directly instead — see
     /// `modules::media::glyph_color`'s note.
     Live,
-    /// Present and fine — full-emphasis `primary`. "Connected" is a resting
+    /// Present and fine — full-emphasis `text.primary`. "Connected" is a resting
     /// state, never a terracotta one (saola-panel `bluetooth`/`network`
     /// module docs).
     Rest,
-    /// Present but muted / off / idle — the `secondary` role.
+    /// Present but muted / off / idle — `text.secondary`.
     Quiet,
-    /// Interactive but currently unavailable — the `disabled` role.
+    /// Interactive but currently unavailable — `text.disabled`.
     Disabled,
 }
 
-/// The color for a status mark at the given [`Emphasis`] on the given
-/// surface. Returns an `iced::Color`, ready to hand to [`crate::icon::icon`]
+/// The color for a status mark at the given [`Emphasis`] on the ground of
+/// `cx`. Returns an `iced::Color`, ready to hand to [`crate::icon::icon`]
 /// or a text `.color(...)`.
-pub fn role(t: &Theme, s: Surface, emphasis: Emphasis) -> iced::Color {
+pub fn role(t: &Theme, cx: Chrome, emphasis: Emphasis) -> iced::Color {
+    let g = t.ground(cx);
     match emphasis {
-        Emphasis::Live => match s {
-            Surface::Ink => t.palette.accent_light,
-            Surface::Paper => t.palette.accent_dark,
-        },
-        Emphasis::Rest => t.on(s).primary,
-        Emphasis::Quiet => t.on(s).secondary,
-        Emphasis::Disabled => t.on(s).disabled,
+        Emphasis::Live => g.interaction.accent_text,
+        Emphasis::Rest => g.text.primary,
+        Emphasis::Quiet => g.text.secondary,
+        Emphasis::Disabled => g.text.disabled,
     }
     .into_iced()
 }
@@ -1279,47 +1280,54 @@ pub fn role(t: &Theme, s: Surface, emphasis: Emphasis) -> iced::Color {
 mod tests {
     use super::*;
 
-    #[test]
-    fn role_live_is_the_per_surface_accent_text() {
-        let t = Theme::saola();
-        assert_eq!(
-            role(&t, Surface::Ink, Emphasis::Live),
-            t.palette.accent_light.into_iced()
-        );
-        assert_eq!(
-            role(&t, Surface::Paper, Emphasis::Live),
-            t.palette.accent_dark.into_iced()
-        );
+    use saola_tokens::Mode;
+
+    fn themes() -> [Theme; 4] {
+        [
+            Theme::classic(Mode::Light),
+            Theme::classic(Mode::Dark),
+            Theme::index(Mode::Light),
+            Theme::index(Mode::Dark),
+        ]
     }
 
     #[test]
-    fn role_maps_rest_quiet_disabled_to_the_on_surface_ladder() {
-        let t = Theme::saola();
-        for s in [Surface::Ink, Surface::Paper] {
-            assert_eq!(role(&t, s, Emphasis::Rest), t.on(s).primary.into_iced());
-            assert_eq!(role(&t, s, Emphasis::Quiet), t.on(s).secondary.into_iced());
-            assert_eq!(
-                role(&t, s, Emphasis::Disabled),
-                t.on(s).disabled.into_iced()
-            );
+    fn role_maps_the_emphasis_ladder_to_ground_roles() {
+        for t in themes() {
+            for cx in [Chrome::Shell, Chrome::Window] {
+                let g = t.ground(cx);
+                assert_eq!(
+                    role(&t, cx, Emphasis::Live),
+                    g.interaction.accent_text.into_iced()
+                );
+                assert_eq!(role(&t, cx, Emphasis::Rest), g.text.primary.into_iced());
+                assert_eq!(role(&t, cx, Emphasis::Quiet), g.text.secondary.into_iced());
+                assert_eq!(
+                    role(&t, cx, Emphasis::Disabled),
+                    g.text.disabled.into_iced()
+                );
+            }
         }
     }
 
-    /// The four emphases must be four *distinct* colors per surface, or the
-    /// ladder stops carrying information.
+    /// The four emphases must be four *distinct* colors in Classic, or the
+    /// ladder stops carrying information. (Index's `accent_text` is its
+    /// `text.primary`: links there are told apart by underline, not hue, so
+    /// Live and Rest share a color by design.)
     #[test]
-    fn role_ladder_is_distinct_per_surface() {
-        let t = Theme::saola();
-        for s in [Surface::Ink, Surface::Paper] {
-            let ladder = [
-                role(&t, s, Emphasis::Live),
-                role(&t, s, Emphasis::Rest),
-                role(&t, s, Emphasis::Quiet),
-                role(&t, s, Emphasis::Disabled),
-            ];
-            for (i, a) in ladder.iter().enumerate() {
-                for b in ladder.iter().skip(i + 1) {
-                    assert_ne!(a, b, "emphasis ladder collapsed on {s:?}");
+    fn role_ladder_is_distinct_in_classic() {
+        for t in [Theme::classic(Mode::Light), Theme::classic(Mode::Dark)] {
+            for cx in [Chrome::Shell, Chrome::Window] {
+                let ladder = [
+                    role(&t, cx, Emphasis::Live),
+                    role(&t, cx, Emphasis::Rest),
+                    role(&t, cx, Emphasis::Quiet),
+                    role(&t, cx, Emphasis::Disabled),
+                ];
+                for (i, a) in ladder.iter().enumerate() {
+                    for b in ladder.iter().skip(i + 1) {
+                        assert_ne!(a, b, "emphasis ladder collapsed on {cx:?}");
+                    }
                 }
             }
         }
@@ -1330,7 +1338,7 @@ mod tests {
     /// and the segment must keep a real height.
     #[test]
     fn segmented_track_totals_hit_target_bar() {
-        let t = Theme::saola();
+        let t = Theme::default();
         let total = segment_height(&t) + 2.0 * t.sizes.track_inset;
         assert_eq!(total, t.sizes.hit_target_bar);
         assert!(segment_height(&t) > 0.0);
@@ -1340,7 +1348,7 @@ mod tests {
     /// twin — two pixels taller than `list_row`, on purpose (style guide §6).
     #[test]
     fn bar_row_container_is_two_px_taller_than_list_row() {
-        let t = Theme::saola();
+        let t = Theme::default();
         assert_eq!(t.sizes.hit_target_bar, t.sizes.list_row + 2.0);
     }
 
@@ -1348,8 +1356,9 @@ mod tests {
     /// the generics, lifetimes, and style plumbing line up.
     #[test]
     fn constructors_build() {
-        let t = Theme::saola();
-        let s = Surface::Ink;
+        let t = Theme::default();
+        let s = Chrome::Shell;
+        let cx = s;
 
         let _: Element<'_, ()> = separator(&t, s);
         let _: iced::widget::ProgressBar<'_> = progress_rule(&t, s, 0.4);
@@ -1360,13 +1369,12 @@ mod tests {
         let _: Element<'_, ()> = section_label(&t, s, "PLACES");
         let _: Element<'_, ()> = footer_strip(&t, s, hairline(&t, s));
         let _: Element<'_, ()> = status_bar(&t, s, hairline(&t, s), capacity_meter(&t, s, 0.5));
-        let _: Element<'_, ()> = swatch(24.0, 8.0, style::container::badge(&t));
-        let _: Element<'_, ()> = dot(6.0, style::container::badge(&t));
-        let _: Element<'_, ()> = pill_button(&t, s, Chrome::Shell, "Save", Some(()), true);
-        let _: Element<'_, ()> = pill_button(&t, s, Chrome::Window, "Save", None, false);
-        let _: Element<'_, ()> =
-            pill_button_faded(&t, s, Chrome::Shell, "Save", Some(()), true, 0.5);
-        let _: Element<'_, ()> = pill_button_faded(&t, s, Chrome::Window, "Save", None, false, 0.0);
+        let _: Element<'_, ()> = swatch(24.0, 8.0, style::container::badge(&t, cx));
+        let _: Element<'_, ()> = dot(6.0, style::container::badge(&t, cx));
+        let _: Element<'_, ()> = pill_button(&t, Chrome::Shell, "Save", Some(()), true);
+        let _: Element<'_, ()> = pill_button(&t, Chrome::Window, "Save", None, false);
+        let _: Element<'_, ()> = pill_button_faded(&t, Chrome::Shell, "Save", Some(()), true, 0.5);
+        let _: Element<'_, ()> = pill_button_faded(&t, Chrome::Window, "Save", None, false, 0.0);
         let _: Element<'_, ()> = icon_button(
             &t,
             s,
@@ -1383,7 +1391,7 @@ mod tests {
             role(&t, s, Emphasis::Disabled),
             None,
         );
-        let _: Element<'_, ()> = hover_pill(&t, 28.0, quiet_row(&t, s, "cluster"), ());
+        let _: Element<'_, ()> = hover_pill(&t, cx, 28.0, quiet_row(&t, s, "cluster"), ());
         let _: Element<'_, ()> = menu_row(
             &t,
             s,
@@ -1400,18 +1408,11 @@ mod tests {
             role(&t, s, Emphasis::Disabled),
             None,
         );
-        let _: Element<'_, ()> = segmented_row(
-            &t,
-            s,
-            Chrome::Shell,
-            &[(0u8, "Files"), (1, "Folders")],
-            &0u8,
-            |_| (),
-        );
+        let _: Element<'_, ()> =
+            segmented_row(&t, cx, &[(0u8, "Files"), (1, "Folders")], &0u8, |_| ());
         let _: Element<'_, ()> = segmented_row_icons(
             &t,
-            s,
-            Chrome::Window,
+            cx,
             &[(0u8, Icon::List), (1, Icon::LayoutGrid)],
             &0u8,
             |_| (),
@@ -1436,11 +1437,11 @@ mod tests {
             iced::Length::Fixed(240.0),
         );
         let _: Element<'_, ()> = breadcrumb(&t, s, [("Home", Some(())), ("src", None)], Fill);
-        let _: Element<'_, ()> = bare_icon_item(&t, Icon::Lock, "Lock", false, Some(()));
-        let _: Element<'_, ()> = bare_icon_item(&t, Icon::Lock, "Lock", true, Some(()));
-        let _: Element<'_, ()> = group_header(&t, "Files", 3, true, Some(()));
-        let _: Element<'_, ()> = group_header(&t, "Files", 3, false, Some(()));
-        let _: Element<'_, ()> = group_header(&t, "Settings", 0, true, None);
+        let _: Element<'_, ()> = bare_icon_item(&t, cx, Icon::Lock, "Lock", false, Some(()));
+        let _: Element<'_, ()> = bare_icon_item(&t, cx, Icon::Lock, "Lock", true, Some(()));
+        let _: Element<'_, ()> = group_header(&t, cx, "Files", 3, true, Some(()));
+        let _: Element<'_, ()> = group_header(&t, cx, "Files", 3, false, Some(()));
+        let _: Element<'_, ()> = group_header(&t, cx, "Settings", 0, true, None);
         let _: iced::widget::Text<'_> = text::body(&t, s, "body");
         let _: iced::widget::Text<'_> = text::error(&t, s, "wrong password");
     }
@@ -1460,30 +1461,29 @@ mod tests {
         // The same crumbs through the constructor, under both ends of the
         // width budget: the convention has to survive the `scrollable`
         // wrapper the trail now lives inside.
-        let t = Theme::saola();
+        let t = Theme::default();
         for width in [iced::Length::Shrink, Fill] {
-            let _: Element<'_, ()> = breadcrumb(&t, Surface::Paper, crumbs.iter().cloned(), width);
+            let _: Element<'_, ()> = breadcrumb(&t, Chrome::Window, crumbs.iter().cloned(), width);
         }
     }
 
-    /// [`segment_tint`] is a verbatim copy of the label colors inside
+    /// [`segment_tint`] is a copy of the label colors inside
     /// [`style::segmented::segment`] (a baked `Svg` tint can't read them
     /// through the style closure) — this pins the copy to the original so
     /// the two can't drift apart silently.
     #[test]
     fn segment_tint_matches_the_segment_styles_label_color() {
-        let t = Theme::saola();
-        for s in [Surface::Ink, Surface::Paper] {
-            for c in [Chrome::Shell, Chrome::Window] {
+        for t in themes() {
+            for cx in [Chrome::Shell, Chrome::Window] {
                 for is_selected in [false, true] {
                     // The closure ignores its `&iced::Theme` argument (every
                     // color was captured from the Saola theme), so any variant
                     // works here.
-                    let style = style::segmented::segment(&t, s, c, is_selected)(
+                    let style = style::segmented::segment(&t, cx, is_selected)(
                         &iced::Theme::Light,
                         iced::widget::button::Status::Active,
                     );
-                    assert_eq!(segment_tint(&t, s, c, is_selected), style.text_color);
+                    assert_eq!(segment_tint(&t, cx, is_selected), style.text_color);
                 }
             }
         }
@@ -1496,21 +1496,21 @@ mod tests {
     /// `1.0` rather than propagating `NaN`.
     #[test]
     fn notification_card_urgent_alpha_clamps_and_fades_every_color() {
-        let t = Theme::saola();
+        let t = Theme::default();
         let iced_theme = iced::Theme::Light;
 
-        let full = style::container::notification_card_urgent(&t, 1.0)(&iced_theme);
-        let plain_card = style::container::notification_card(&t, 1.0)(&iced_theme);
+        let full = style::container::notification_card_urgent(&t, Chrome::Shell, 1.0)(&iced_theme);
+        let plain_card = style::container::notification_card(&t, Chrome::Shell, 1.0)(&iced_theme);
         assert_eq!(full.background, plain_card.background);
         assert_eq!(full.text_color, plain_card.text_color);
         assert_eq!(full.shadow, plain_card.shadow);
         assert_eq!(
             full.border.color,
-            t.palette.accent.into_iced(),
+            t.shell.interaction.active.into_iced(),
             "alpha 1.0 keeps the ring at full opacity"
         );
 
-        let faded = style::container::notification_card_urgent(&t, 0.0)(&iced_theme);
+        let faded = style::container::notification_card_urgent(&t, Chrome::Shell, 0.0)(&iced_theme);
         assert_eq!(faded.border.color.a, 0.0);
         assert_eq!(faded.shadow.color.a, 0.0);
         match faded.background {
@@ -1518,7 +1518,8 @@ mod tests {
             other => panic!("expected a solid background, got {other:?}"),
         }
 
-        let nan = style::container::notification_card_urgent(&t, f32::NAN)(&iced_theme);
+        let nan =
+            style::container::notification_card_urgent(&t, Chrome::Shell, f32::NAN)(&iced_theme);
         assert_eq!(nan, full, "NaN alpha clamps to 1.0, same as unfaded");
     }
 
@@ -1528,13 +1529,13 @@ mod tests {
     /// clamps to `1.0`.
     #[test]
     fn notification_life_rule_and_icon_tile_alpha_clamp_and_fade() {
-        let t = Theme::saola();
+        let t = Theme::default();
         let iced_theme = iced::Theme::Light;
 
-        let rule_full = style::notification::life_rule(&t, 1.0)(&iced_theme);
-        let rule_nan = style::notification::life_rule(&t, f32::NAN)(&iced_theme);
+        let rule_full = style::notification::life_rule(&t, Chrome::Shell, 1.0)(&iced_theme);
+        let rule_nan = style::notification::life_rule(&t, Chrome::Shell, f32::NAN)(&iced_theme);
         assert_eq!(rule_full, rule_nan, "NaN clamps to 1.0");
-        let rule_zero = style::notification::life_rule(&t, 0.0)(&iced_theme);
+        let rule_zero = style::notification::life_rule(&t, Chrome::Shell, 0.0)(&iced_theme);
         let iced::Background::Color(track) = rule_zero.background else {
             panic!("expected a solid track");
         };
@@ -1544,10 +1545,10 @@ mod tests {
         };
         assert_eq!(bar.a, 0.0);
 
-        let tile_full = style::notification::icon_tile(&t, 1.0)(&iced_theme);
-        let tile_nan = style::notification::icon_tile(&t, f32::NAN)(&iced_theme);
+        let tile_full = style::notification::icon_tile(&t, Chrome::Shell, 1.0)(&iced_theme);
+        let tile_nan = style::notification::icon_tile(&t, Chrome::Shell, f32::NAN)(&iced_theme);
         assert_eq!(tile_full, tile_nan, "NaN clamps to 1.0");
-        let tile_zero = style::notification::icon_tile(&t, 0.0)(&iced_theme);
+        let tile_zero = style::notification::icon_tile(&t, Chrome::Shell, 0.0)(&iced_theme);
         assert_eq!(tile_zero.text_color.map(|c| c.a), Some(0.0));
         match tile_zero.background {
             Some(iced::Background::Color(bg)) => assert_eq!(bg.a, 0.0),
@@ -1564,7 +1565,6 @@ mod tests {
     /// `Status::Disabled` — and a non-finite `alpha` clamps to `1.0`.
     #[test]
     fn button_rest_faded_and_emphasis_faded_alpha_clamp_and_fade() {
-        let t = Theme::saola();
         let iced_theme = iced::Theme::Light;
         let statuses = [
             iced::widget::button::Status::Active,
@@ -1573,12 +1573,12 @@ mod tests {
             iced::widget::button::Status::Disabled,
         ];
 
-        for s in [Surface::Ink, Surface::Paper] {
-            for c in [Chrome::Shell, Chrome::Window] {
-                let rest = style::button::rest(&t, s, c);
-                let rest_faded_full = style::button::rest_faded(&t, s, c, 1.0);
-                let rest_faded_nan = style::button::rest_faded(&t, s, c, f32::NAN);
-                let rest_faded_zero = style::button::rest_faded(&t, s, c, 0.0);
+        for t in themes() {
+            for cx in [Chrome::Shell, Chrome::Window] {
+                let rest = style::button::rest(&t, cx);
+                let rest_faded_full = style::button::rest_faded(&t, cx, 1.0);
+                let rest_faded_nan = style::button::rest_faded(&t, cx, f32::NAN);
+                let rest_faded_zero = style::button::rest_faded(&t, cx, 0.0);
                 for status in statuses {
                     let plain = rest(&iced_theme, status);
                     assert_eq!(rest_faded_full(&iced_theme, status), plain);
@@ -1591,10 +1591,10 @@ mod tests {
                 }
 
                 for emphasized in [false, true] {
-                    let emphasis = style::button::emphasis(&t, s, c, emphasized);
-                    let faded_full = style::button::emphasis_faded(&t, s, c, emphasized, 1.0);
-                    let faded_nan = style::button::emphasis_faded(&t, s, c, emphasized, f32::NAN);
-                    let faded_zero = style::button::emphasis_faded(&t, s, c, emphasized, 0.0);
+                    let emphasis = style::button::emphasis(&t, cx, emphasized);
+                    let faded_full = style::button::emphasis_faded(&t, cx, emphasized, 1.0);
+                    let faded_nan = style::button::emphasis_faded(&t, cx, emphasized, f32::NAN);
+                    let faded_zero = style::button::emphasis_faded(&t, cx, emphasized, 0.0);
                     for status in statuses {
                         let plain = emphasis(&iced_theme, status);
                         assert_eq!(faded_full(&iced_theme, status), plain);
@@ -1608,6 +1608,15 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn section_label_follows_the_themes_label_case() {
+        use saola_tokens::Mode;
+        let classic = Theme::classic(Mode::Light);
+        let index = Theme::index(Mode::Light);
+        assert_eq!(section_label_text(&classic, "Places"), "PLACES");
+        assert_eq!(section_label_text(&index, "Places"), "Places");
     }
 
     #[test]

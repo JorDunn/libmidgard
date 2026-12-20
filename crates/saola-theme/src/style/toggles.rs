@@ -1,21 +1,24 @@
 //! Toggle styles: [`checkbox`] and [`toggler`].
 //!
-//! Both follow the one rule literally: **off = ivory/fill (rest)**, the same
-//! opaque-ivory-on-ink / translucent-ink-fill-on-paper split as
-//! [`crate::style::button::rest`]; **on = terracotta (active)**, identical on
-//! both surfaces, the same as [`crate::style::button::active`]. Neither
-//! widget's `Status` has a `Pressed`/`Dragged` variant (only
+//! Both follow the one rule literally: **off = a control at rest**
+//! (`control.rest`, hovering to `control.rest_hover`, with
+//! `control.rest_text` content), **on = `interaction.active`** (hovering to
+//! `active_hover`, with `on_active` content), the same as
+//! [`crate::style::button::rest`] and [`crate::style::button::active`].
+//! Neither widget's `Status` has a `Pressed`/`Dragged` variant (only
 //! `Active`/`Hovered`/`Disabled`, each carrying the checked/toggled flag), so
 //! there is one hover step instead of button's hover-then-press pair.
 //!
-//! Checkbox is the one deliberately-not-round shape: `radii.checkbox` (7px),
-//! not a pill. The toggler stays a perfect pill by leaving `border_radius` as
-//! `None` (iced draws a fully round toggler when it's unset).
+//! The off state's boundary is `control.border`: a checkbox draws it at
+//! `stroke.checkbox_border`, a toggler track at `stroke.control_border`
+//! (Index's unfilled tracks need it to be seen at all; Classic's are
+//! filled and draw none). The checkbox sits at `radius.checkbox`, the
+//! toggler at `radius.control`.
 //!
 //! The "content on a fill" half of the one rule governs the small elements
 //! each widget draws on top of its fill: a checkbox's check-mark glyph and a
-//! toggler's knob take ink on an ivory/fill background, ivory on a terracotta
-//! one — exactly like a button's label.
+//! toggler's knob take the rest label on the rest fill and `on_active` on
+//! the active fill — exactly like a button's label.
 
 // `iced::widget::checkbox`/`toggler` name both a module (Status/Style live
 // there) *and*, via iced's helper functions, a value in the widget
@@ -24,16 +27,17 @@
 // modules are referred to by their full path instead.
 use iced::widget::checkbox as checkbox_widget;
 use iced::widget::toggler as toggler_widget;
-use iced::{Background, Border, Color};
-use saola_tokens::{Color as TokenColor, Surface, Theme};
+use iced::{Background, Border};
+use saola_tokens::resolved::Theme;
+use saola_tokens::{Chrome, Color as TokenColor};
 
 use crate::convert::ColorExt;
 
 /// Off/on backgrounds (with one hover step each) plus the "content" color
-/// that sits on each, shared by checkbox and toggler since both follow the
-/// same off = ivory/fill, on = terracotta split. `pub(crate)` so
+/// that sits on each, shared by checkbox and toggler. `pub(crate)` so
 /// [`crate::style::radio`] can reuse the exact same recipe — a radio button
 /// is the same off/on split again, just drawn circular.
+#[derive(Clone, Copy)]
 pub(crate) struct ToggleColors {
     pub(crate) off: TokenColor,
     pub(crate) off_hovered: TokenColor,
@@ -41,89 +45,57 @@ pub(crate) struct ToggleColors {
     pub(crate) on: TokenColor,
     pub(crate) on_hovered: TokenColor,
     pub(crate) on_content: TokenColor,
-    /// `on(s).divider` — the off-state outline.
+    /// `control.border` — the off-state boundary.
     pub(crate) off_border: TokenColor,
     pub(crate) disabled_bg: TokenColor,
     pub(crate) disabled_content: TokenColor,
+    /// `text.primary` — the label beside the widget.
+    pub(crate) label: TokenColor,
 }
 
-pub(crate) fn toggle_colors(t: &Theme, s: Surface) -> ToggleColors {
-    let on = *t.on(s);
-    let accent = t.palette.accent;
-    // Off = ivory/fill (rest): opaque ivory pill over ink (hover steps
-    // through the on-paper fills, since an ivory control is a tiny paper
-    // surface), translucent ink-fill on paper (hover blends one step deeper).
-    let (off, off_hovered, off_content) = match s {
-        Surface::Ink => (
-            t.palette.paper,
-            t.on_paper.fill_subtle.over(t.palette.paper),
-            t.palette.ink,
-        ),
-        Surface::Paper => (t.on_paper.fill, t.on_paper.fill_strong, t.on_paper.primary),
-    };
+pub(crate) fn toggle_colors(t: &Theme, cx: Chrome) -> ToggleColors {
+    let g = t.ground(cx);
     ToggleColors {
-        off,
-        off_hovered,
-        off_content,
-        // On = terracotta (active), identical on both surfaces; hover steps
-        // through the on-ink (ivory) fills over accent, same as
-        // `button::active`.
-        on: accent,
-        on_hovered: t.on_ink.fill_subtle.over(accent),
-        on_content: t.palette.paper,
-        off_border: on.divider,
-        disabled_bg: on.fill_subtle,
-        disabled_content: on.disabled,
+        off: g.control.rest,
+        off_hovered: g.control.rest_hover,
+        off_content: g.control.rest_text,
+        on: g.interaction.active,
+        on_hovered: g.interaction.active_hover,
+        on_content: g.interaction.on_active,
+        off_border: g.control.border,
+        disabled_bg: g.fill.subtle,
+        disabled_content: g.text.disabled,
+        label: g.text.primary,
     }
 }
 
-/// A checkbox. Radius is `radii.checkbox` (7px) — the one deliberately
-/// not-round shape in Saola.
+/// A checkbox at `radius.checkbox`, its boundary `stroke.checkbox_border`
+/// wide.
 pub fn checkbox(
     t: &Theme,
-    s: Surface,
+    cx: Chrome,
 ) -> impl Fn(&iced::Theme, checkbox_widget::Status) -> checkbox_widget::Style + Clone {
-    let radius = t.radii.checkbox;
-    let colors = toggle_colors(t, s);
-    let on = *t.on(s);
+    let radius = t.geometry.radius.checkbox;
+    let width = t.geometry.stroke.checkbox_border;
+    let colors = toggle_colors(t, cx);
 
     move |_, status| {
         use checkbox_widget::Status;
+        let c = colors;
         let (background, icon_color, border_color, text_color) = match status {
-            Status::Active { is_checked } => {
-                if is_checked {
-                    (colors.on, colors.on_content, colors.on, on.primary)
-                } else {
-                    (
-                        colors.off,
-                        colors.off_content,
-                        colors.off_border,
-                        on.primary,
-                    )
-                }
+            Status::Active { is_checked: true } => (c.on, c.on_content, c.on, c.label),
+            Status::Active { is_checked: false } => (c.off, c.off_content, c.off_border, c.label),
+            Status::Hovered { is_checked: true } => {
+                (c.on_hovered, c.on_content, c.on_hovered, c.label)
             }
-            Status::Hovered { is_checked } => {
-                if is_checked {
-                    (
-                        colors.on_hovered,
-                        colors.on_content,
-                        colors.on_hovered,
-                        on.primary,
-                    )
-                } else {
-                    (
-                        colors.off_hovered,
-                        colors.off_content,
-                        colors.off_border,
-                        on.primary,
-                    )
-                }
+            Status::Hovered { is_checked: false } => {
+                (c.off_hovered, c.off_content, c.off_border, c.label)
             }
             Status::Disabled { .. } => (
-                colors.disabled_bg,
-                colors.disabled_content,
-                colors.disabled_bg,
-                colors.disabled_content,
+                c.disabled_bg,
+                c.disabled_content,
+                c.disabled_bg,
+                c.disabled_content,
             ),
         };
         checkbox_widget::Style {
@@ -131,7 +103,7 @@ pub fn checkbox(
             icon_color: icon_color.into_iced(),
             border: Border {
                 color: border_color.into_iced(),
-                width: 1.0,
+                width,
                 radius: radius.into(),
             },
             text_color: Some(text_color.into_iced()),
@@ -139,48 +111,75 @@ pub fn checkbox(
     }
 }
 
-/// A toggler (switch). Left as a perfect pill (`border_radius: None`).
+/// A toggler (switch) at `radius.control`; the off track's boundary is
+/// `control.border` at `stroke.control_border`.
 pub fn toggler(
     t: &Theme,
-    s: Surface,
+    cx: Chrome,
 ) -> impl Fn(&iced::Theme, toggler_widget::Status) -> toggler_widget::Style + Clone {
-    let colors = toggle_colors(t, s);
-    let on = *t.on(s);
+    let colors = toggle_colors(t, cx);
+    let radius = t.geometry.radius.control;
+    let border_width = t.geometry.stroke.control_border;
 
     move |_, status| {
         use toggler_widget::Status;
-        let (track, knob, text_color) = match status {
-            Status::Active { is_toggled } => {
-                if is_toggled {
-                    (colors.on, colors.on_content, on.primary)
-                } else {
-                    (colors.off, colors.off_content, on.primary)
-                }
+        let c = colors;
+        let (track, knob, track_border, text_color) = match status {
+            Status::Active { is_toggled: true } => (c.on, c.on_content, c.on, c.label),
+            Status::Active { is_toggled: false } => (c.off, c.off_content, c.off_border, c.label),
+            Status::Hovered { is_toggled: true } => {
+                (c.on_hovered, c.on_content, c.on_hovered, c.label)
             }
-            Status::Hovered { is_toggled } => {
-                if is_toggled {
-                    (colors.on_hovered, colors.on_content, on.primary)
-                } else {
-                    (colors.off_hovered, colors.off_content, on.primary)
-                }
+            Status::Hovered { is_toggled: false } => {
+                (c.off_hovered, c.off_content, c.off_border, c.label)
             }
             Status::Disabled { .. } => (
-                colors.disabled_bg,
-                colors.disabled_content,
-                colors.disabled_content,
+                c.disabled_bg,
+                c.disabled_content,
+                c.disabled_bg,
+                c.disabled_content,
             ),
         };
         toggler_widget::Style {
             background: Background::Color(track.into_iced()),
-            background_border_width: 0.0,
-            background_border_color: Color::TRANSPARENT,
+            background_border_width: border_width,
+            background_border_color: track_border.into_iced(),
             foreground: Background::Color(knob.into_iced()),
             foreground_border_width: 0.0,
-            foreground_border_color: Color::TRANSPARENT,
+            foreground_border_color: iced::Color::TRANSPARENT,
             text_color: Some(text_color.into_iced()),
-            // `None` draws a perfectly round toggler — everything is a pill.
-            border_radius: None,
+            border_radius: Some(radius.into()),
             padding_ratio: 0.1,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use saola_tokens::Mode;
+
+    #[test]
+    fn checkbox_off_is_the_rest_control_and_on_is_active() {
+        for t in [Theme::classic(Mode::Light), Theme::index(Mode::Light)] {
+            for cx in [Chrome::Shell, Chrome::Window] {
+                let g = t.ground(cx);
+                let f = checkbox(&t, cx);
+                let th = iced::Theme::Dark;
+                let off = f(&th, checkbox_widget::Status::Active { is_checked: false });
+                assert_eq!(
+                    off.background,
+                    Background::Color(g.control.rest.into_iced())
+                );
+                assert_eq!(off.border.color, g.control.border.into_iced());
+                assert_eq!(off.border.width, t.geometry.stroke.checkbox_border);
+                let on = f(&th, checkbox_widget::Status::Active { is_checked: true });
+                assert_eq!(
+                    on.background,
+                    Background::Color(g.interaction.active.into_iced())
+                );
+                assert_eq!(on.icon_color, g.interaction.on_active.into_iced());
+            }
         }
     }
 }

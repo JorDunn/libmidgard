@@ -1,7 +1,8 @@
 //! Radio button style: [`radio`].
 //!
-//! Follows the [`crate::style::toggles`] pattern literally — **off = ivory/
-//! fill (rest)**, **on = terracotta (active), ivory dot** — reusing the
+//! Follows the [`crate::style::toggles`] pattern literally — **off = the
+//! rest control**, **on = `interaction.active` with an `on_active` dot** —
+//! reusing the
 //! exact same [`super::toggles::toggle_colors`] recipe checkbox and toggler
 //! use, since a radio button is the same off/on split again, just drawn
 //! circular instead of square/pill.
@@ -21,7 +22,8 @@
 // checkbox/toggler (see `toggles.rs`), so it's aliased on import.
 use iced::widget::radio as radio_widget;
 use iced::Background;
-use saola_tokens::{Surface, Theme};
+use saola_tokens::resolved::Theme;
+use saola_tokens::Chrome;
 
 use super::toggles::toggle_colors;
 use crate::convert::ColorExt;
@@ -29,13 +31,15 @@ use crate::convert::ColorExt;
 /// A radio button — one option in a single-choice group (e.g. concept 9d's
 /// Ascending/Descending rows). Unselected = the rest fill with no dot
 /// (iced only draws the dot when `is_selected`, so `dot_color` is inert in
-/// that state); selected = terracotta with an ivory dot. Hover steps
-/// through the fill roles, exactly like checkbox/toggler.
+/// that state); selected = `interaction.active` with an `on_active` dot.
+/// Hover steps exactly like checkbox/toggler; the ring is
+/// `stroke.checkbox_border` wide ("Checkbox and radio ring").
 pub fn radio(
     t: &Theme,
-    s: Surface,
+    cx: Chrome,
 ) -> impl Fn(&iced::Theme, radio_widget::Status) -> radio_widget::Style + Clone {
-    let colors = toggle_colors(t, s);
+    let colors = toggle_colors(t, cx);
+    let border_width = t.geometry.stroke.checkbox_border;
 
     move |_, status| {
         use radio_widget::Status;
@@ -58,7 +62,7 @@ pub fn radio(
         radio_widget::Style {
             background: Background::Color(background.into_iced()),
             dot_color: dot_color.into_iced(),
-            border_width: 1.0,
+            border_width,
             border_color: border_color.into_iced(),
             text_color: None,
         }
