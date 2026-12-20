@@ -14,11 +14,16 @@
 //! then the selection and theme are read once, resolved, and compared with
 //! the last theme, so a save that changes nothing emits nothing.
 //!
+//! The watcher only reads. Writing the system `color-scheme`, so GTK and Qt
+//! apps follow a Saola light/dark switch, is the [`system`] module's job,
+//! and only the code that saves a new mode calls it.
+//!
 //! The crate has no iced dependency, so a daemon or an exporter can follow
 //! the theme too. Path, selection and loading rules all come from
 //! `saola-tokens`.
 
 mod portal;
+pub mod system;
 mod watcher;
 
 use std::path::PathBuf;
