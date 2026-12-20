@@ -29,7 +29,7 @@
 //!   condition is therefore not met — the Style exposes neither.
 //!
 //! So a Saola table style is exactly "what color are the hairlines": the
-//! surface's `divider` role on both axes, the same role
+//! ground's `rule.hairline` on both axes, the same role
 //! [`crate::style::rule::rest`] reads.
 //!
 //! ## The iced 0.14.2 consumption gap (verified, load-bearing)
@@ -42,22 +42,23 @@
 //! release.) With `Theme = iced::Theme` the drawn separators therefore
 //! always come from `table::default`, i.e.
 //! `extended_palette().background.strong.color` — for a Saola app theme
-//! ([`crate::convert::to_iced_theme`], background = ink) that is ink
-//! OKLCH-lightened by 0.15: inside the identity's neighborhood on ink, but
-//! not the `divider` token, and visibly too heavy on a paper window.
+//! ([`crate::convert::to_iced_theme`], background = `surface.base`) that
+//! is the base OKLCH-shifted by 0.15: near the ground, but not the
+//! `rule.hairline` role, and visibly too heavy on a light window.
 //!
 //! Until an iced release ships the builder, consumers control the
 //! *geometry* (`.separator_x(0.0)` for the row idiom's "no vertical
-//! rules", `.separator_y(sizes.hairline)`) and inherit the derived color.
+//! rules", `.separator_y(geometry.stroke.hairline)`) and inherit the
+//! derived color.
 //! [`rest`] is the canonical recipe, ready to hand to `.style(...)` the
 //! moment it exists — its closure shape (`impl Fn(&iced::Theme) -> Style`)
 //! matches the catalog's `StyleFn` exactly.
 //!
 //! ```
-//! use saola_theme::{style, Surface, Theme};
+//! use saola_theme::{style, Chrome, Theme};
 //!
-//! let t = Theme::saola();
-//! let table_style = style::table::rest(&t, Surface::Paper);
+//! let t = Theme::default();
+//! let table_style = style::table::rest(&t, Chrome::Window);
 //! // The closure ignores the iced theme (every Saola helper does — the
 //! // tokens were copied in above), so any variant demonstrates it.
 //! let _hairlines: iced::widget::table::Style = table_style(&iced::Theme::Light);
@@ -65,21 +66,22 @@
 
 use iced::widget::table::Style;
 use iced::Background;
-use saola_tokens::{Surface, Theme};
+use saola_tokens::resolved::Theme;
+use saola_tokens::Chrome;
 
 use crate::convert::ColorExt;
 
-/// A table's separator hairlines at rest: the surface's `divider` role on
+/// A table's separator hairlines at rest: the ground's `rule.hairline` on
 /// both axes — vertical column rules (`separator_x`) and horizontal row
 /// rules (`separator_y`) alike. Thickness (including turning an axis off
 /// with `0.0`) belongs to the widget's `.separator_x(..)`/`.separator_y(..)`
 /// builders, not the style; the Saola row idiom is
-/// `.separator_x(0.0).separator_y(t.sizes.hairline)`.
+/// `.separator_x(0.0).separator_y(t.geometry.stroke.hairline)`.
 ///
 /// See the module docs for why no widget can consume this closure on
 /// iced_widget 0.14.2 yet.
-pub fn rest(t: &Theme, s: Surface) -> impl Fn(&iced::Theme) -> Style + Clone {
-    let divider = t.on(s).divider.into_iced();
+pub fn rest(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let divider = t.ground(cx).rule.hairline.into_iced();
 
     move |_| Style {
         separator_x: Background::Color(divider),

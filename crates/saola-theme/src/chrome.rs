@@ -2,9 +2,9 @@
 //!
 //! Saola runs on niri, which draws **no server-side decorations**, so every
 //! ordinary window paints its own chrome: the rounded
-//! [`style::container::window`] frame (ivory by default, ink when the user
-//! prefers it — style guide §2), the
-//! [`saola_tokens::Sizes::window_header`] title bar (title, close pill), and
+//! [`style::container::window`] frame (the window ground of the theme's
+//! current mode), the
+//! [`saola_tokens::resolved::Sizes::window_header`] title bar (title, close pill), and
 //! the invisible interactive move/resize regions. This module is the shared
 //! home of what its consumers grew independently — saola-files'
 //! `src/ui/window.rs` (the first *ordinary* window in the desktop: full
@@ -44,7 +44,9 @@ use iced::{alignment, mouse, window, Element, Fill, Length};
 
 use crate::convert::{self, ColorExt};
 use crate::icon::{self, Icon};
-use crate::{style, Surface, Theme};
+use saola_tokens::resolved::TypeRole;
+
+use crate::{style, Chrome, Theme};
 
 /// Thickness of the invisible resize strips along each window edge.
 ///
@@ -278,10 +280,10 @@ pub fn with_resize_grips<'a, M: Clone + 'a>(
 /// The `sizes.window_header` (46 px) title bar: a drag surface with the
 /// window title on the left and the close pill on the right.
 ///
-/// `s` is the surface of the window this bar sits on, and must match the one
-/// given to [`window_frame`] — the title, the close glyph, and the pill's
-/// hover fill all resolve through `Theme::on(s)`, so passing the wrong one
-/// paints ink chrome on an ink window.
+/// `cx` is the chrome of the window this bar sits on, and must match the
+/// one given to [`window_frame`] — the title, the close glyph, and the
+/// pill's hover fill all resolve through `Theme::ground(cx)`. An ordinary
+/// window passes [`Chrome::Window`].
 ///
 /// - Pressing anywhere on the bar's background sends `on_drag` (the
 ///   consumer starts an interactive move — `window::drag`).
@@ -309,7 +311,7 @@ pub fn with_resize_grips<'a, M: Clone + 'a>(
 /// horizontal inset (see that constant).
 pub fn window_header<'a, M: Clone + 'a>(
     t: &Theme,
-    s: Surface,
+    cx: Chrome,
     title: &'a str,
     on_close: M,
     on_drag: M,
@@ -318,9 +320,9 @@ pub fn window_header<'a, M: Clone + 'a>(
     let close = button(icon::icon(
         Icon::X,
         t.sizes.icon_row,
-        t.on(s).primary.into_iced(),
+        t.ground(cx).text.primary.into_iced(),
     ))
-    .style(style::button::bare(t, s))
+    .style(style::button::bare(t, cx))
     // 6 px above/below the 16 px glyph makes the 28 px pill saola-files
     // shipped; 12 px keeps the pill's hit zone comfortably wider than the
     // glyph.
@@ -330,8 +332,8 @@ pub fn window_header<'a, M: Clone + 'a>(
     let header_row = row![
         text(title)
             .font(convert::ui_font(t))
-            .size(t.typography.size.body)
-            .color(t.on(s).secondary.into_iced()),
+            .size(t.typography.role(TypeRole::Body).size)
+            .color(t.ground(cx).text.secondary.into_iced()),
         Space::new().width(Fill),
         close,
     ]
@@ -352,14 +354,14 @@ pub fn window_header<'a, M: Clone + 'a>(
     }
 }
 
-/// The window frame: the [`style::container::window`] surface (24 px radius,
-/// 2 px border, window shadow) wrapping `header` above `content`, filling
-/// the window.
+/// The window frame: the [`style::container::window`] surface
+/// (`radius.window`, the ground's window elevation) wrapping `header`
+/// above `content`, filling the window.
 ///
-/// `s` picks the window's ground — `Surface::Paper` for the ivory window the
-/// style guide ships as the default, `Surface::Ink` for the dark one it
-/// offers as a user preference. Pass the same `s` to [`window_header`] so
-/// the title bar's text and close pill match the frame under them.
+/// `cx` picks the ground — [`Chrome::Window`] for an ordinary window; the
+/// theme's mode decides whether it is light or dark. Pass the same `cx` to
+/// [`window_header`] so the title bar's text and close pill match the frame
+/// under them.
 ///
 /// `header` is normally [`window_header`]; it is a parameter rather than
 /// built in place so a consumer can extend the bar (extra pills next to
@@ -367,12 +369,12 @@ pub fn window_header<'a, M: Clone + 'a>(
 /// [`with_resize_grips`] over the result for a resizable window.
 pub fn window_frame<'a, M: 'a>(
     t: &Theme,
-    s: Surface,
+    cx: Chrome,
     header: Element<'a, M>,
     content: Element<'a, M>,
 ) -> Element<'a, M> {
     container(column![header, content].width(Fill).height(Fill))
-        .style(style::container::window(t, s))
+        .style(style::container::window(t, cx))
         .width(Fill)
         .height(Fill)
         .into()
@@ -394,10 +396,10 @@ pub fn window_frame<'a, M: 'a>(
 /// saola-panel first, then saola-files and saola-capture verbatim):
 /// `decorations: false, transparent: true` on the window is **not enough**.
 /// Without a transparent clear color, iced clears the whole surface to
-/// [`crate::to_iced_theme`]'s `background` (`palette.ink`) before drawing
-/// anything, so the corners outside the frame's 24 px radius render as
-/// square ink wedges — and any translucent surface composites against
-/// opaque ink instead of true Wayland transparency. saola-capture caught
+/// [`crate::to_iced_theme`]'s `background` (`surface.base`) before drawing
+/// anything, so the corners outside the frame's radius render as square
+/// wedges — and any translucent surface composites against an opaque
+/// ground instead of true Wayland transparency. saola-capture caught
 /// the layer-shell version of this live, by `grim`-sampling a pixel a full
 /// second after a capture flash should have faded to nothing and finding a
 /// permanent ink rectangle covering the output. Both flags together —
@@ -505,7 +507,7 @@ mod tests {
 
     #[test]
     fn transparent_clear_only_touches_the_background() {
-        let theme = crate::to_iced_theme(&Theme::saola());
+        let theme = crate::to_iced_theme(&Theme::default(), Chrome::Window);
         let style = transparent_clear(&theme);
         assert_eq!(style.background_color, iced::Color::TRANSPARENT);
         // Everything else stays whatever the theme's default is.

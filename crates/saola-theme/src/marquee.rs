@@ -3,9 +3,10 @@
 //! Ported from saola-panel's `modules/window_title.rs` (its `Marquee` widget
 //! plus the pure `phase_at` / `offset_at` / `window_width` helpers), which
 //! kept it downstream only because the marquee tokens did not exist in the
-//! pinned saola-theme release. They do now — `motion.marquee_dwell` (2000 ms)
-//! and `motion.marquee_speed` (24.0 px/s) — so [`marquee`] reads them from
-//! [`Theme`] instead of the panel's local constants.
+//! pinned saola-theme release. They do now — the theme's `motion.marquee`
+//! (dwell 2000 ms, 24.0 px/s, or `Truncate` under reduced motion) — so
+//! [`marquee`] reads them from [`Theme`] instead of the panel's local
+//! constants.
 //!
 //! §5's motion: dwell at the head, sweep left at the token rate until the
 //! tail is fully visible, dwell, sweep back, repeat. Translation only — no
@@ -14,8 +15,8 @@
 //! # Pure mechanism, no styling
 //!
 //! The widget draws *only* text, in a colour and size the consumer already
-//! resolved from tokens (the panel passes `typography.size.bar` and
-//! `on_ink.secondary` for the focused-window title; another module may
+//! resolved from tokens (the panel passes the `bar` type role's size and
+//! the shell's `text.secondary` for the focused-window title; another module may
 //! legitimately pass another role) — it introduces no styling of its own.
 //!
 //! # The animation is split in two
@@ -72,17 +73,20 @@ use iced::advanced::{layout, mouse, renderer, Layout, Widget};
 use iced::alignment;
 use iced::widget::text::Wrapping;
 use iced::{Color, Element, Length, Pixels, Point, Rectangle, Size};
-use saola_tokens::Theme;
+use saola_tokens::resolved::{Marquee as MarqueeMotion, Theme, BEHAVIOUR};
 
 /// A marquee for `content`, `elapsed` into its current run.
 ///
 /// Matches the panel's call site: the consumer resolves the text's size and
-/// colour from tokens itself (`typography.size.bar` / `on_ink.secondary` for
-/// the window title), owns the `max_chars` budget, and drives `elapsed` from
-/// its own gated tick subscription (see the module docs). The two §5 motion
-/// values — dwell and sweep rate — come from `t.motion.marquee_dwell` /
-/// `t.motion.marquee_speed`, which is the one reason this constructor takes
-/// a [`Theme`] at all.
+/// colour from the theme itself (the `bar` type role / `text.secondary`
+/// for the window title), owns the `max_chars` budget, and drives `elapsed`
+/// from its own gated tick subscription (see the module docs). The two §5
+/// motion values — dwell and sweep rate — come from `t.motion.marquee`,
+/// which is the one reason this constructor takes a [`Theme`] at all.
+///
+/// Under reduced motion the resolver sets `motion.marquee` to `Truncate`;
+/// the marquee then gets a sweep rate of zero, which parks it at the head
+/// of the text (no movement), clipped to its window.
 ///
 /// Turn the result into an [`Element`] with `.into()`.
 pub fn marquee<'a>(
@@ -93,14 +97,18 @@ pub fn marquee<'a>(
     size: f32,
     color: Color,
 ) -> Marquee<'a> {
+    let (speed, dwell) = match t.motion.marquee {
+        MarqueeMotion::Scroll { speed, dwell } => (speed, dwell),
+        MarqueeMotion::Truncate => (0.0, BEHAVIOUR.marquee_dwell),
+    };
     Marquee {
         content,
         max_chars,
         size,
         color,
         elapsed,
-        dwell: Duration::from_millis(u64::from(t.motion.marquee_dwell)),
-        speed: t.motion.marquee_speed,
+        dwell: Duration::from_millis(u64::from(dwell)),
+        speed,
     }
 }
 
@@ -229,17 +237,17 @@ pub struct Marquee<'a> {
     /// The window's width, in characters (see [`window_width`]).
     max_chars: usize,
     /// The text size, passed in rather than read here: this widget resolves
-    /// no tokens of its own (the panel passes `typography.size.bar`).
+    /// no tokens of its own (the panel passes the `bar` type role's size).
     size: f32,
     /// The text colour, already converted — same reasoning as `size` (the
-    /// panel passes `on_ink.secondary`).
+    /// panel passes the shell's `text.secondary`).
     color: Color,
     /// How long the current run has been going; turned into pixels by
     /// [`offset_at`] in `draw`, once the travel distance is known.
     elapsed: Duration,
-    /// `motion.marquee_dwell`, resolved by [`marquee`].
+    /// The dwell of `motion.marquee`, resolved by [`marquee`].
     dwell: Duration,
-    /// `motion.marquee_speed`, resolved by [`marquee`].
+    /// The sweep rate of `motion.marquee`, resolved by [`marquee`].
     speed: f32,
 }
 
@@ -397,14 +405,36 @@ mod tests {
 
     #[test]
     fn the_tokens_are_the_section_5_values() {
-        let t = Theme::saola();
-        assert_eq!(u128::from(t.motion.marquee_dwell), DWELL.as_millis());
-        assert_eq!(t.motion.marquee_speed, SPEED);
+        assert_eq!(u128::from(BEHAVIOUR.marquee_dwell), DWELL.as_millis());
+        assert_eq!(BEHAVIOUR.marquee_speed, SPEED);
+    }
+
+    #[test]
+    fn reduced_motion_parks_the_marquee() {
+        let file = saola_tokens::ThemeFile::from_toml_str(saola_tokens::resolved::CLASSIC_TOML)
+            .expect("Classic loads");
+        let t = Theme::resolve(
+            &file,
+            saola_tokens::ResolveOptions {
+                mode: saola_tokens::Mode::Light,
+                reduce_motion: true,
+            },
+        )
+        .expect("Classic resolves");
+        let widget = marquee(
+            &t,
+            "a long overflowing title",
+            at(3.0),
+            5,
+            13.0,
+            Color::WHITE,
+        );
+        assert_eq!(widget.speed, 0.0);
     }
 
     #[test]
     fn the_constructor_reads_dwell_and_speed_from_the_theme() {
-        let t = Theme::saola();
+        let t = Theme::classic(saola_tokens::Mode::Light);
         let widget = marquee(
             &t,
             "a long overflowing title",
@@ -571,7 +601,7 @@ mod tests {
 
     #[test]
     fn a_degenerate_speed_parks_rather_than_dividing_by_it() {
-        // Not reachable from `Theme::saola()`, but a TOML override could
+        // Not reachable from `Theme::classic(saola_tokens::Mode::Light)`, but a TOML override could
         // hold a zero or negative rate, and the answer to "sweep at no
         // speed" is the same parked head dwell as "nothing to sweep" — never
         // a division by zero propagating into a draw offset.

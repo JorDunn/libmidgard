@@ -43,8 +43,8 @@
 //! the same icon in two different tints (e.g. ivory at rest vs. terracotta
 //! live) rasterizes and caches each tint independently rather than fighting
 //! over one cached bitmap. Concretely: call sites never set a color inside
-//! an SVG file — they always pass a `theme.on(Surface)....` role (or
-//! `theme.palette.accent`), converted with
+//! an SVG file — they always pass a `theme.ground(chrome)....` role (such
+//! as `text.primary` or `interaction.active`), converted with
 //! [`crate::convert::ColorExt::into_iced`], as this module's `color`
 //! argument.
 //!
@@ -433,8 +433,9 @@ impl Icon {
 /// `theme.sizes.icon_bar` for a panel bar, `theme.sizes.icon_row` for a
 /// list row, `theme.sizes.icon_bare` for a bare-icon menu — never a literal
 /// number. `color` is likewise always a theme role — a
-/// `theme.on(Surface).primary`/`.secondary`/etc, or `theme.palette.accent`
-/// for the terracotta "live" treatment — converted to [`iced::Color`] with
+/// `theme.ground(chrome).text.primary`/`.secondary`/etc, or
+/// `interaction.active` for the "live" treatment — converted to
+/// [`iced::Color`] with
 /// [`crate::convert::ColorExt::into_iced`] before it reaches this function.
 ///
 /// See the module doc comment for exactly how `color` ends up as the pixels
@@ -696,12 +697,15 @@ mod tests {
     /// asset must have the theme's stroke width baked in at authoring time —
     /// nothing at the call site enforces that, so this test is what actually
     /// guards the invariant. The needle is built from
-    /// [`saola_tokens::Sizes::icon_stroke`] itself, so the token and the
-    /// assets can't drift apart without this failing. The [`SOLID`] assets
+    /// Classic's `geometry.stroke.icon` (v1's `icon_stroke`) itself, so the
+    /// token and the assets can't drift apart without this failing. The [`SOLID`] assets
     /// have no stroke at all and are deliberately not walked here.
     #[test]
     fn every_asset_bakes_in_the_theme_stroke_width() {
-        let stroke = crate::Theme::saola().sizes.icon_stroke;
+        let stroke = crate::Theme::classic(saola_tokens::Mode::Light)
+            .geometry
+            .stroke
+            .icon;
         let needle = format!("stroke-width=\"{stroke}\"");
         for icon in stroke_only() {
             let source = std::str::from_utf8(icon.bytes())

@@ -12,6 +12,9 @@
 //! (`use iced::widget::text as text_widget;`), the same treatment
 //! CLAUDE.md prescribes for the `checkbox` module/function clash.
 //!
+//! Each constructor reads its size and font from one type role and its
+//! color from one role of the ground of the given [`Chrome`].
+//!
 //! Roles deliberately *not* here: display/heading text (one-off enough
 //! that the triple is the clearer spelling), and anything colored by a
 //! wrapping button's style — a label inside a [`crate::style::button`]
@@ -21,94 +24,84 @@
 use iced::widget::text as text_widget;
 use iced::widget::text::IntoFragment;
 use iced::widget::Text;
-use saola_tokens::{Surface, Theme};
+use saola_tokens::resolved::{Theme, TypeRole};
+use saola_tokens::{Chrome, Color};
 
-use crate::convert::{mono_font_medium, ui_font_regular, ColorExt};
+use crate::convert::{font, ColorExt};
 
-/// Body copy: `size.body` regular UI text in the full-emphasis `primary`
-/// role.
-pub fn body<'a>(t: &Theme, s: Surface, content: impl IntoFragment<'a>) -> Text<'a> {
+/// A type role's size and font in `color`.
+fn role_text<'a>(
+    t: &Theme,
+    role: TypeRole,
+    color: Color,
+    content: impl IntoFragment<'a>,
+) -> Text<'a> {
     text_widget(content)
-        .size(t.typography.size.body)
-        .font(ui_font_regular(t))
-        .color(t.on(s).primary.into_iced())
-}
-
-/// Supporting copy: `size.secondary` regular UI text in the `secondary`
-/// role — the detail line under a title, a status readout.
-pub fn secondary<'a>(t: &Theme, s: Surface, content: impl IntoFragment<'a>) -> Text<'a> {
-    text_widget(content)
-        .size(t.typography.size.secondary)
-        .font(ui_font_regular(t))
-        .color(t.on(s).secondary.into_iced())
-}
-
-/// A label/annotation: `size.label` mono-medium text in the `tertiary`
-/// role — section headings ([`crate::widget::section_label`] wraps this),
-/// keycap-adjacent captions, technical annotations. iced has no
-/// letter-spacing; the uppercase treatment is the caller's string.
-pub fn label<'a>(t: &Theme, s: Surface, content: impl IntoFragment<'a>) -> Text<'a> {
-    text_widget(content)
-        .size(t.typography.size.label)
-        .font(mono_font_medium(t))
-        .color(t.on(s).tertiary.into_iced())
-}
-
-/// Metadata: `size.meta` regular UI text in the `tertiary` role (style guide
-/// §3 "Metadata Sans 400 · 11.5–12px") — counts, sizes and readouts in
-/// ambient chrome such as [`crate::widget::status_bar`]. IBM Plex figures
-/// are already tabular, so counting values need no extra feature.
-pub fn meta<'a>(t: &Theme, s: Surface, content: impl IntoFragment<'a>) -> Text<'a> {
-    text_widget(content)
-        .size(t.typography.size.meta)
-        .font(ui_font_regular(t))
-        .color(t.on(s).tertiary.into_iced())
-}
-
-/// A hint: `size.secondary` regular UI text in the placeholder-level
-/// `quaternary` role — inline guidance quiet enough to ignore
-/// (saola-lockscreen's input placeholder is the reference use of
-/// `quaternary`).
-pub fn hint<'a>(t: &Theme, s: Surface, content: impl IntoFragment<'a>) -> Text<'a> {
-    text_widget(content)
-        .size(t.typography.size.secondary)
-        .font(ui_font_regular(t))
-        .color(t.on(s).quaternary.into_iced())
-}
-
-/// Error copy: `size.body` regular UI text in the per-surface accent text
-/// color — `accent_light` on ink, `accent_dark` on paper, per style guide
-/// §1 ("accent-light — accent-coloured text on ink only: hints, error
-/// copy, prompt highlights").
-///
-/// There is no danger color in this system: **severity is carried by the
-/// wording**, not by a red (saola-lockscreen `reveal.rs`, verbatim). If the
-/// message needs to read as more than emphasized text, change the sentence.
-pub fn error<'a>(t: &Theme, s: Surface, content: impl IntoFragment<'a>) -> Text<'a> {
-    let color = match s {
-        Surface::Ink => t.palette.accent_light,
-        Surface::Paper => t.palette.accent_dark,
-    };
-    text_widget(content)
-        .size(t.typography.size.body)
-        .font(ui_font_regular(t))
+        .size(t.typography.role(role).size)
+        .font(font(t, role))
         .color(color.into_iced())
+}
+
+/// Body copy: the `body` type role in `text.primary`.
+pub fn body<'a>(t: &Theme, cx: Chrome, content: impl IntoFragment<'a>) -> Text<'a> {
+    role_text(t, TypeRole::Body, t.ground(cx).text.primary, content)
+}
+
+/// Supporting copy: the `secondary` type role in `text.secondary` — the
+/// detail line under a title, a status readout.
+pub fn secondary<'a>(t: &Theme, cx: Chrome, content: impl IntoFragment<'a>) -> Text<'a> {
+    role_text(t, TypeRole::Secondary, t.ground(cx).text.secondary, content)
+}
+
+/// A label/annotation: the `label` type role in `text.tertiary` — section
+/// headings ([`crate::widget::section_label`] wraps this), keycap-adjacent
+/// captions, technical annotations. iced has no letter-spacing; this
+/// constructor applies no case transform (`section_label` does).
+pub fn label<'a>(t: &Theme, cx: Chrome, content: impl IntoFragment<'a>) -> Text<'a> {
+    role_text(t, TypeRole::Label, t.ground(cx).text.tertiary, content)
+}
+
+/// Metadata: the `meta` type role in `text.tertiary` — counts, sizes and
+/// readouts in ambient chrome such as [`crate::widget::status_bar`]. IBM
+/// Plex figures are already tabular, so counting values need no extra
+/// feature.
+pub fn meta<'a>(t: &Theme, cx: Chrome, content: impl IntoFragment<'a>) -> Text<'a> {
+    role_text(t, TypeRole::Meta, t.ground(cx).text.tertiary, content)
+}
+
+/// A hint: the `secondary` type role in `interaction.accent_text` (spec
+/// section 6.2) — inline guidance and prompt highlights.
+pub fn hint<'a>(t: &Theme, cx: Chrome, content: impl IntoFragment<'a>) -> Text<'a> {
+    role_text(
+        t,
+        TypeRole::Secondary,
+        t.ground(cx).interaction.accent_text,
+        content,
+    )
+}
+
+/// Error copy: the `body` type role in `status.danger` (spec section 6.2).
+/// The color marks the copy as an error; the wording still carries the
+/// severity — write the sentence so it reads right without the color.
+pub fn error<'a>(t: &Theme, cx: Chrome, content: impl IntoFragment<'a>) -> Text<'a> {
+    role_text(t, TypeRole::Body, t.ground(cx).status.danger, content)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use saola_tokens::Mode;
 
     /// The role constructors accept every fragment shape iced's own `text`
     /// does — `&str`, `String`, and a displayable value via `.to_string()`.
     #[test]
     fn roles_accept_common_fragments() {
-        let t = Theme::saola();
-        let _: Text<'_> = body(&t, Surface::Ink, "borrowed");
-        let _: Text<'_> = secondary(&t, Surface::Paper, String::from("owned"));
-        let _: Text<'_> = label(&t, Surface::Paper, format!("{:>3}%", 87));
-        let _: Text<'_> = hint(&t, Surface::Ink, "Press Enter");
-        let _: Text<'_> = meta(&t, Surface::Paper, "12 items");
-        let _: Text<'_> = error(&t, Surface::Ink, "That password wasn't right");
+        let t = Theme::classic(Mode::Light);
+        let _: Text<'_> = body(&t, Chrome::Shell, "borrowed");
+        let _: Text<'_> = secondary(&t, Chrome::Window, String::from("owned"));
+        let _: Text<'_> = label(&t, Chrome::Window, format!("{:>3}%", 87));
+        let _: Text<'_> = hint(&t, Chrome::Shell, "Press Enter");
+        let _: Text<'_> = meta(&t, Chrome::Window, "12 items");
+        let _: Text<'_> = error(&t, Chrome::Shell, "That password wasn't right");
     }
 }

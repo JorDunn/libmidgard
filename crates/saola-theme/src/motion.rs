@@ -1,6 +1,8 @@
-//! Motion math over the `motion.*` tokens — pure `std` arithmetic, no iced.
+//! Motion math over the theme's motion and Saola's fixed behaviour timings
+//! — pure `std` arithmetic, no iced.
 //!
-//! The token crate stores durations as plain milliseconds ([`saola_tokens::Motion`])
+//! The token crate stores durations as plain milliseconds
+//! ([`saola_tokens::resolved::Motion`], [`saola_tokens::BEHAVIOUR`])
 //! and deliberately carries no math; iced carries no subtree opacity or
 //! animation curves. That left every consumer re-deriving the same three
 //! pieces of arithmetic from the tokens — a clamped progress fraction
@@ -16,7 +18,7 @@
 
 use std::time::Duration;
 
-use saola_tokens::Theme;
+use saola_tokens::resolved::{Theme, BEHAVIOUR};
 
 /// `elapsed / duration_ms`, clamped to `0.0..=1.0` — the progress fraction
 /// every animation here is built from. A zero `duration_ms` (a pathological
@@ -44,39 +46,39 @@ pub fn ease_out(f: f32) -> f32 {
 }
 
 /// A toast's opacity at `elapsed`: the style guide §5 three-phase envelope —
-/// fade in over `motion.toast_in`, hold at `1.0` for `motion.toast_idle`,
+/// fade in over `motion.toast_in`, hold at `1.0` for `BEHAVIOUR.toast_idle`,
 /// fade out over `motion.toast_out`, then stay at `0.0` (the consumer
-/// removes the toast at `motion.toast_total`; a straggling frame after that
+/// removes the toast at [`toast_total`]; a straggling frame after that
 /// renders as fully transparent, not a flash).
 ///
 /// Pair the result with [`crate::style::container::notification_card`] for
 /// the card chrome and [`crate::convert::ColorExt::with_opacity`] for the
 /// content painted inside it.
 pub fn toast_alpha(t: &Theme, elapsed: Duration) -> f32 {
-    toast_alpha_over(t, t.motion.toast_idle, elapsed)
+    toast_alpha_over(t, BEHAVIOUR.toast_idle, elapsed)
 }
 
 /// [`toast_alpha`] generalized over the rest span: `rest_ms` replaces
-/// `motion.toast_idle` as the hold phase's length, while the fade-in
+/// `BEHAVIOUR.toast_idle` as the hold phase's length, while the fade-in
 /// (`motion.toast_in`) and fade-out (`motion.toast_out`) stay theme-fixed.
 ///
-/// `motion.toast_idle` is the *default* toast's rest span, not the only
+/// `BEHAVIOUR.toast_idle` is the *default* toast's rest span, not the only
 /// one — a `Notify` call carries its own `expire_timeout`, and that value,
 /// not the theme's default, is the rest span this function should be fed.
 ///
 /// The entrance eases out ([`ease_out`]); the exit stays linear (style
 /// guide §5, line ~307: "fade to 0, linear").
 pub fn toast_alpha_over(t: &Theme, rest_ms: u32, elapsed: Duration) -> f32 {
-    let in_dur = Duration::from_millis(t.motion.toast_in.into());
+    let in_dur = Duration::from_millis(t.motion.toast_in.duration.into());
     let idle_dur = Duration::from_millis(rest_ms.into());
 
     if elapsed < in_dur {
-        ease_out(fraction(elapsed, t.motion.toast_in))
+        ease_out(fraction(elapsed, t.motion.toast_in.duration))
     } else if elapsed < in_dur + idle_dur {
         1.0
     } else {
         let fade_elapsed = elapsed.saturating_sub(in_dur + idle_dur);
-        1.0 - fraction(fade_elapsed, t.motion.toast_out)
+        1.0 - fraction(fade_elapsed, t.motion.toast_out.duration)
     }
 }
 
@@ -84,7 +86,7 @@ pub fn toast_alpha_over(t: &Theme, rest_ms: u32, elapsed: Duration) -> f32 {
 /// countdown, shaped from the same phase boundaries as [`toast_alpha`] but
 /// inverted for "remaining life" instead of "opacity" — `1.0` (full) while
 /// the toast is still arriving (`motion.toast_in`; nothing to count down
-/// yet), draining linearly to `0.0` across `motion.toast_idle` (the
+/// yet), draining linearly to `0.0` across `BEHAVIOUR.toast_idle` (the
 /// countdown proper — the fraction of visible time left), then staying at
 /// `0.0` through `motion.toast_out` (the toast is already expired and
 /// fading away, so the rule has nothing left to show — consistent with
@@ -97,16 +99,16 @@ pub fn toast_alpha_over(t: &Theme, rest_ms: u32, elapsed: Duration) -> f32 {
 /// full to empty as the toast ages, the same clamped-progress idiom
 /// [`toast_alpha`] uses for opacity.
 pub fn life_fraction(t: &Theme, elapsed: Duration) -> f32 {
-    life_fraction_over(t, t.motion.toast_idle, elapsed)
+    life_fraction_over(t, BEHAVIOUR.toast_idle, elapsed)
 }
 
 /// [`life_fraction`] generalized over the rest span: `rest_ms` replaces
-/// `motion.toast_idle` as the countdown's length, matching
+/// `BEHAVIOUR.toast_idle` as the countdown's length, matching
 /// [`toast_alpha_over`]'s `rest_ms`. Feed both the same `rest_ms` (a
 /// `Notify` call's own `expire_timeout`) so the card's fade and its life
 /// rule stay in step.
 pub fn life_fraction_over(t: &Theme, rest_ms: u32, elapsed: Duration) -> f32 {
-    let in_dur = Duration::from_millis(t.motion.toast_in.into());
+    let in_dur = Duration::from_millis(t.motion.toast_in.duration.into());
     let idle_dur = Duration::from_millis(rest_ms.into());
 
     if elapsed < in_dur {
@@ -120,8 +122,10 @@ pub fn life_fraction_over(t: &Theme, rest_ms: u32, elapsed: Duration) -> f32 {
 }
 
 /// A breathing dot's opacity at `elapsed`: a cosine sweep between
-/// `motion.breathe_min_opacity` and `1.0`, one full breath (dim → bright →
-/// dim) per `motion.breathe` ms, looping. Feed the result to
+/// `motion.breathe.floor` and `1.0`, one full breath (dim → bright → dim)
+/// per `motion.breathe.period` ms, looping. The resolver already picked
+/// the curve: `BEHAVIOUR.breathe` normally, the gentler
+/// `BEHAVIOUR.breathe_reduced` under reduced motion. Feed the result to
 /// [`crate::style::container::status_dot`] as its `breath` argument for the
 /// two running session states (the other three pass `1.0`).
 ///
@@ -138,13 +142,20 @@ pub fn life_fraction_over(t: &Theme, rest_ms: u32, elapsed: Duration) -> f32 {
 ///   smoothly — a constant-rate ramp reverses direction instantly at each
 ///   end, which the eye reads as a twitch, not a breath.
 /// - Phase `0` is the **dim** end (`breathe_min_opacity`), never zero — a
-///   breathing dot must never vanish — and a zero `motion.breathe` degrades
+///   breathing dot must never vanish — and a zero `breathe.period` degrades
 ///   to a steady dim dot rather than a `NaN`.
 pub fn breath(t: &Theme, elapsed: Duration) -> f32 {
-    let min = t.motion.breathe_min_opacity;
-    let phase = phase_of(elapsed, t.motion.breathe);
+    let min = t.motion.breathe.floor;
+    let phase = phase_of(elapsed, t.motion.breathe.period);
     let eased = (1.0 - (phase * std::f32::consts::TAU).cos()) / 2.0;
     min + (1.0 - min) * eased
+}
+
+/// How long a default toast lives, in ms: `toast_in + toast_idle +
+/// toast_out` for this theme (spec section 3.5; 6350 ms in Classic). Remove
+/// the toast once this has elapsed.
+pub fn toast_total(t: &Theme) -> u32 {
+    t.motion.toast_total()
 }
 
 /// Where in the breath cycle `elapsed` lands, as a fraction in `0.0..1.0`.
@@ -162,7 +173,7 @@ mod tests {
     use super::*;
 
     fn theme() -> Theme {
-        Theme::saola()
+        Theme::classic(saola_tokens::Mode::Light)
     }
 
     #[test]
@@ -180,9 +191,9 @@ mod tests {
     #[test]
     fn toast_alpha_three_phases() {
         let t = theme();
-        let in_dur = Duration::from_millis(t.motion.toast_in.into());
-        let idle_dur = Duration::from_millis(t.motion.toast_idle.into());
-        let out_dur = Duration::from_millis(t.motion.toast_out.into());
+        let in_dur = Duration::from_millis(t.motion.toast_in.duration.into());
+        let idle_dur = Duration::from_millis(BEHAVIOUR.toast_idle.into());
+        let out_dur = Duration::from_millis(t.motion.toast_out.duration.into());
 
         // Fade-in: 0 at the start, 1 at its end, rising in between.
         assert_eq!(toast_alpha(&t, Duration::ZERO), 0.0);
@@ -206,9 +217,9 @@ mod tests {
     #[test]
     fn life_fraction_three_phases() {
         let t = theme();
-        let in_dur = Duration::from_millis(t.motion.toast_in.into());
-        let idle_dur = Duration::from_millis(t.motion.toast_idle.into());
-        let out_dur = Duration::from_millis(t.motion.toast_out.into());
+        let in_dur = Duration::from_millis(t.motion.toast_in.duration.into());
+        let idle_dur = Duration::from_millis(BEHAVIOUR.toast_idle.into());
+        let out_dur = Duration::from_millis(t.motion.toast_out.duration.into());
 
         // Full through the whole entrance — nothing to count down yet.
         assert_eq!(life_fraction(&t, Duration::ZERO), 1.0);
@@ -254,14 +265,14 @@ mod tests {
     fn toast_alpha_over_matches_toast_alpha_for_a_default_rest_span() {
         let t = theme();
         let total = Duration::from_millis(
-            u64::from(t.motion.toast_in)
-                + u64::from(t.motion.toast_idle)
-                + u64::from(t.motion.toast_out),
+            u64::from(t.motion.toast_in.duration)
+                + u64::from(BEHAVIOUR.toast_idle)
+                + u64::from(t.motion.toast_out.duration),
         );
         for ms in [0, 100, 349, 350, 1000, 5350, 6000, 6350, 7000] {
             let elapsed = Duration::from_millis(ms).min(total + Duration::from_secs(1));
             assert_eq!(
-                toast_alpha_over(&t, t.motion.toast_idle, elapsed),
+                toast_alpha_over(&t, BEHAVIOUR.toast_idle, elapsed),
                 toast_alpha(&t, elapsed)
             );
         }
@@ -270,16 +281,19 @@ mod tests {
     #[test]
     fn toast_alpha_over_entrance_eases_out() {
         let t = theme();
-        let in_dur = Duration::from_millis(t.motion.toast_in.into());
-        let mid = toast_alpha_over(&t, t.motion.toast_idle, in_dur / 2);
-        assert_eq!(mid, ease_out(fraction(in_dur / 2, t.motion.toast_in)));
+        let in_dur = Duration::from_millis(t.motion.toast_in.duration.into());
+        let mid = toast_alpha_over(&t, BEHAVIOUR.toast_idle, in_dur / 2);
+        assert_eq!(
+            mid,
+            ease_out(fraction(in_dur / 2, t.motion.toast_in.duration))
+        );
     }
 
     #[test]
     fn toast_alpha_over_shorter_rest_ends_the_fade_earlier() {
         let t = theme();
-        let in_dur = Duration::from_millis(t.motion.toast_in.into());
-        let out_dur = Duration::from_millis(t.motion.toast_out.into());
+        let in_dur = Duration::from_millis(t.motion.toast_in.duration.into());
+        let out_dur = Duration::from_millis(t.motion.toast_out.duration.into());
 
         // A 1000ms rest span, instead of the default 5000ms, finishes the
         // whole envelope 4s sooner: fully transparent at 2.35s rather than
@@ -297,14 +311,14 @@ mod tests {
     fn life_fraction_over_matches_life_fraction_for_a_default_rest_span() {
         let t = theme();
         let total = Duration::from_millis(
-            u64::from(t.motion.toast_in)
-                + u64::from(t.motion.toast_idle)
-                + u64::from(t.motion.toast_out),
+            u64::from(t.motion.toast_in.duration)
+                + u64::from(BEHAVIOUR.toast_idle)
+                + u64::from(t.motion.toast_out.duration),
         );
         for ms in [0, 100, 349, 350, 1000, 5350, 6000, 6350, 7000] {
             let elapsed = Duration::from_millis(ms).min(total + Duration::from_secs(1));
             assert_eq!(
-                life_fraction_over(&t, t.motion.toast_idle, elapsed),
+                life_fraction_over(&t, BEHAVIOUR.toast_idle, elapsed),
                 life_fraction(&t, elapsed)
             );
         }
@@ -313,7 +327,7 @@ mod tests {
     #[test]
     fn life_fraction_over_shorter_rest_drains_earlier() {
         let t = theme();
-        let in_dur = Duration::from_millis(t.motion.toast_in.into());
+        let in_dur = Duration::from_millis(t.motion.toast_in.duration.into());
 
         let rest_ms = 1000;
         let short_idle_end = in_dur + Duration::from_millis(rest_ms.into());
@@ -331,20 +345,20 @@ mod tests {
         // At phase 0 the cosine eases to 0, so the dot sits at
         // `breathe_min_opacity` — the panel's `breath_at(0.0, min) == min`.
         let start = breath(&t, Duration::ZERO);
-        assert!((start - t.motion.breathe_min_opacity).abs() < 1e-6);
+        assert!((start - t.motion.breathe.floor).abs() < 1e-6);
     }
 
     #[test]
     fn breath_peaks_at_half_cycle() {
         let t = theme();
-        let half = Duration::from_millis(u64::from(t.motion.breathe) / 2);
+        let half = Duration::from_millis(u64::from(t.motion.breathe.period) / 2);
         assert!((breath(&t, half) - 1.0).abs() < 1e-6);
     }
 
     #[test]
     fn breath_segments_are_monotonic() {
         let t = theme();
-        let cycle = u64::from(t.motion.breathe);
+        let cycle = u64::from(t.motion.breathe.period);
         // Rising through the first half-cycle…
         let mut last = breath(&t, Duration::ZERO);
         for ms in (0..=cycle / 2).step_by(100) {
@@ -363,7 +377,7 @@ mod tests {
     #[test]
     fn breath_period_wraps() {
         let t = theme();
-        let cycle = u64::from(t.motion.breathe);
+        let cycle = u64::from(t.motion.breathe.period);
         for ms in [0u64, 300, 1200, 1800] {
             let one = breath(&t, Duration::from_millis(ms));
             let next = breath(&t, Duration::from_millis(ms + cycle));
@@ -376,8 +390,14 @@ mod tests {
     #[test]
     fn breath_zero_cycle_degrades_to_steady_dim() {
         let mut t = theme();
-        t.motion.breathe = 0;
+        t.motion.breathe.period = 0;
         let value = breath(&t, Duration::from_millis(1234));
-        assert!((value - t.motion.breathe_min_opacity).abs() < 1e-6);
+        assert!((value - t.motion.breathe.floor).abs() < 1e-6);
+    }
+
+    #[test]
+    fn toast_total_is_in_plus_idle_plus_out() {
+        // Spec section 3.5: 6350 ms in Classic, as in v1.
+        assert_eq!(toast_total(&theme()), 6350);
     }
 }

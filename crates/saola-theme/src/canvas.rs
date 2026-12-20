@@ -23,15 +23,16 @@
 //!   centers sit *on* the selection edge, half outside the rectangle they
 //!   belong to.
 //!
-//! Dashed terracotta is Saola's "this is the thing selected" language; the
-//! scrim is ink-tinted like every Saola scrim, so the dimmed surround reads
-//! as shell chrome and the un-dimmed hole reads as live content.
+//! A dashed `interaction.active` edge is Saola's "this is the thing
+//! selected" language; the scrim is the ground's `scrim.tint` like every
+//! Saola scrim, so the dimmed surround reads as shell chrome and the
+//! un-dimmed hole reads as live content.
 
 use iced::widget::canvas::{Frame, LineCap, LineDash, LineJoin, Path, Stroke, Style};
 use iced::{Point, Rectangle};
 
 use crate::convert::ColorExt;
-use crate::Theme;
+use crate::{Chrome, Theme};
 
 // The scrim vocabulary is shared with the container helper — one enum for
 // both "scrim as a full-bleed container" and "scrim as canvas bands".
@@ -43,8 +44,8 @@ pub use crate::style::container::ScrimKind;
 /// ([`ScrimKind::LockRest`]) resolves to its *strongest stop* — the nearest
 /// flat equivalent. Surfaces that want the real gradient paint it with
 /// [`crate::style::container::scrim`] and draw only the hole on canvas.
-fn flat_scrim_color(theme: &Theme, kind: ScrimKind) -> iced::Color {
-    let scrim = &theme.scrim;
+fn flat_scrim_color(theme: &Theme, cx: Chrome, kind: ScrimKind) -> iced::Color {
+    let scrim = &theme.ground(cx).scrim;
     match kind {
         ScrimKind::Boot => scrim.boot,
         ScrimKind::Shutdown => scrim.shutdown,
@@ -77,14 +78,14 @@ fn flat_scrim_color(theme: &Theme, kind: ScrimKind) -> iced::Color {
 /// abandoning the bridge.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SelectionChrome {
-    /// The ink-tinted dimming painted around the selection.
+    /// The scrim painted around the selection.
     pub scrim: iced::Color,
-    /// Terracotta: the dashed edge and the handles.
+    /// `interaction.active`: the dashed edge and the handles.
     pub accent: iced::Color,
-    /// Corner radius of the selection edge (`radii.selection`; override
+    /// Corner radius of the selection edge (`radius.selection`; override
     /// with [`SelectionChrome::with_radius`] — `0.0` gives square corners).
     pub radius: f32,
-    /// Stroke width of the dashed edge (`sizes.window_border`).
+    /// Stroke width of the dashed edge (`stroke.window_border`).
     pub edge_width: f32,
     /// Dash pattern of the edge (`sizes.selection_dash_fill` px of accent,
     /// `sizes.selection_dash_gap` px of gap).
@@ -96,14 +97,15 @@ pub struct SelectionChrome {
 }
 
 impl SelectionChrome {
-    /// Extracts the selection-chrome values from `theme`, dimming the
-    /// surround with the given scrim.
-    pub fn new(theme: &Theme, scrim: ScrimKind) -> Self {
+    /// Extracts the selection-chrome values from the ground of `cx` in
+    /// `theme`, dimming the surround with the given scrim. Capture is shell
+    /// chrome, so it passes [`Chrome::Shell`].
+    pub fn new(theme: &Theme, cx: Chrome, scrim: ScrimKind) -> Self {
         SelectionChrome {
-            scrim: flat_scrim_color(theme, scrim),
-            accent: theme.palette.accent.into_iced(),
-            radius: theme.radii.selection,
-            edge_width: theme.sizes.window_border,
+            scrim: flat_scrim_color(theme, cx, scrim),
+            accent: theme.ground(cx).interaction.active.into_iced(),
+            radius: theme.geometry.radius.selection,
+            edge_width: theme.geometry.stroke.window_border,
             dash_segments: [
                 theme.sizes.selection_dash_fill,
                 theme.sizes.selection_dash_gap,
@@ -396,17 +398,19 @@ mod tests {
 
     #[test]
     fn selection_chrome_reads_the_selected_scrim() {
-        let theme = Theme::saola();
-        let capture = SelectionChrome::new(&theme, ScrimKind::Capture);
-        let modal = SelectionChrome::new(&theme, ScrimKind::Modal);
-        let boot = SelectionChrome::new(&theme, ScrimKind::Boot);
+        let theme = Theme::classic(saola_tokens::Mode::Light);
+        let cx = Chrome::Shell;
+        let g = theme.ground(cx);
+        let capture = SelectionChrome::new(&theme, cx, ScrimKind::Capture);
+        let modal = SelectionChrome::new(&theme, cx, ScrimKind::Modal);
+        let boot = SelectionChrome::new(&theme, cx, ScrimKind::Boot);
 
-        assert_eq!(capture.scrim, theme.scrim.capture.into_iced());
-        assert_eq!(modal.scrim, theme.scrim.modal.into_iced());
-        assert_eq!(boot.scrim, theme.scrim.boot.into_iced());
-        assert_eq!(capture.accent, theme.palette.accent.into_iced());
-        assert_eq!(capture.radius, theme.radii.selection);
-        assert_eq!(capture.edge_width, theme.sizes.window_border);
+        assert_eq!(capture.scrim, g.scrim.capture.into_iced());
+        assert_eq!(modal.scrim, g.scrim.modal.into_iced());
+        assert_eq!(boot.scrim, g.scrim.boot.into_iced());
+        assert_eq!(capture.accent, g.interaction.active.into_iced());
+        assert_eq!(capture.radius, theme.geometry.radius.selection);
+        assert_eq!(capture.edge_width, theme.geometry.stroke.window_border);
         assert_eq!(capture.with_radius(0.0).radius, 0.0);
     }
 }

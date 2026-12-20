@@ -1,34 +1,32 @@
 //! # saola-theme
 //!
 //! The iced integration layer of the Saola design system: style helpers
-//! that read [`saola_tokens::Theme`] and produce iced widget styles.
+//! that read a resolved [`Theme`] (`saola_tokens::resolved::Theme`, one
+//! theme in one mode) and produce iced widget styles.
 //!
-//! The design language in one sentence: **three colors, never a fourth** —
-//! ink is every shell surface, ivory fill is a control at rest (ink text on
-//! it), terracotta fill is on/selected/live (ivory text on it). Hover and
-//! press move through the alpha fill steps; everything is a pill or an
-//! over-rounded rectangle; keyboard focus is a 2 px terracotta ring.
-//!
-//! There is exactly one documented exception to "never a fourth": the
-//! session-status semaphore dots
-//! ([`style::container::status_dot`], [`saola_tokens::Palette`]'s `status_*`
-//! fields), five hues used only as small status marks on the panel and
-//! never as a control's fill.
+//! Every helper takes `(&Theme, Chrome)`. The theme carries its mode;
+//! [`Chrome`] says whether the widget sits in shell chrome or in an app
+//! window, and picks the theme's ground for that context
+//! ([`Theme::ground`]). Helpers read roles from the ground — a control at
+//! rest is `control.rest`, on/selected/live is `interaction.active`, hover
+//! and press move through the fill steps, keyboard focus is the
+//! `interaction.focus` ring — never raw colors.
 //!
 //! ```no_run
-//! use saola_theme::{style, Chrome, Surface, Theme};
+//! use saola_theme::{style, Chrome, Theme};
+//! use saola_theme::tokens::Mode;
 //! use iced::widget::button;
 //!
-//! let theme = Theme::saola();
+//! let theme = Theme::classic(Mode::Light);
 //! let _wifi: iced::widget::Button<'_, ()> =
-//!     button("Wi-Fi").style(style::button::rest(&theme, Surface::Ink, Chrome::Shell));
+//!     button("Wi-Fi").style(style::button::rest(&theme, Chrome::Shell));
 //! ```
 //!
 //! Layering: [`saola_tokens`] is pure data (no GUI dependencies); this crate
 //! is the only place tokens meet iced. The bridge lives in [`convert`], the
 //! per-widget styles in [`style`], the few bundled widget constructors
 //! (where a token is a *size argument*, not a style field) in [`widget`],
-//! the pure animation math over the `motion.*` tokens (progress
+//! the pure animation math over the theme's motion (progress
 //! fractions, the toast envelope, the breathing curve) in [`motion`], the
 //! shared Lucide icon set (assets, [`icon::Icon`], the glyph ladders) in
 //! [`icon`], the token bridge for `canvas::Program` drawing (where
@@ -60,7 +58,8 @@ pub use convert::{to_iced_theme, ColorExt, GradientExt, ShadowExt};
 // common call `saola_theme::icon(...)` and the qualified
 // `saola_theme::icon::battery_icon(...)` both resolve.
 pub use icon::{icon, Icon};
-pub use saola_tokens::{Chrome, Surface, Theme};
+pub use saola_tokens::resolved::Theme;
+pub use saola_tokens::Chrome;
 
 /// The token crate, re-exported so consumers only depend on `saola-theme`.
 pub use saola_tokens as tokens;

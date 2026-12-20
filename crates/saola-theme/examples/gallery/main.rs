@@ -6,10 +6,10 @@
 //! the Stage 5 controls through the upstreamed consumer kit: icons, text
 //! roles, scrims, marquee, avatar, selection chrome), Colors (every color
 //! token as labeled swatches), Typography (the three IBM Plex families +
-//! the full size scale), and Spacing (radii and size visualizers) — plus a
-//! runtime ink/paper surface toggle in the sidebar that proves the surface
-//! axis (the thing that replaces a dark/light theme pair in Saola)
-//! actually works at runtime, not just in style code.
+//! the type roles), and Spacing (radii, strokes and size visualizers) —
+//! plus two runtime switches in the sidebar: the built-in theme (Classic or
+//! Index, light or dark) and the chrome context (shell or window) the pages
+//! render their content in.
 
 // Rust directory examples resolve modules relative to this file exactly
 // like a binary crate's `src/main.rs` would, so `mod pages;` here pulls in
@@ -30,18 +30,20 @@ use saola_theme::marquee::marquee;
 use saola_theme::style::container::{DashState, ScrimKind, SessionStatus};
 use saola_theme::widget::Emphasis;
 use saola_theme::{
-    avatar, chrome, convert, icon, motion, style, widget, Chrome, ColorExt, Icon, Surface, Theme,
+    avatar, chrome, convert, icon, motion, style, widget, Chrome, ColorExt, Icon, Theme,
 };
+use saola_tokens::resolved::{TypeRole, BEHAVIOUR, PADDINGS};
+use saola_tokens::Mode;
 
 /// The options shown in the Widgets page's pick list demo.
 const PICK_LIST_OPTIONS: &[&str] = &["Ink", "Paper", "Terracotta"];
 
-/// One `Id` per surface specimen, so "clear" refocuses the field that was
+/// One `Id` per chrome specimen, so "clear" refocuses the field that was
 /// clicked rather than whichever shares the id.
-fn search_id(surface: Surface) -> iced::widget::Id {
-    iced::widget::Id::new(match surface {
-        Surface::Ink => "gallery-search-ink",
-        Surface::Paper => "gallery-search-paper",
+fn search_id(cx: Chrome) -> iced::widget::Id {
+    iced::widget::Id::new(match cx {
+        Chrome::Shell => "gallery-search-ink",
+        Chrome::Window => "gallery-search-paper",
     })
 }
 
@@ -49,12 +51,23 @@ fn main() -> iced::Result {
     iced::application(Gallery::new, Gallery::update, Gallery::view)
         .theme(Gallery::theme)
         .title("Saola Gallery")
-        .default_font(convert::ui_font(&Theme::saola()))
+        .default_font(convert::ui_font(&(THEMES[0].1)()))
         .window_size(Size::new(960.0, 640.0))
         .run()
 }
 
 /// The pages of the gallery.
+/// A sidebar theme entry: its caption and how to build it.
+type ThemeEntry = (&'static str, fn() -> Theme);
+
+/// The built-in themes the sidebar cycles through.
+const THEMES: [ThemeEntry; 4] = [
+    ("Classic light", || Theme::classic(Mode::Light)),
+    ("Classic dark", || Theme::classic(Mode::Dark)),
+    ("Index light", || Theme::index(Mode::Light)),
+    ("Index dark", || Theme::index(Mode::Dark)),
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
     Widgets,
@@ -72,7 +85,7 @@ enum Message {
     /// The search-field specimens share one query; the clear button also
     /// refocuses the surface's own field via its `Id`.
     SearchChanged(String),
-    SearchCleared(Surface),
+    SearchCleared(Chrome),
     /// The Stage 17 text-editor specimen: every edit arrives as a
     /// `text_editor::Action` the update loop replays onto the shared
     /// `Content` (the widget owns no text of its own).
@@ -94,23 +107,26 @@ enum Message {
     SegmentSelected(usize),
     /// Index into the icon view-switcher's glyphs: 0 = list, 1 = grid.
     ViewSelected(usize),
-    /// Flips `Gallery::surface` between `Surface::Ink` and `Surface::Paper`.
-    /// No payload: there are only two surfaces, so "toggle" always means
+    /// Flips `Gallery::surface` between `Chrome::Shell` and `Chrome::Window`.
+    /// No payload: there are only two chromes, so "toggle" always means
     /// "the other one" — nothing the message needs to carry.
     SurfaceToggled,
+    /// Moves to the next entry of [`THEMES`].
+    ThemeCycled,
     /// The notification-centre mock's Do Not Disturb row.
     DndToggled(bool),
 }
 
 struct Gallery {
     theme: Theme,
+    /// Index into [`THEMES`] of the theme shown.
+    theme_index: usize,
     page: Page,
-    /// Which surface context the current page renders its content in (or,
+    /// Which chrome context the current page renders its content in (or,
     /// for the Colors/Widgets pages that always show both, which one comes
-    /// first). This is the runtime axis Saola uses instead of a dark/light
-    /// theme. Flipped by `Message::SurfaceToggled` from the sidebar's
+    /// first). Flipped by `Message::SurfaceToggled` from the sidebar's
     /// toggler.
-    surface: Surface,
+    surface: Chrome,
     text_input_value: String,
     /// The `widget::search_field` specimens' shared query.
     search_value: String,
@@ -144,9 +160,10 @@ struct Gallery {
 impl Gallery {
     fn new() -> Self {
         Self {
-            theme: Theme::saola(),
+            theme: (THEMES[0].1)(),
+            theme_index: 0,
             page: Page::Widgets,
-            surface: Surface::Ink,
+            surface: Chrome::Shell,
             text_input_value: String::new(),
             search_value: String::new(),
             checkbox_checked: true,
@@ -186,10 +203,14 @@ impl Gallery {
             Message::RadioSelected(selected) => self.radio_selected = selected,
             Message::SegmentSelected(index) => self.segment_selected = index,
             Message::ViewSelected(index) => self.view_selected = index,
+            Message::ThemeCycled => {
+                self.theme_index = (self.theme_index + 1) % THEMES.len();
+                self.theme = (THEMES[self.theme_index].1)();
+            }
             Message::SurfaceToggled => {
                 self.surface = match self.surface {
-                    Surface::Ink => Surface::Paper,
-                    Surface::Paper => Surface::Ink,
+                    Chrome::Shell => Chrome::Window,
+                    Chrome::Window => Chrome::Shell,
                 };
             }
             Message::DndToggled(toggled) => self.dnd_toggled = toggled,
@@ -198,7 +219,7 @@ impl Gallery {
     }
 
     fn theme(&self) -> iced::Theme {
-        saola_theme::to_iced_theme(&self.theme)
+        saola_theme::to_iced_theme(&self.theme, Chrome::Shell)
     }
 
     fn view(&self) -> Element<'_, Message> {
@@ -209,13 +230,12 @@ impl Gallery {
             Page::Spacing => pages::spacing::view(&self.theme, self.surface),
         };
 
-        // The app's own outermost frame is always ink — per Architecture,
-        // "ink: every shell surface" — so this container never reads
-        // `self.surface`. What *does* read it is each page's own content
-        // above (and the sidebar's nav-button styling below): the surface
-        // toggle changes what's drawn *inside* the shell, not the shell.
+        // The app's own outermost frame is always shell chrome, so this
+        // container never reads `self.surface`. What *does* read it is each
+        // page's own content above: the chrome toggle changes what's drawn
+        // *inside* the shell, not the shell.
         container(row![self.sidebar(), content].spacing(24))
-            .style(style::container::ink_surface(&self.theme))
+            .style(style::container::surface(&self.theme, Chrome::Shell))
             .padding(24)
             .width(Fill)
             .height(Fill)
@@ -225,50 +245,56 @@ impl Gallery {
     fn sidebar(&self) -> Element<'_, Message> {
         let t = &self.theme;
         let nav = |label, page: Page| {
-            let btn = button(text(label).size(t.typography.size.body));
+            let btn = button(text(label).size(t.typography.role(TypeRole::Body).size));
             if self.page == page {
                 // The current page is "selected" — terracotta.
-                btn.style(style::button::active(t, Surface::Ink))
+                btn.style(style::button::active(t, Chrome::Shell))
                     .on_press(Message::PageSelected(page))
             } else {
-                btn.style(style::button::bare(t, Surface::Ink))
+                btn.style(style::button::bare(t, Chrome::Shell))
                     .on_press(Message::PageSelected(page))
             }
         };
 
         let surface_caption = match self.surface {
-            Surface::Ink => "On ink",
-            Surface::Paper => "On paper",
+            Chrome::Shell => "Shell chrome",
+            Chrome::Window => "Window chrome",
         };
 
         column![
             text("Saola")
                 .font(convert::display_font(t))
-                .size(t.typography.size.panel_heading),
+                .size(t.typography.role(TypeRole::Heading).size),
             nav("Widgets", Page::Widgets),
             nav("Colors", Page::Colors),
             nav("Typography", Page::Typography),
             nav("Spacing", Page::Spacing),
-            widget::hairline(t, Surface::Ink),
-            // The surface toggle: a labeled toggler that just flips
+            widget::hairline(t, Chrome::Shell),
+            text("Theme")
+                .size(t.typography.role(TypeRole::Label).size)
+                .color(convert::ColorExt::into_iced(t.shell.text.tertiary)),
+            button(text(THEMES[self.theme_index].0).size(t.typography.role(TypeRole::Body).size))
+                .style(style::button::rest(t, Chrome::Shell))
+                .on_press(Message::ThemeCycled),
+            // The chrome toggle: a labeled toggler that just flips
             // `self.surface`. It lives on the sidebar, which is always
-            // drawn on the ink shell, so it's always styled `Surface::Ink`
-            // regardless of which surface it's currently *pointing at*.
-            text("Surface")
-                .size(t.typography.size.label)
-                .color(convert::ColorExt::into_iced(t.on_ink.tertiary)),
+            // drawn as shell chrome, so it's always styled `Chrome::Shell`
+            // regardless of which chrome it's currently *pointing at*.
+            text("Chrome")
+                .size(t.typography.role(TypeRole::Label).size)
+                .color(convert::ColorExt::into_iced(t.shell.text.tertiary)),
             row![
-                text("Ink").size(t.typography.size.label),
-                toggler(self.surface == Surface::Paper)
-                    .style(style::toggles::toggler(t, Surface::Ink))
+                text("Shell").size(t.typography.role(TypeRole::Label).size),
+                toggler(self.surface == Chrome::Window)
+                    .style(style::toggles::toggler(t, Chrome::Shell))
                     .on_toggle(|_is_paper| Message::SurfaceToggled),
-                text("Paper").size(t.typography.size.label),
+                text("Window").size(t.typography.role(TypeRole::Label).size),
             ]
             .spacing(8)
             .align_y(iced::Center),
             text(surface_caption)
-                .size(t.typography.size.label)
-                .color(convert::ColorExt::into_iced(t.on_ink.secondary)),
+                .size(t.typography.role(TypeRole::Label).size)
+                .color(convert::ColorExt::into_iced(t.shell.text.secondary)),
         ]
         .spacing(10)
         // A living specimen of `sizes.window_sidebar` (200 px, "standard
@@ -284,10 +310,10 @@ impl Gallery {
     /// the sidebar toggle is always the one shown first. Flipping the
     /// toggle visibly reorders this page, the same way it reorders the
     /// Colors page's role-step sections.
-    fn ordered_surfaces(&self) -> (Surface, Surface) {
+    fn ordered_surfaces(&self) -> (Chrome, Chrome) {
         match self.surface {
-            Surface::Ink => (Surface::Ink, Surface::Paper),
-            Surface::Paper => (Surface::Paper, Surface::Ink),
+            Chrome::Shell => (Chrome::Shell, Chrome::Window),
+            Chrome::Window => (Chrome::Window, Chrome::Shell),
         }
     }
 
@@ -297,35 +323,35 @@ impl Gallery {
 
         scrollable(
             column![
-                text("Buttons").size(t.typography.size.section_heading),
+                text("Buttons").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.button_row(primary)),
                 self.labeled_surface_row(secondary, self.button_row(secondary)),
-                text("Panel").size(t.typography.size.section_heading),
-                self.labeled_surface_row(Surface::Ink, self.panel_column()),
-                text("Controls").size(t.typography.size.section_heading),
+                text("Panel").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(Chrome::Shell, self.panel_column()),
+                text("Controls").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.controls_column(primary)),
                 self.labeled_surface_row(secondary, self.controls_column(secondary)),
-                text("Kit").size(t.typography.size.section_heading),
+                text("Kit").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.kit_column(primary)),
                 self.labeled_surface_row(secondary, self.kit_column(secondary)),
-                text("Containers").size(t.typography.size.section_heading),
+                text("Containers").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.containers_row(primary)),
                 self.labeled_surface_row(secondary, self.containers_row(secondary)),
                 // The T1 application-window chrome. Ink-only as a section
                 // (see `window_chrome_row`): a window floats on the shell,
                 // and both surfaces are already inside the one specimen.
-                text("Window chrome").size(t.typography.size.section_heading),
-                self.labeled_surface_row(Surface::Ink, self.window_chrome_row()),
-                text("Rows, tiles & menus").size(t.typography.size.section_heading),
+                text("Window chrome").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(Chrome::Shell, self.window_chrome_row()),
+                text("Rows, tiles & menus").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.rows_column(primary)),
                 self.labeled_surface_row(secondary, self.rows_column(secondary)),
-                text("Bar row").size(t.typography.size.section_heading),
+                text("Bar row").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.bar_row_specimen(primary)),
                 self.labeled_surface_row(secondary, self.bar_row_specimen(secondary)),
                 // The Stage 17 table specimen (the future saola-files
                 // detailed list view): an app-window widget like the rows
                 // above it, so it gets the paired ink/paper treatment.
-                text("Table").size(t.typography.size.section_heading),
+                text("Table").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.table_column(primary)),
                 self.labeled_surface_row(secondary, self.table_column(secondary)),
                 // The file-picker breadcrumb trail (Stage 14, style guide
@@ -333,66 +359,66 @@ impl Gallery {
                 // renders in an app window on either surface, so it gets
                 // its own paired ink/paper section here rather than joining
                 // the ink-only run.
-                text("Breadcrumb").size(t.typography.size.section_heading),
+                text("Breadcrumb").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.breadcrumb_row(primary)),
                 self.labeled_surface_row(secondary, self.breadcrumb_row(secondary)),
-                text("Composites").size(t.typography.size.section_heading),
+                text("Composites").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.composites_column(primary)),
                 self.labeled_surface_row(secondary, self.composites_column(secondary)),
-                text("Text roles").size(t.typography.size.section_heading),
+                text("Text roles").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.text_roles_column(primary)),
                 self.labeled_surface_row(secondary, self.text_roles_column(secondary)),
-                text("Status marks").size(t.typography.size.section_heading),
+                text("Status marks").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.status_marks_row(primary)),
                 self.labeled_surface_row(secondary, self.status_marks_row(secondary)),
-                text("Icons").size(t.typography.size.section_heading),
+                text("Icons").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.icons_column(primary)),
                 self.labeled_surface_row(secondary, self.icons_column(secondary)),
                 // The remaining sections are shell chrome — scrims dim the
                 // wallpaper, the marquee and avatar are lock/panel pieces,
                 // and the selection chrome dims a capture surface — so like
                 // the Panel section they exist only on ink.
-                text("Scrims").size(t.typography.size.section_heading),
-                self.labeled_surface_row(Surface::Ink, self.scrims_column()),
-                text("Marquee").size(t.typography.size.section_heading),
-                self.labeled_surface_row(Surface::Ink, self.marquee_column()),
-                text("Avatar").size(t.typography.size.section_heading),
-                self.labeled_surface_row(Surface::Ink, self.avatar_row()),
-                text("Selection chrome").size(t.typography.size.section_heading),
-                self.labeled_surface_row(Surface::Ink, self.selection_chrome_pane()),
+                text("Scrims").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(Chrome::Shell, self.scrims_column()),
+                text("Marquee").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(Chrome::Shell, self.marquee_column()),
+                text("Avatar").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(Chrome::Shell, self.avatar_row()),
+                text("Selection chrome").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(Chrome::Shell, self.selection_chrome_pane()),
                 // The modal dialog kit (Stage 12): a dialog only ever floats
                 // over its scrim, which is always ink-tinted, so — like
                 // Scrims/Marquee/Avatar/Selection chrome above — this
                 // specimen exists only on ink.
-                text("Dialog").size(t.typography.size.section_heading),
-                self.labeled_surface_row(Surface::Ink, self.dialog_column()),
+                text("Dialog").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(Chrome::Shell, self.dialog_column()),
                 // The Stage 13 toast internals: like Dialog above, a toast
                 // only ever floats on the shell layer, so this section is
                 // ink-only too.
-                text("Notification toast").size(t.typography.size.section_heading),
-                self.labeled_surface_row(Surface::Ink, self.notification_column()),
+                text("Notification toast").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(Chrome::Shell, self.notification_column()),
                 // The power/boot menu's bare-icon row (Stage 14, style
                 // guide §6): like the toast above, it only ever floats on
                 // the shell scrim, so this section is ink-only too.
-                text("Bare-icon menu").size(t.typography.size.section_heading),
-                self.labeled_surface_row(Surface::Ink, self.bare_icon_menu_row()),
+                text("Bare-icon menu").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(Chrome::Shell, self.bare_icon_menu_row()),
                 // The Stage 16 notification-centre mock: like the toast and
                 // bare-icon menu above, the centre is shell chrome that
                 // never renders on a paper window, so this section is
                 // ink-only too.
-                text("Notification centre").size(t.typography.size.section_heading),
-                self.labeled_surface_row(Surface::Ink, self.notification_centre_column()),
+                text("Notification centre").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(Chrome::Shell, self.notification_centre_column()),
                 // The launcher's grid layout (style guide §7): shell chrome
                 // on opaque ink, so — like the toast's icon tiles — the
                 // `icon_placeholder` composite is ink-only. `app_tile` on
                 // both surfaces is in "Rows, tiles & menus" above.
-                text("Launcher grid").size(t.typography.size.section_heading),
-                self.labeled_surface_row(Surface::Ink, self.launcher_grid_row()),
+                text("Launcher grid").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(Chrome::Shell, self.launcher_grid_row()),
             ]
             .spacing(16)
             .width(Fill),
         )
-        .style(style::scrollable::rest(t, Surface::Ink))
+        .style(style::scrollable::rest(t, Chrome::Shell))
         .into()
     }
 
@@ -403,7 +429,7 @@ impl Gallery {
         let t = &self.theme;
         let dash = |state: DashState, width: f32| {
             container(Space::new())
-                .style(style::container::dash(t, state))
+                .style(style::container::dash(t, Chrome::Shell, state))
                 .width(width)
                 .height(t.sizes.dash_height)
         };
@@ -419,7 +445,7 @@ impl Gallery {
             .spacing(t.sizes.dash_gap)
             .align_y(iced::Center),
         )
-        .style(style::container::translucent_panel(t))
+        .style(style::container::translucent_panel(t, Chrome::Shell))
         .height(t.sizes.panel_pill)
         .padding([0, 16])
         .align_y(iced::Center);
@@ -428,14 +454,14 @@ impl Gallery {
             column![
                 text("Quick settings")
                     .font(convert::display_font(t))
-                    .size(t.typography.size.section_heading),
-                text("Opaque ink · popover radius · popover shadow")
-                    .size(t.typography.size.secondary)
-                    .color(convert::ColorExt::into_iced(t.on_ink.secondary)),
+                    .size(t.typography.role(TypeRole::Section).size),
+                text("surface.raised · radius.popover · popover elevation")
+                    .size(t.typography.role(TypeRole::Secondary).size)
+                    .color(convert::ColorExt::into_iced(t.shell.text.secondary)),
             ]
             .spacing(8),
         )
-        .style(style::container::popover(t))
+        .style(style::container::popover(t, Chrome::Shell))
         .padding(22)
         .width(320);
 
@@ -446,9 +472,9 @@ impl Gallery {
             container(
                 text(label)
                     .font(convert::ui_font(t))
-                    .size(t.typography.size.bar),
+                    .size(t.typography.role(TypeRole::Bar).size),
             )
-            .style(style::container::translucent_panel(t))
+            .style(style::container::translucent_panel(t, Chrome::Shell))
             .height(t.sizes.panel_pill_clock)
             .padding([0, 14])
             .align_y(iced::Center)
@@ -457,11 +483,11 @@ impl Gallery {
             row![
                 text("alacritty")
                     .font(convert::ui_font(t))
-                    .size(t.typography.size.bar),
+                    .size(t.typography.role(TypeRole::Bar).size),
                 text("~/dev/saola — cargo run")
                     .font(convert::ui_font_regular(t))
-                    .size(t.typography.size.bar)
-                    .color(convert::ColorExt::into_iced(t.on_ink.tertiary)),
+                    .size(t.typography.role(TypeRole::Bar).size)
+                    .color(convert::ColorExt::into_iced(t.shell.text.tertiary)),
                 Space::new().width(Fill),
                 inner_pill("Nala Sinephro — Space 1.8"),
                 inner_pill("Fri 24 Jul · 09:41"),
@@ -469,7 +495,7 @@ impl Gallery {
             .spacing(t.sizes.bar_element_gap)
             .align_y(iced::Center),
         )
-        .style(style::container::bar_pill(t))
+        .style(style::container::bar_pill(t, Chrome::Shell))
         .height(t.sizes.panel_bar)
         .padding([0, 16])
         .align_y(iced::Center);
@@ -480,10 +506,11 @@ impl Gallery {
         // this pill to see the whole thing tint.
         let island = widget::hover_pill(
             t,
+            Chrome::Shell,
             t.sizes.panel_pill,
             text("Islands trigger")
                 .font(convert::ui_font(t))
-                .size(t.typography.size.bar),
+                .size(t.typography.role(TypeRole::Bar).size),
             Message::DemoPressed,
         );
 
@@ -512,11 +539,16 @@ impl Gallery {
     /// end is still legible on ink.
     fn session_status_column(&self) -> Element<'_, Message> {
         let t = &self.theme;
-        let caption_color = convert::ColorExt::into_iced(t.on_ink.tertiary);
+        let caption_color = convert::ColorExt::into_iced(t.shell.text.tertiary);
 
         let dot = |status: SessionStatus, breath: f32| {
             container(Space::new())
-                .style(style::container::status_dot(t, status, breath))
+                .style(style::container::status_dot(
+                    t,
+                    Chrome::Shell,
+                    status,
+                    breath,
+                ))
                 .width(t.sizes.dash_height)
                 .height(t.sizes.dash_height)
         };
@@ -527,7 +559,7 @@ impl Gallery {
             column![
                 dot(status, breath),
                 text(label)
-                    .size(t.typography.size.label)
+                    .size(t.typography.role(TypeRole::Label).size)
                     .color(caption_color),
             ]
             .spacing(6)
@@ -545,7 +577,7 @@ impl Gallery {
         .align_y(iced::Center);
 
         // Dim end, midpoint, full — the three-frame filmstrip of one breath.
-        let floor = t.motion.breathe_min_opacity;
+        let floor = t.motion.breathe.floor;
         let mid = floor + (1.0 - floor) / 2.0;
         let filmstrip = |status: SessionStatus| {
             row![dot(status, floor), dot(status, mid), dot(status, 1.0)]
@@ -555,14 +587,14 @@ impl Gallery {
 
         column![
             text("Session status — the documented exception to the three-color rule")
-                .size(t.typography.size.secondary)
+                .size(t.typography.role(TypeRole::Secondary).size)
                 .color(caption_color),
             states,
             text(format!(
                 "Breathing (working · subagents): {} ms per cycle, opacity {floor:.2} → 1.00",
-                t.motion.breathe
+                t.motion.breathe.period
             ))
-            .size(t.typography.size.label)
+            .size(t.typography.role(TypeRole::Label).size)
             .color(caption_color),
             row![
                 filmstrip(SessionStatus::Working),
@@ -575,29 +607,29 @@ impl Gallery {
         .into()
     }
 
-    /// A "On ink" / "On paper" caption above `content`, wrapping `content`
-    /// in a `container::window` card when `surface` is `Paper` (matching how
-    /// the rest of the app only ever shows paper as a window floating on the
-    /// ink shell, never as the shell itself).
+    /// A "Shell chrome" / "Window chrome" caption above `content`, wrapping
+    /// `content` in a `container::window` card for `Chrome::Window` (matching
+    /// how the desktop only ever shows window chrome as a window floating on
+    /// the shell, never as the shell itself).
     fn labeled_surface_row<'a>(
         &'a self,
-        surface: Surface,
+        surface: Chrome,
         content: Element<'a, Message>,
     ) -> Element<'a, Message> {
         let t = &self.theme;
         let caption = match surface {
-            Surface::Ink => "On ink",
-            Surface::Paper => "On paper",
+            Chrome::Shell => "Shell chrome",
+            Chrome::Window => "Window chrome",
         };
         let label = text(caption)
-            .size(t.typography.size.secondary)
-            .color(convert::ColorExt::into_iced(t.on_ink.secondary));
+            .size(t.typography.role(TypeRole::Secondary).size)
+            .color(convert::ColorExt::into_iced(t.shell.text.secondary));
         match surface {
-            Surface::Ink => column![label, content].spacing(10).into(),
-            Surface::Paper => column![
+            Chrome::Shell => column![label, content].spacing(10).into(),
+            Chrome::Window => column![
                 label,
                 container(content)
-                    .style(style::container::window(t, Surface::Paper))
+                    .style(style::container::window(t, Chrome::Window))
                     .padding(24)
                     .width(Fill),
             ]
@@ -606,21 +638,16 @@ impl Gallery {
         }
     }
 
-    /// One row of every button helper in the given surface context, then the
-    /// `emphasis` pair in both chrome contexts: `Chrome::Shell` (the shell's
-    /// full-opacity ivory rest pill) above `Chrome::Window` (rest recedes
-    /// into the `on_ink` fill ladder so it can't out-shout the terracotta
-    /// beside it). The window row is the interesting one on ink only — on
-    /// paper a control at rest is already a translucent fill, so the two
-    /// chromes are the same recipe there, which the caption says outright.
-    fn button_row(&self, s: Surface) -> Element<'_, Message> {
+    /// One row of every button helper in the given chrome context, then the
+    /// `emphasis` pair: `rest` and `active` behind one closure type.
+    fn button_row(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
-        let size = t.typography.size.body;
+        let size = t.typography.role(TypeRole::Body).size;
         let pad = [10, 18];
 
         let helpers = row![
             button(text("Rest").size(size))
-                .style(style::button::rest(t, s, Chrome::Shell))
+                .style(style::button::rest(t, s))
                 .padding(pad)
                 .on_press(Message::DemoPressed),
             button(text("Active").size(size))
@@ -637,7 +664,7 @@ impl Gallery {
                 .on_press(Message::DemoPressed),
             // No `on_press` ⇒ iced reports `Status::Disabled`.
             button(text("Disabled").size(size))
-                .style(style::button::rest(t, s, Chrome::Shell))
+                .style(style::button::rest(t, s))
                 .padding(pad),
         ]
         .spacing(12);
@@ -645,53 +672,28 @@ impl Gallery {
         // `emphasis`: `rest` or `active` behind one closure type, picked by
         // a `bool` — the helper consumers use for a button that flips
         // between the two states without duplicating the builder chain.
-        // One row per `Chrome`, so shell and window rest read side by side.
-        let emphasis_row = |c: Chrome, label: &'static str| {
-            row![
-                container(
-                    text(label)
-                        .size(t.typography.size.label)
-                        .color(convert::ColorExt::into_iced(t.on(s).tertiary))
-                )
-                .width(150)
-                .align_y(iced::Center),
-                button(text("Rest").size(size))
-                    .style(style::button::rest(t, s, c))
-                    .padding(pad)
-                    .on_press(Message::DemoPressed),
-                button(text("Emphasis off").size(size))
-                    .style(style::button::emphasis(t, s, c, false))
-                    .padding(pad)
-                    .on_press(Message::DemoPressed),
-                button(text("Emphasis on").size(size))
-                    .style(style::button::emphasis(t, s, c, true))
-                    .padding(pad)
-                    .on_press(Message::DemoPressed),
-            ]
-            .spacing(12)
-            .align_y(iced::Center)
-        };
-
-        let window_caption = match s {
-            Surface::Ink => "Chrome::Window — in an ink window",
-            Surface::Paper => "Chrome::Window — same as Shell on paper",
-        };
-
-        column![
-            helpers,
-            emphasis_row(Chrome::Shell, "Chrome::Shell"),
-            emphasis_row(Chrome::Window, window_caption),
+        let emphasis_row = row![
+            button(text("Emphasis off").size(size))
+                .style(style::button::emphasis(t, s, false))
+                .padding(pad)
+                .on_press(Message::DemoPressed),
+            button(text("Emphasis on").size(size))
+                .style(style::button::emphasis(t, s, true))
+                .padding(pad)
+                .on_press(Message::DemoPressed),
         ]
         .spacing(12)
-        .into()
+        .align_y(iced::Center);
+
+        column![helpers, emphasis_row].spacing(12).into()
     }
 
     /// One column of every Stage 5 style helper (text input, checkbox,
     /// toggler, slider, progress bar, pick list, rule, scrollable) in the
     /// given surface context.
-    fn controls_column(&self, s: Surface) -> Element<'_, Message> {
+    fn controls_column(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
-        let caption = t.on(s).tertiary.into_iced();
+        let caption = t.ground(s).text.tertiary.into_iced();
 
         // The Stage 15 indeterminate rule, beside the determinate one: the
         // gallery is a static catalog with no animation clock (same device
@@ -706,7 +708,9 @@ impl Gallery {
         let indeterminate_frame = |label: &'static str, ms: u64| {
             column![
                 indeterminate_rule(t, s, Duration::from_millis(ms)).width(160),
-                text(label).size(t.typography.size.label).color(caption),
+                text(label)
+                    .size(t.typography.role(TypeRole::Label).size)
+                    .color(caption),
             ]
             .spacing(t.sizes.gap_tight)
         };
@@ -744,7 +748,7 @@ impl Gallery {
             row![
                 column![
                     text("Determinate")
-                        .size(t.typography.size.label)
+                        .size(t.typography.role(TypeRole::Label).size)
                         .color(caption),
                     widget::progress_rule(t, s, self.slider_value / 100.0),
                 ]
@@ -752,7 +756,7 @@ impl Gallery {
                 .width(Fill),
                 column![
                     text("Indeterminate — ping-pong, no dwell")
-                        .size(t.typography.size.label)
+                        .size(t.typography.role(TypeRole::Label).size)
                         .color(caption),
                     row![
                         indeterminate_frame("0 ms — near edge", 0),
@@ -791,7 +795,7 @@ impl Gallery {
             .input_style(style::combo_box::field(t, s))
             .menu_style(style::combo_box::menu(t, s)),
             // The Stage 17 multi-line editor: `text_input::rest`'s look at
-            // the over-rounded-rectangle radius (`radii.inset`) instead of
+            // the over-rounded-rectangle radius (`radius.inset`) instead of
             // the pill — see `style::text_editor`'s module docs for the two
             // deliberate deviations. Click in for the 2 px accent focus
             // ring; drag-select for the accent selection.
@@ -826,7 +830,7 @@ impl Gallery {
     /// The Stage 8 kit: text-input `rest`/focused/`rejected` side by side,
     /// a radio group, a segmented control, the urgent card, and the
     /// keycap/badge chips — in the given surface context.
-    fn kit_column(&self, s: Surface) -> Element<'_, Message> {
+    fn kit_column(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
 
         // Rest / focused / rejected: three fields sharing one style pattern
@@ -852,7 +856,7 @@ impl Gallery {
         .spacing(12);
 
         // The quiet prompt pair: `rest`/`rejected`'s exact states over a
-        // translucent `fill_subtle` recess instead of the solid control
+        // translucent `fill.subtle` recess instead of the solid control
         // fill — the lock screen's password field, and any lone field on a
         // scrim. `prompt_rejected` keeps its tinted ring in every
         // interactive state, exactly like `rejected` above.
@@ -913,11 +917,10 @@ impl Gallery {
             .iter()
             .enumerate()
             .map(|(index, label)| {
-                button(text(*label).size(t.typography.size.body))
+                button(text(*label).size(t.typography.role(TypeRole::Body).size))
                     .style(style::segmented::segment(
                         t,
                         s,
-                        Chrome::Shell,
                         index == self.segment_selected,
                     ))
                     .padding([8, 16])
@@ -935,10 +938,10 @@ impl Gallery {
             column![
                 text("Battery critical")
                     .font(convert::display_font(t))
-                    .size(t.typography.size.section_heading),
+                    .size(t.typography.role(TypeRole::Section).size),
                 text("6% remaining — plug in now")
-                    .size(t.typography.size.secondary)
-                    .color(convert::ColorExt::into_iced(t.on_paper.secondary)),
+                    .size(t.typography.role(TypeRole::Secondary).size)
+                    .color(convert::ColorExt::into_iced(t.window.text.secondary)),
             ]
             .spacing(6),
         )
@@ -949,51 +952,51 @@ impl Gallery {
         // The §6 notification card: opaque ink with every color alpha-scaled
         // by its `alpha` parameter, which exists for toast fades
         // (`motion::toast_alpha` drives it) — a static catalog shows it at
-        // 1.0. Its content colors are named explicitly (`on_ink`, not
+        // 1.0. Its content colors are named explicitly (the shell text roles, not
         // `on(s)`): the card is ink on both surfaces.
         let toast_card = container(
             column![
                 text("Screenshot saved")
                     .font(convert::display_font(t))
-                    .size(t.typography.size.section_heading),
+                    .size(t.typography.role(TypeRole::Section).size),
                 text("~/Pictures/capture-0142.png")
-                    .size(t.typography.size.secondary)
-                    .color(convert::ColorExt::into_iced(t.on_ink.secondary)),
+                    .size(t.typography.role(TypeRole::Secondary).size)
+                    .color(convert::ColorExt::into_iced(t.shell.text.secondary)),
             ]
             .spacing(6),
         )
-        .style(style::container::notification_card(t, 1.0))
+        .style(style::container::notification_card(t, Chrome::Shell, 1.0))
         .padding(18)
         .width(300);
 
         // Keycap and badge chips, plus the two static shapes: `chip` (a
         // resting control's look with no hover — the ledger clock pill) and
-        // `disc` (`tile`'s recipe closed into a circle by `radii.pill`).
+        // `disc` (`tile`'s recipe closed into a circle by `radius.control`).
         let keycap = |label: &'static str| {
             container(
                 text(label)
                     .font(convert::mono_font_medium(t))
-                    .size(t.typography.size.keycap),
+                    .size(t.typography.role(TypeRole::Keycap).size),
             )
             .style(style::container::keycap(t, s))
             .padding([2, 8])
         };
         let badge = |count: &'static str| {
-            container(text(count).size(t.typography.size.meta))
-                .style(style::container::badge(t))
+            container(text(count).size(t.typography.role(TypeRole::Meta).size))
+                .style(style::container::badge(t, Chrome::Shell))
                 .padding([2, 8])
         };
         let clock_chip = container(
             text("Fri 24 Jul · 09:41")
                 .font(convert::ui_font(t))
-                .size(t.typography.size.bar),
+                .size(t.typography.role(TypeRole::Bar).size),
         )
         .style(style::container::chip(t, s))
         .padding([4, 12]);
         let disc = container(
             text("JD")
                 .font(convert::ui_font(t))
-                .size(t.typography.size.keycap),
+                .size(t.typography.role(TypeRole::Keycap).size),
         )
         .center_x(t.sizes.hit_target_bar)
         .center_y(t.sizes.hit_target_bar)
@@ -1029,17 +1032,17 @@ impl Gallery {
     /// Three container helpers that shipped without a gallery specimen
     /// (CLAUDE.md's "new style helpers get a specimen" rule): `card`, `tile`,
     /// and `tooltip` — in the given surface context.
-    fn containers_row(&self, s: Surface) -> Element<'_, Message> {
+    fn containers_row(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
 
         let card = container(
             column![
                 text("Card")
                     .font(convert::display_font(t))
-                    .size(t.typography.size.section_heading),
-                text("radii.card · popover shadow on ink, fill_subtle inset on paper")
-                    .size(t.typography.size.secondary)
-                    .color(convert::ColorExt::into_iced(t.on(s).secondary)),
+                    .size(t.typography.role(TypeRole::Section).size),
+                text("radius.card · surface.raised, hairline outline")
+                    .size(t.typography.role(TypeRole::Secondary).size)
+                    .color(convert::ColorExt::into_iced(t.ground(s).text.secondary)),
             ]
             .spacing(6),
         )
@@ -1048,9 +1051,9 @@ impl Gallery {
         .width(260);
 
         let tile = container(
-            text("Tile — radii.tile, a fill_subtle recess (not a floating layer)")
-                .size(t.typography.size.secondary)
-                .color(convert::ColorExt::into_iced(t.on(s).primary)),
+            text("Tile — radius.tile, a fill.subtle recess (not a floating layer)")
+                .size(t.typography.role(TypeRole::Secondary).size)
+                .color(convert::ColorExt::into_iced(t.ground(s).text.primary)),
         )
         .style(style::container::tile(t, s))
         .padding(14)
@@ -1062,13 +1065,15 @@ impl Gallery {
         // The bubble is always ink (readable on either surface, per its
         // doc), so only the trigger button below varies with `s`.
         let tooltip_demo = tooltip(
-            button(text("Hover me").size(t.typography.size.body))
-                .style(style::button::rest(t, s, Chrome::Shell))
+            button(text("Hover me").size(t.typography.role(TypeRole::Body).size))
+                .style(style::button::rest(t, s))
                 .padding([10, 18])
                 .on_press(Message::DemoPressed),
-            container(text("A tooltip — ink, radii.tile, popover shadow"))
-                .style(style::container::tooltip(t))
-                .padding(10),
+            container(text(
+                "A tooltip — surface.raised, radius.tile, popover elevation",
+            ))
+            .style(style::container::tooltip(t, Chrome::Shell))
+            .padding(10),
             tooltip::Position::Bottom,
         );
 
@@ -1087,7 +1092,7 @@ impl Gallery {
     /// showing these on a paper card would be a window inside a window. Both
     /// surfaces already appear inside the one specimen, which is the point:
     /// against the ink shell you can see that the ink window's
-    /// `on_ink.divider` border still draws an edge, where a `palette.ink`
+    /// `rule.hairline` border still draws an edge, where a `surface.base`
     /// border would vanish.
     ///
     /// Each frame also carries a small `Chrome::Window` control strip, which
@@ -1101,7 +1106,7 @@ impl Gallery {
         // given, so a specimen needs a box to fill. 320x210 is enough to
         // show the 46 px header, the 24 px corners, a line of body text, and
         // the in-window control strip below it.
-        let frame = |s: Surface, title: &'static str, body: &'static str| {
+        let frame = |s: Chrome, title: &'static str, body: &'static str| {
             let header = chrome::window_header(
                 t,
                 s,
@@ -1119,26 +1124,11 @@ impl Gallery {
             // this is byte-identical to `Chrome::Shell`; on ink it is the
             // whole point of the context.
             let strip = row![
-                widget::pill_button(
-                    t,
-                    s,
-                    Chrome::Window,
-                    "Save",
-                    Some(Message::DemoPressed),
-                    true
-                ),
-                widget::pill_button(
-                    t,
-                    s,
-                    Chrome::Window,
-                    "Cancel",
-                    Some(Message::DemoPressed),
-                    false
-                ),
+                widget::pill_button(t, s, "Save", Some(Message::DemoPressed), true),
+                widget::pill_button(t, s, "Cancel", Some(Message::DemoPressed), false),
                 widget::segmented_row_icons(
                     t,
                     s,
-                    Chrome::Window,
                     &[(0usize, Icon::List), (1, Icon::LayoutGrid)],
                     &self.view_selected,
                     Message::ViewSelected,
@@ -1150,8 +1140,8 @@ impl Gallery {
             let content = container(
                 column![
                     text(body)
-                        .size(t.typography.size.secondary)
-                        .color(convert::ColorExt::into_iced(t.on(s).secondary)),
+                        .size(t.typography.role(TypeRole::Secondary).size)
+                        .color(convert::ColorExt::into_iced(t.ground(s).text.secondary)),
                     strip,
                 ]
                 .spacing(12),
@@ -1164,8 +1154,8 @@ impl Gallery {
         };
 
         row![
-            frame(Surface::Paper, "Paper window", "Ink text on paper."),
-            frame(Surface::Ink, "Ink window", "Ivory text on ink."),
+            frame(Chrome::Window, "Paper window", "Ink text on paper."),
+            frame(Chrome::Shell, "Ink window", "Ivory text on ink."),
         ]
         .spacing(16)
         .align_y(iced::Center)
@@ -1183,36 +1173,36 @@ impl Gallery {
     /// sections there is no "on paper" twin.
     fn dialog_column(&self) -> Element<'_, Message> {
         let t = &self.theme;
-        let size = t.typography.size.body;
+        let size = t.typography.role(TypeRole::Body).size;
 
         let title = text("Discard changes?")
             .font(convert::display_font(t))
-            .size(t.typography.size.dialog_title)
-            .color(convert::ColorExt::into_iced(t.on_paper.primary));
+            .size(t.typography.role(TypeRole::DialogTitle).size)
+            .color(convert::ColorExt::into_iced(t.window.text.primary));
 
         let body = text("This file has unsaved edits. Discarding them can't be undone.")
             .size(size)
-            .color(convert::ColorExt::into_iced(t.on_paper.secondary));
+            .color(convert::ColorExt::into_iced(t.window.text.secondary));
 
         let footer = widget::footer_strip(
             t,
-            Surface::Paper,
+            Chrome::Window,
             row![
                 button(text("Cancel").size(size))
-                    .style(style::button::rest(t, Surface::Paper, Chrome::Shell))
-                    .padding(t.paddings.dialog_button)
+                    .style(style::button::rest(t, Chrome::Window))
+                    .padding(PADDINGS.dialog_button)
                     .on_press(Message::DemoPressed),
                 Space::new().width(Fill),
                 button(text("Discard").size(size))
-                    .style(style::button::active(t, Surface::Paper))
-                    .padding(t.paddings.dialog_button)
+                    .style(style::button::active(t, Chrome::Window))
+                    .padding(PADDINGS.dialog_button)
                     .on_press(Message::DemoPressed),
             ]
             .align_y(iced::Center),
         );
 
         let dialog = container(column![title, body, footer].spacing(16))
-            .style(style::dialog::surface(t))
+            .style(style::dialog::surface(t, Chrome::Shell))
             .padding(t.sizes.popover_padding)
             .width(t.sizes.dialog_width);
 
@@ -1221,7 +1211,7 @@ impl Gallery {
         // guide's 7px compositor blur (`sizes.scrim_blur_modal`) has no
         // iced-side render step — see `style::dialog`'s module docs.
         container(dialog)
-            .style(style::container::scrim(t, ScrimKind::Modal))
+            .style(style::container::scrim(t, Chrome::Shell, ScrimKind::Modal))
             .width(Fill)
             .height(320)
             .align_x(iced::Center)
@@ -1248,8 +1238,8 @@ impl Gallery {
     /// neither gets the rule (10b: "a terracotta ring and no life rule").
     fn notification_column(&self) -> Element<'_, Message> {
         let t = &self.theme;
-        let caption = convert::ColorExt::into_iced(t.on_ink.tertiary);
-        let icon_tint = widget::role(t, Surface::Ink, Emphasis::Rest);
+        let caption = convert::ColorExt::into_iced(t.shell.text.tertiary);
+        let icon_tint = widget::role(t, Chrome::Shell, Emphasis::Rest);
 
         // `swatch` swaps the recessed glyph tile for `icon_tile_colored`:
         // the capture colour-picker's toast, where the tile *is* the payload.
@@ -1267,8 +1257,13 @@ impl Gallery {
                 Some(fill) => container(Space::new().width(0).height(0))
                     .width(t.sizes.icon_tile)
                     .height(t.sizes.icon_tile)
-                    .style(style::notification::icon_tile_colored(t, fill, alpha)),
-                None => tile.style(style::notification::icon_tile(t, alpha)),
+                    .style(style::notification::icon_tile_colored(
+                        t,
+                        Chrome::Shell,
+                        fill,
+                        alpha,
+                    )),
+                None => tile.style(style::notification::icon_tile(t, Chrome::Shell, alpha)),
             };
 
             let (title, detail) = match swatch {
@@ -1278,11 +1273,11 @@ impl Gallery {
             let texts = column![
                 text(title)
                     .font(convert::display_font(t))
-                    .size(t.typography.size.section_heading)
-                    .color(t.on_ink.primary.with_opacity(alpha)),
+                    .size(t.typography.role(TypeRole::Section).size)
+                    .color(t.shell.text.primary.with_opacity(alpha)),
                 text(detail)
-                    .size(t.typography.size.secondary)
-                    .color(t.on_ink.secondary.with_opacity(alpha)),
+                    .size(t.typography.role(TypeRole::Secondary).size)
+                    .color(t.shell.text.secondary.with_opacity(alpha)),
             ]
             .spacing(4);
 
@@ -1292,46 +1287,46 @@ impl Gallery {
             let rule = progress_bar(0.0..=1.0, life)
                 .length(Fill)
                 .girth(t.sizes.life_rule)
-                .style(style::notification::life_rule(t, alpha));
+                .style(style::notification::life_rule(t, Chrome::Shell, alpha));
 
             container(column![body, rule])
-                .style(style::container::notification_card(t, alpha))
+                .style(style::container::notification_card(t, Chrome::Shell, alpha))
                 .width(300)
         };
 
         let filmstrip = row![
             column![
-                toast(0, t.motion.toast_idle, None),
+                toast(0, BEHAVIOUR.toast_idle, None),
                 text("0 ms — arriving")
-                    .size(t.typography.size.label)
+                    .size(t.typography.role(TypeRole::Label).size)
                     .color(caption),
             ]
             .spacing(t.sizes.gap_tight),
             column![
-                toast(3000, t.motion.toast_idle, None),
+                toast(3000, BEHAVIOUR.toast_idle, None),
                 text("3000 ms — mid-idle, draining")
-                    .size(t.typography.size.label)
+                    .size(t.typography.role(TypeRole::Label).size)
                     .color(caption),
             ]
             .spacing(t.sizes.gap_tight),
             column![
-                toast(6000, t.motion.toast_idle, None),
+                toast(6000, BEHAVIOUR.toast_idle, None),
                 text("6000 ms — fading out, expired")
-                    .size(t.typography.size.label)
+                    .size(t.typography.role(TypeRole::Label).size)
                     .color(caption),
             ]
             .spacing(t.sizes.gap_tight),
             column![
                 toast(1500, 1500, None),
                 text("1500 ms — 1500 ms rest span, draining faster (toast_alpha_over)")
-                    .size(t.typography.size.label)
+                    .size(t.typography.role(TypeRole::Label).size)
                     .color(caption),
             ]
             .spacing(t.sizes.gap_tight),
             column![
                 toast(
                     3000,
-                    t.motion.toast_idle,
+                    BEHAVIOUR.toast_idle,
                     Some(saola_tokens::Color {
                         r: 0x3A,
                         g: 0x7D,
@@ -1340,7 +1335,7 @@ impl Gallery {
                     })
                 ),
                 text("icon_tile_colored — the tile is the picked swatch")
-                    .size(t.typography.size.label)
+                    .size(t.typography.role(TypeRole::Label).size)
                     .color(caption),
             ]
             .spacing(t.sizes.gap_tight),
@@ -1351,15 +1346,15 @@ impl Gallery {
             column![
                 text("Battery critical")
                     .font(convert::display_font(t))
-                    .size(t.typography.size.section_heading)
-                    .color(convert::ColorExt::into_iced(t.on_paper.primary)),
+                    .size(t.typography.role(TypeRole::Section).size)
+                    .color(convert::ColorExt::into_iced(t.window.text.primary)),
                 text("6% remaining — plug in now")
-                    .size(t.typography.size.secondary)
-                    .color(convert::ColorExt::into_iced(t.on_paper.secondary)),
+                    .size(t.typography.role(TypeRole::Secondary).size)
+                    .color(convert::ColorExt::into_iced(t.window.text.secondary)),
             ]
             .spacing(6),
         )
-        .style(style::container::card_urgent(t, Surface::Ink))
+        .style(style::container::card_urgent(t, Chrome::Shell))
         .padding(18)
         .width(300);
 
@@ -1367,15 +1362,19 @@ impl Gallery {
             column![
                 text("Battery critical")
                     .font(convert::display_font(t))
-                    .size(t.typography.size.section_heading)
-                    .color(convert::ColorExt::into_iced(t.on_ink.primary)),
+                    .size(t.typography.role(TypeRole::Section).size)
+                    .color(convert::ColorExt::into_iced(t.shell.text.primary)),
                 text("6% remaining — plug in now")
-                    .size(t.typography.size.secondary)
-                    .color(convert::ColorExt::into_iced(t.on_ink.secondary)),
+                    .size(t.typography.role(TypeRole::Secondary).size)
+                    .color(convert::ColorExt::into_iced(t.shell.text.secondary)),
             ]
             .spacing(6),
         )
-        .style(style::container::notification_card_urgent(t, 1.0))
+        .style(style::container::notification_card_urgent(
+            t,
+            Chrome::Shell,
+            1.0,
+        ))
         .padding(18)
         .width(300);
 
@@ -1383,21 +1382,21 @@ impl Gallery {
             filmstrip,
             text(format!(
                 "toast_in {} ms · toast_idle {} ms (default rest) · toast_out {} ms — life_rule drains across the rest span only",
-                t.motion.toast_in, t.motion.toast_idle, t.motion.toast_out
+                t.motion.toast_in.duration, BEHAVIOUR.toast_idle, t.motion.toast_out.duration
             ))
-            .size(t.typography.size.label)
+            .size(t.typography.role(TypeRole::Label).size)
             .color(caption),
             row![
                 column![
-                    text("card_urgent — paper card over ink, no life rule (10b)")
-                        .size(t.typography.size.label)
+                    text("card_urgent — card with the active ring, no life rule (10b)")
+                        .size(t.typography.role(TypeRole::Label).size)
                         .color(caption),
                     urgent,
                 ]
                 .spacing(t.sizes.gap_tight),
                 column![
-                    text("notification_card_urgent — ink toast twin, no life rule")
-                        .size(t.typography.size.label)
+                    text("notification_card_urgent — toast twin, no life rule")
+                        .size(t.typography.role(TypeRole::Label).size)
                         .color(caption),
                     urgent_toast,
                 ]
@@ -1418,15 +1417,30 @@ impl Gallery {
     fn bare_icon_menu_row(&self) -> Element<'_, Message> {
         let t = &self.theme;
         row![
-            widget::bare_icon_item(t, Icon::Lock, "Lock", false, Some(Message::DemoPressed)),
             widget::bare_icon_item(
                 t,
+                Chrome::Shell,
+                Icon::Lock,
+                "Lock",
+                false,
+                Some(Message::DemoPressed)
+            ),
+            widget::bare_icon_item(
+                t,
+                Chrome::Shell,
                 Icon::RotateCw,
                 "Restart",
                 true,
                 Some(Message::DemoPressed)
             ),
-            widget::bare_icon_item(t, Icon::X, "Cancel", false, Some(Message::DemoPressed)),
+            widget::bare_icon_item(
+                t,
+                Chrome::Shell,
+                Icon::X,
+                "Cancel",
+                false,
+                Some(Message::DemoPressed)
+            ),
         ]
         .spacing(t.sizes.island_gap)
         .into()
@@ -1450,11 +1464,11 @@ impl Gallery {
     /// shell chrome, never drawn on a paper window.
     fn notification_centre_column(&self) -> Element<'_, Message> {
         let t = &self.theme;
-        let s = Surface::Ink;
+        let s = Chrome::Shell;
 
         let dnd_row = container(
             row![
-                text("Do Not Disturb").size(t.typography.size.body),
+                text("Do Not Disturb").size(t.typography.role(TypeRole::Body).size),
                 Space::new().width(Fill),
                 toggler(self.dnd_toggled)
                     .style(style::toggles::toggler(t, s))
@@ -1463,13 +1477,27 @@ impl Gallery {
             .align_y(iced::Center)
             .width(Fill),
         )
-        .padding(t.paddings.strip)
+        .padding(PADDINGS.strip)
         .height(t.sizes.notification_centre_row);
 
         container(
             column![
-                widget::group_header(t, "Messages", 3, true, Some(Message::DemoPressed)),
-                widget::group_header(t, "Mail", 12, false, Some(Message::DemoPressed)),
+                widget::group_header(
+                    t,
+                    Chrome::Shell,
+                    "Messages",
+                    3,
+                    true,
+                    Some(Message::DemoPressed)
+                ),
+                widget::group_header(
+                    t,
+                    Chrome::Shell,
+                    "Mail",
+                    12,
+                    false,
+                    Some(Message::DemoPressed)
+                ),
                 widget::hairline(t, s),
                 dnd_row,
             ]
@@ -1482,13 +1510,13 @@ impl Gallery {
 
     /// The file-manager kit: `button::list_row` rest/selected/focused side
     /// by side, the same rows composed inside a `container::inset` panel
-    /// (the sidebar/toolbar shape — `tile`'s recipe at `radii.inset`), the
+    /// (the sidebar/toolbar shape — `tile`'s recipe at `radius.inset`), the
     /// grid-view `selection_tile` twins, the `menu_row` treatment (styled
     /// and bundled), and the `widget::hairline`/`vertical_hairline`
     /// constructors — in the given surface context.
-    fn rows_column(&self, s: Surface) -> Element<'_, Message> {
+    fn rows_column(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
-        let size = t.typography.size.body;
+        let size = t.typography.role(TypeRole::Body).size;
 
         let list_row = |label: &'static str, selected: bool, focused: bool| {
             button(text(label).size(size))
@@ -1509,7 +1537,7 @@ impl Gallery {
         .spacing(12);
 
         // The inset panel, filled the way a sidebar fills it: full-width
-        // list rows on the recessed `fill_subtle` ground.
+        // list rows on the recessed `fill.subtle` ground.
         let inset_panel = container(
             column![
                 list_row("Home", false, false).width(Fill),
@@ -1522,11 +1550,11 @@ impl Gallery {
         .padding(10)
         .width(240);
 
-        // `selection_tile`: `list_row`'s exact recipe at `radii.tile` — the
+        // `selection_tile`: `list_row`'s exact recipe at `radius.tile` — the
         // grid-view analogue of a list row, at the `grid_tile` geometry.
         let tile = |label: &'static str, selected: bool, focused: bool| {
             button(
-                container(text(label).size(t.typography.size.secondary))
+                container(text(label).size(t.typography.role(TypeRole::Secondary).size))
                     .align_x(iced::Center)
                     .align_y(iced::Center)
                     .width(Fill)
@@ -1551,7 +1579,7 @@ impl Gallery {
         // "Launcher grid" section further down.
         let app_tile = |label: &'static str, selected: bool, focused: bool| {
             button(
-                container(text(label).size(t.typography.size.secondary))
+                container(text(label).size(t.typography.role(TypeRole::Secondary).size))
                     .align_x(iced::Center)
                     .align_y(iced::Center)
                     .width(Fill)
@@ -1578,7 +1606,7 @@ impl Gallery {
             let row = button(text(label).size(size))
                 .style(style::button::menu_row(t, s, enabled))
                 .width(Fill)
-                .padding(t.paddings.strip);
+                .padding(PADDINGS.strip);
             if enabled {
                 row.on_press(Message::DemoPressed)
             } else {
@@ -1648,9 +1676,9 @@ impl Gallery {
     /// row (style guide §6: the notification centre's header row is this
     /// shape). A title on the left, a caption naming the height token on
     /// the right.
-    fn bar_row_specimen(&self, s: Surface) -> Element<'_, Message> {
+    fn bar_row_specimen(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
-        let caption = convert::ColorExt::into_iced(t.on(s).tertiary);
+        let caption = convert::ColorExt::into_iced(t.ground(s).text.tertiary);
 
         widget::bar_row_container(
             t,
@@ -1660,7 +1688,7 @@ impl Gallery {
                     "bar_row_container · hit_target_bar {:.0}px",
                     t.sizes.hit_target_bar
                 ))
-                .size(t.typography.size.label)
+                .size(t.typography.role(TypeRole::Label).size)
                 .color(caption),
             ]
             .spacing(t.sizes.island_gap)
@@ -1675,14 +1703,14 @@ impl Gallery {
     /// in the `text::label` role per `section_label` conventions, body
     /// cells in `text::body`/`text::secondary`, the row idiom's
     /// "horizontal hairlines only" via `.separator_x(0.0)` /
-    /// `.separator_y(sizes.hairline)`, and `paddings.strip`-shaped cell
+    /// `.separator_y(stroke.hairline)`, and `PADDINGS.strip`-shaped cell
     /// padding. What it can't own yet is the separator *color*:
     /// iced_widget 0.14.2's `Table` has no `.style(...)` builder (see
     /// `style::table`'s module docs), so the hairlines below draw in the
     /// app palette's derived `background.strong` instead of
     /// `style::table::rest`'s `divider` role until an iced release ships
     /// the builder.
-    fn table_column(&self, s: Surface) -> Element<'_, Message> {
+    fn table_column(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
 
         // Rows are cloned per column by `Table::new`, so plain `Copy`
@@ -1711,11 +1739,11 @@ impl Gallery {
             FILES,
         )
         .width(Fill)
-        .padding_x(t.paddings.strip[1])
-        .padding_y(t.paddings.strip[0])
+        .padding_x(PADDINGS.strip[1])
+        .padding_y(PADDINGS.strip[0])
         // The row idiom: hairlines between rows, no vertical column rules.
         .separator_x(0.0)
-        .separator_y(t.sizes.hairline)
+        .separator_y(t.geometry.stroke.hairline)
         .into()
     }
 
@@ -1733,7 +1761,7 @@ impl Gallery {
     /// `Anchor::End` keeps the current crumb parked at the trailing edge —
     /// the front of the path is what slides out of view, never the folder
     /// you are standing in.
-    fn breadcrumb_row(&self, s: Surface) -> Element<'_, Message> {
+    fn breadcrumb_row(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
         let short = widget::breadcrumb(
             t,
@@ -1772,8 +1800,8 @@ impl Gallery {
             short,
             long,
             text("Deep trail in a 260 px budget — scrolls, anchored to the current crumb")
-                .size(t.typography.size.label)
-                .color(convert::ColorExt::into_iced(t.on(s).tertiary)),
+                .size(t.typography.role(TypeRole::Label).size)
+                .color(convert::ColorExt::into_iced(t.ground(s).text.tertiary)),
             budgeted,
         ]
         .spacing(12)
@@ -1788,41 +1816,19 @@ impl Gallery {
     /// control, one constructor call), and the small envelopes
     /// (`section_label`, `quiet_row`, `separator`, `empty_state`,
     /// `empty_state_row`, `footer_strip`) — in the given surface context.
-    fn composites_column(&self, s: Surface) -> Element<'_, Message> {
+    fn composites_column(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
 
         // `pill_button` = `button::emphasis` + `hit_target_bar` height +
-        // `paddings.pill_button` + the centering sandwich; `icon_button` is
+        // `PADDINGS.pill_button` + the centering sandwich; `icon_button` is
         // its icon-bearing sibling, whose tint is the caller's job (an
         // `Svg`'s color can't follow the button's status), so the disabled
         // one passes the disabled role by hand.
         let buttons = row![
-            widget::pill_button(
-                t,
-                s,
-                Chrome::Shell,
-                "Save",
-                Some(Message::DemoPressed),
-                true
-            ),
-            widget::pill_button(
-                t,
-                s,
-                Chrome::Shell,
-                "Cancel",
-                Some(Message::DemoPressed),
-                false
-            ),
-            widget::pill_button(t, s, Chrome::Shell, "Disabled", None, false),
-            widget::pill_button_faded(
-                t,
-                s,
-                Chrome::Shell,
-                "Faded",
-                Some(Message::DemoPressed),
-                true,
-                0.5
-            ),
+            widget::pill_button(t, s, "Save", Some(Message::DemoPressed), true),
+            widget::pill_button(t, s, "Cancel", Some(Message::DemoPressed), false),
+            widget::pill_button(t, s, "Disabled", None, false),
+            widget::pill_button_faded(t, s, "Faded", Some(Message::DemoPressed), true, 0.5),
             widget::icon_button(
                 t,
                 s,
@@ -1858,7 +1864,6 @@ impl Gallery {
         let segmented = widget::segmented_row(
             t,
             s,
-            Chrome::Shell,
             &[(0usize, "Files"), (1, "Folders"), (2, "All")],
             &self.segment_selected,
             Message::SegmentSelected,
@@ -1871,7 +1876,6 @@ impl Gallery {
         let view_switcher = widget::segmented_row_icons(
             t,
             s,
-            Chrome::Shell,
             &[(0usize, Icon::List), (1, Icon::LayoutGrid)],
             &self.view_selected,
             Message::ViewSelected,
@@ -1892,21 +1896,14 @@ impl Gallery {
         // `footer_strip`: the fixed-height card band a window docks its
         // transient chrome into (a progress readout, an undo toast). The
         // card is paper-coloured on ink and a paper inset on paper, so its
-        // content is always built for `Surface::Paper`, not the page's `s`.
+        // content is always built for `Chrome::Window`, not the page's `s`.
         let footer = widget::footer_strip(
             t,
             s,
             row![
-                widget::text::secondary(t, Surface::Paper, "Moving 3 items…"),
+                widget::text::secondary(t, Chrome::Window, "Moving 3 items…"),
                 Space::new().width(Fill),
-                widget::pill_button(
-                    t,
-                    Surface::Paper,
-                    Chrome::Shell,
-                    "Undo",
-                    Some(Message::DemoPressed),
-                    false
-                ),
+                widget::pill_button(t, Chrome::Window, "Undo", Some(Message::DemoPressed), false),
             ]
             .spacing(12)
             .align_y(iced::Center),
@@ -1946,13 +1943,13 @@ impl Gallery {
     /// The five text roles from `widget::text` — pre-sized, pre-fonted,
     /// pre-colored constructors, one per named role — in the given surface
     /// context.
-    fn text_roles_column(&self, s: Surface) -> Element<'_, Message> {
+    fn text_roles_column(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
         column![
             widget::text::body(t, s, "Body — primary emphasis, regular UI face"),
             widget::text::secondary(t, s, "Secondary — the detail line under a title"),
             widget::text::label(t, s, "LABEL — MONO-MEDIUM, TERTIARY"),
-            widget::text::hint(t, s, "Hint — quaternary, quiet enough to ignore"),
+            widget::text::hint(t, s, "Hint — accent text, for inline guidance"),
             widget::text::error(
                 t,
                 s,
@@ -1968,10 +1965,10 @@ impl Gallery {
     /// icon constructor takes. The dot itself is `widget::dot`, handed an
     /// inline style painting `widget::role`'s color — the ladder is about
     /// the *colors*, so the specimen paints them directly.
-    fn status_marks_row(&self, s: Surface) -> Element<'_, Message> {
+    fn status_marks_row(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
-        let caption = convert::ColorExt::into_iced(t.on(s).tertiary);
-        let radius = t.radii.pill;
+        let caption = convert::ColorExt::into_iced(t.ground(s).text.tertiary);
+        let radius = t.geometry.radius.control;
 
         let labeled = |emphasis: Emphasis, label: &'static str| {
             let color = widget::role(t, s, emphasis);
@@ -1983,7 +1980,9 @@ impl Gallery {
                         ..Default::default()
                     }
                 }),
-                text(label).size(t.typography.size.label).color(caption),
+                text(label)
+                    .size(t.typography.role(TypeRole::Label).size)
+                    .color(caption),
             ]
             .spacing(6)
             .align_x(iced::Center)
@@ -2003,11 +2002,11 @@ impl Gallery {
     /// in-context icon sizes, then the leveled glyph ladders — the pure
     /// state → glyph functions a bar readout and its popover both call, so
     /// they can never drift onto different mappings.
-    fn icons_column<'a>(&'a self, s: Surface) -> Element<'a, Message> {
+    fn icons_column<'a>(&'a self, s: Chrome) -> Element<'a, Message> {
         let t = &self.theme;
         let tint = widget::role(t, s, Emphasis::Rest);
-        let caption = convert::ColorExt::into_iced(t.on(s).tertiary);
-        let label_size = t.typography.size.label;
+        let caption = convert::ColorExt::into_iced(t.ground(s).text.tertiary);
+        let label_size = t.typography.role(TypeRole::Label).size;
 
         // A caption column wide enough for the longest label, so the glyph
         // rows line up into columns.
@@ -2165,8 +2164,8 @@ impl Gallery {
     /// page's flat token swatches.
     fn scrims_column(&self) -> Element<'_, Message> {
         let t = &self.theme;
-        let label_color = convert::ColorExt::into_iced(t.on_paper.secondary);
-        let label_size = t.typography.size.label;
+        let label_color = convert::ColorExt::into_iced(t.window.text.secondary);
+        let label_size = t.typography.role(TypeRole::Label).size;
 
         let kinds: [(&'static str, ScrimKind); 10] = [
             ("boot", ScrimKind::Boot),
@@ -2184,7 +2183,7 @@ impl Gallery {
             .into_iter()
             .map(|(name, kind)| {
                 column![
-                    widget::swatch(108.0, 48.0, style::container::scrim(t, kind)),
+                    widget::swatch(108.0, 48.0, style::container::scrim(t, Chrome::Shell, kind)),
                     text(name).size(label_size).color(label_color),
                 ]
                 .spacing(t.sizes.gap_tight)
@@ -2209,7 +2208,7 @@ impl Gallery {
         }
 
         container(column(rows).spacing(12))
-            .style(style::container::window(t, Surface::Paper))
+            .style(style::container::window(t, Chrome::Window))
             .padding(20)
             .into()
     }
@@ -2221,7 +2220,7 @@ impl Gallery {
     /// mid-sweep).
     fn marquee_column(&self) -> Element<'_, Message> {
         let t = &self.theme;
-        let caption = convert::ColorExt::into_iced(t.on_ink.tertiary);
+        let caption = convert::ColorExt::into_iced(t.shell.text.tertiary);
         const TITLE: &str = "Nala Sinephro — Space 1.8 · 01 Space 1 (Continuum Mix, 2021 Remaster)";
 
         let frame = |label: &'static str, ms: u64| {
@@ -2231,10 +2230,12 @@ impl Gallery {
                     TITLE,
                     Duration::from_millis(ms),
                     24,
-                    t.typography.size.bar,
-                    convert::ColorExt::into_iced(t.on_ink.secondary),
+                    t.typography.role(TypeRole::Bar).size,
+                    convert::ColorExt::into_iced(t.shell.text.secondary),
                 ),
-                text(label).size(t.typography.size.label).color(caption),
+                text(label)
+                    .size(t.typography.role(TypeRole::Label).size)
+                    .color(caption),
             ]
             .spacing(t.sizes.gap_tight)
         };
@@ -2245,9 +2246,9 @@ impl Gallery {
             frame("6000 ms — 4 s into the sweep", 6000),
             text(format!(
                 "marquee_dwell {} ms · marquee_speed {} px/s — translation only, no fade",
-                t.motion.marquee_dwell, t.motion.marquee_speed
+                BEHAVIOUR.marquee_dwell, BEHAVIOUR.marquee_speed
             ))
-            .size(t.typography.size.label)
+            .size(t.typography.role(TypeRole::Label).size)
             .color(caption),
         ]
         .spacing(10)
@@ -2262,8 +2263,8 @@ impl Gallery {
     /// `Icon::LayoutGrid` — in its rest, selected and focused states.
     fn launcher_grid_row(&self) -> Element<'_, Message> {
         let t = &self.theme;
-        let caption = convert::ColorExt::into_iced(t.on_ink.tertiary);
-        let glyph_tint = convert::ColorExt::into_iced(t.on_ink.primary);
+        let caption = convert::ColorExt::into_iced(t.shell.text.tertiary);
+        let glyph_tint = convert::ColorExt::into_iced(t.shell.text.primary);
 
         let cell = |label: &'static str, selected: bool, focused: bool| {
             let placeholder = container(icon(Icon::LayoutGrid, t.sizes.icon_menu, glyph_tint))
@@ -2271,12 +2272,12 @@ impl Gallery {
                 .height(t.sizes.launcher_tile_icon)
                 .align_x(iced::Center)
                 .align_y(iced::Center)
-                .style(style::container::icon_placeholder(t));
-            let name = container(text(label).size(t.typography.size.label))
+                .style(style::container::icon_placeholder(t, Chrome::Shell));
+            let name = container(text(label).size(t.typography.role(TypeRole::Label).size))
                 .height(t.sizes.launcher_tile_label)
                 .align_y(iced::Center);
             button(column![placeholder, name].align_x(iced::Center).width(Fill))
-                .style(style::button::app_tile(t, Surface::Ink, selected, focused))
+                .style(style::button::app_tile(t, Chrome::Shell, selected, focused))
                 .width(t.sizes.launcher_tile)
                 .height(t.sizes.launcher_tile)
                 .padding(0)
@@ -2295,16 +2296,16 @@ impl Gallery {
                     "launcher_tile · {:.0}px, gap {:.0}px",
                     t.sizes.launcher_tile, t.sizes.launcher_tile_gap
                 ))
-                .size(t.typography.size.label)
+                .size(t.typography.role(TypeRole::Label).size)
                 .color(caption),
                 text(format!(
                     "icon {:.0}px + label {:.0}px",
                     t.sizes.launcher_tile_icon, t.sizes.launcher_tile_label
                 ))
-                .size(t.typography.size.label)
+                .size(t.typography.role(TypeRole::Label).size)
                 .color(caption),
                 text("icon_placeholder + Icon::LayoutGrid — no app icon")
-                    .size(t.typography.size.label)
+                    .size(t.typography.role(TypeRole::Label).size)
                     .color(caption),
             ]
             .spacing(t.sizes.gap_tight),
@@ -2322,27 +2323,27 @@ impl Gallery {
     /// greeter's "Not listed?" tile stands in for an account.
     fn avatar_row(&self) -> Element<'_, Message> {
         let t = &self.theme;
-        let caption = convert::ColorExt::into_iced(t.on_ink.tertiary);
+        let caption = convert::ColorExt::into_iced(t.shell.text.tertiary);
         let initials = avatar::Avatar::Initials(avatar::initials_from("Jordan Dunn"));
 
         row![
-            avatar::view(t, &initials, t.sizes.avatar_lock),
+            avatar::view(t, Chrome::Shell, &initials, t.sizes.avatar_lock),
             column![
                 text(format!("avatar_lock · {:.0}px", t.sizes.avatar_lock))
-                    .size(t.typography.size.label)
+                    .size(t.typography.role(TypeRole::Label).size)
                     .color(caption),
                 text("initials_from(\"Jordan Dunn\") → \"JD\"")
-                    .size(t.typography.size.label)
+                    .size(t.typography.role(TypeRole::Label).size)
                     .color(caption),
             ]
             .spacing(t.sizes.gap_tight),
-            avatar::placeholder(t, t.sizes.avatar_lock),
+            avatar::placeholder(t, Chrome::Shell, t.sizes.avatar_lock),
             column![
                 text(format!("avatar_glyph · {:.0}px", t.sizes.avatar_glyph))
-                    .size(t.typography.size.label)
+                    .size(t.typography.role(TypeRole::Label).size)
                     .color(caption),
                 text("Icon::UserRound — the greeter's \"Not listed?\" tile")
-                    .size(t.typography.size.label)
+                    .size(t.typography.role(TypeRole::Label).size)
                     .color(caption),
             ]
             .spacing(t.sizes.gap_tight),
@@ -2359,8 +2360,8 @@ impl Gallery {
     fn selection_chrome_pane(&self) -> Element<'_, Message> {
         let t = &self.theme;
         canvas(SelectionDemo {
-            chrome: SelectionChrome::new(t, ScrimKind::Capture),
-            paper: convert::ColorExt::into_iced(t.palette.paper),
+            chrome: SelectionChrome::new(t, Chrome::Shell, ScrimKind::Capture),
+            paper: convert::ColorExt::into_iced(t.window.surface.base),
         })
         .width(320)
         .height(180)
@@ -2373,7 +2374,7 @@ impl Gallery {
 /// drawing operations on a fixed hole.
 struct SelectionDemo {
     chrome: SelectionChrome,
-    /// The stand-in "content" fill behind the scrim (`palette.paper`).
+    /// The stand-in "content" fill behind the scrim (the window ground's `surface.base`).
     paper: iced::Color,
 }
 

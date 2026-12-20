@@ -148,13 +148,14 @@ write or rewrite. The full v2 design is `docs/saola-v2/SPEC.md`.
 
 ## Conventions
 
-- **Style helper pattern** (copy it exactly for new widgets; this is the v1 signature,
-  which stays in force until the helper migration lands, after which helpers take
-  `(&Theme, Chrome)` as the Design language section describes): helpers take
-  `(&Theme, Surface)` and return an `impl Fn(&iced::Theme, Status) -> Style` closure.
-  Copy every needed token value into locals *before* the `move` closure — reading `t.*`
-  inside the closure body is an E0700 lifetime-capture error. Container-shaped widgets
-  (no `Status`) return `impl Fn(&iced::Theme) -> Style`.
+- **Style helper pattern** (copy it exactly for new widgets): helpers take
+  `(&Theme, Chrome)` — `saola_theme::Theme` is the resolved v2 theme — read colors from
+  `t.ground(cx)` and geometry from `t.geometry`, and return an
+  `impl Fn(&iced::Theme, Status) -> Style + Clone` closure. Copy every needed token
+  value into locals *before* the `move` closure — reading `t.*` inside the closure body
+  is an E0700 lifetime-capture error. Container-shaped widgets (no `Status`) return
+  `impl Fn(&iced::Theme) -> Style + Clone`. Add every new helper to
+  `style_closures_are_clone` in `style/mod.rs`.
 - **serde defaults:** every token struct's `Default` is hand-written to the real Saola
   values and all fields are `#[serde(default)]`, so a partial TOML file parses to
   saola-plus-overrides. `Color::default()` is transparent black — never rely on it.

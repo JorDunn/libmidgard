@@ -1,25 +1,23 @@
-//! Typography page: the three IBM Plex families, and the full size scale,
-//! as live specimens.
+//! Typography page: the theme's three families, and every type role, as
+//! live specimens.
 //!
-//! Unlike the Colors page (which *must* show both surfaces side by side to
-//! compare role steps), a font doesn't have a "surface"-specific look — so
-//! this page instead uses `surface` as *where the whole page is drawn*.
-//! On ink it sits directly on the shell; on paper it renders inside a real
-//! `container::window` card. That's a second, independent way the surface toggle
-//! proves itself at runtime: instead of reordering sections like the Colors
-//! page, this page's entire background and text color flip.
+//! Unlike the Colors page (which *must* show both grounds side by side), a
+//! font doesn't have a chrome-specific look — so this page instead uses the
+//! chrome as *where the whole page is drawn*: directly on the shell, or
+//! inside a real `container::window` card.
 
 use iced::widget::{column, container, row, scrollable, text};
 use iced::{Element, Fill};
-use saola_theme::tokens::OnSurface;
-use saola_theme::{convert, style, ColorExt, Surface, Theme};
+use saola_theme::tokens::resolved::{TextRoles, TypeRole};
+use saola_theme::tokens::schema::FamilyRole;
+use saola_theme::{convert, style, Chrome, ColorExt, Theme};
 
 use crate::Message;
 
 /// The Typography page.
-pub fn view(t: &Theme, surface: Surface) -> Element<'static, Message> {
-    let on: OnSurface = *t.on(surface);
-    let heading_size = t.typography.size.section_heading;
+pub fn view(t: &Theme, surface: Chrome) -> Element<'static, Message> {
+    let on: TextRoles = t.ground(surface).text;
+    let heading_size = t.typography.role(TypeRole::Section).size;
 
     let content = column![
         text("Typography")
@@ -27,27 +25,26 @@ pub fn view(t: &Theme, surface: Surface) -> Element<'static, Message> {
             .color(on.primary.into_iced()),
         families_section(t, &on),
         text("Tabular numerals")
-            .size(t.typography.size.secondary)
+            .size(t.typography.role(TypeRole::Secondary).size)
             .color(on.secondary.into_iced()),
         tabular_numerals_section(t, surface, &on),
-        text("Size scale")
-            .size(t.typography.size.secondary)
+        text("Type roles")
+            .size(t.typography.role(TypeRole::Secondary).size)
             .color(on.secondary.into_iced()),
-        size_scale_section(t, &on),
+        role_scale_section(t, &on),
     ]
     .spacing(20)
     .width(Fill);
 
-    // The size scale runs from 11px labels up to a 168px lock-screen
-    // clock — taller than the gallery window — so this page scrolls.
+    // The role scale runs from 11px labels up to the lock-screen clock — taller than the gallery window — so this page scrolls.
     let scrolled = scrollable(content)
         .style(style::scrollable::rest(t, surface))
         .height(Fill);
 
     match surface {
-        Surface::Ink => scrolled.into(),
-        Surface::Paper => container(scrolled)
-            .style(style::container::window(t, Surface::Paper))
+        Chrome::Shell => scrolled.into(),
+        Chrome::Window => container(scrolled)
+            .style(style::container::window(t, Chrome::Window))
             .padding(24)
             .width(Fill)
             .height(Fill)
@@ -59,52 +56,51 @@ pub fn view(t: &Theme, surface: Surface) -> Element<'static, Message> {
 /// readable size, and a short pangram-ish sample line at body size.
 fn family_specimen(
     t: &Theme,
-    on: &OnSurface,
+    on: &TextRoles,
     label: &str,
     family_name: &str,
     font: iced::Font,
 ) -> Element<'static, Message> {
     column![
         text(label.to_string())
-            .size(t.typography.size.label)
+            .size(t.typography.role(TypeRole::Label).size)
             .color(on.secondary.into_iced()),
         text(family_name.to_string())
             .font(font)
-            .size(t.typography.size.dialog_title)
+            .size(t.typography.role(TypeRole::DialogTitle).size)
             .color(on.primary.into_iced()),
         text("The quick brown fox jumps over 0123456789")
             .font(font)
-            .size(t.typography.size.body)
+            .size(t.typography.role(TypeRole::Body).size)
             .color(on.primary.into_iced()),
     ]
     .spacing(4)
     .into()
 }
 
-/// The three IBM Plex families: Sans (UI, everything you scan), Serif
-/// (display only — wordmark, clock, headings, never the panel bar), Mono
-/// (keycaps, paths, hex, terminal).
-fn families_section(t: &Theme, on: &OnSurface) -> Element<'static, Message> {
+/// The theme's three families: ui (everything you scan), display
+/// (wordmark, clock, headings), mono (keycaps, paths, hex, terminal).
+fn families_section(t: &Theme, on: &TextRoles) -> Element<'static, Message> {
     column![
         family_specimen(
             t,
             on,
-            "family_ui — IBM Plex Sans",
-            &t.typography.family_ui,
+            "families.ui",
+            t.typography.family_name(FamilyRole::Ui),
             convert::ui_font(t),
         ),
         family_specimen(
             t,
             on,
-            "family_display — IBM Plex Serif",
-            &t.typography.family_display,
+            "families.display",
+            t.typography.family_name(FamilyRole::Display),
             convert::display_font(t),
         ),
         family_specimen(
             t,
             on,
-            "family_mono — IBM Plex Mono",
-            &t.typography.family_mono,
+            "families.mono",
+            t.typography.family_name(FamilyRole::Mono),
             convert::mono_font(t),
         ),
     ]
@@ -126,11 +122,11 @@ fn families_section(t: &Theme, on: &OnSurface) -> Element<'static, Message> {
 /// slot narrower, not "a bit" narrower).
 fn tabular_numerals_section(
     t: &Theme,
-    surface: Surface,
-    on: &OnSurface,
+    surface: Chrome,
+    on: &TextRoles,
 ) -> Element<'static, Message> {
     let ui_font = convert::ui_font(t);
-    let size = t.typography.size.panel_heading;
+    let size = t.typography.role(TypeRole::Heading).size;
 
     let chip_column = |strings: &[&str]| -> Element<'static, Message> {
         let chips: Vec<Element<'static, Message>> = strings
@@ -157,40 +153,23 @@ fn tabular_numerals_section(
         ]
         .spacing(24),
         text("Plex figures are tabular by default — equal-slot strings stay flush; the clock never reflows.")
-            .size(t.typography.size.label)
+            .size(t.typography.role(TypeRole::Label).size)
             .color(on.tertiary.into_iced()),
     ]
     .spacing(8)
     .into()
 }
 
-/// Every named size in `Typography::size`, each specimen set in the UI face
-/// at its own size, largest first (the order they read best in, and the
-/// order `design/saola-tokens.json`'s `font.size` object lists them in).
-fn size_scale_section(t: &Theme, on: &OnSurface) -> Element<'static, Message> {
-    let sizes = t.typography.size;
-    let ui_font = convert::ui_font(t);
-    let entries: [(&str, f32); 12] = [
-        ("lock_clock", sizes.lock_clock),
-        ("screen_title", sizes.screen_title),
-        ("panel_heading", sizes.panel_heading),
-        ("dialog_title", sizes.dialog_title),
-        ("section_heading", sizes.section_heading),
-        ("launcher_input", sizes.launcher_input),
-        ("body", sizes.body),
-        ("bar", sizes.bar),
-        ("secondary", sizes.secondary),
-        ("meta", sizes.meta),
-        ("label", sizes.label),
-        ("keycap", sizes.keycap),
-    ];
-
-    let rows: Vec<Element<'static, Message>> = entries
+/// Every type role, each specimen set in its own family, size and weight,
+/// in spec order (largest first).
+fn role_scale_section(t: &Theme, on: &TextRoles) -> Element<'static, Message> {
+    let rows: Vec<Element<'static, Message>> = TypeRole::ALL
         .into_iter()
-        .map(|(name, size)| {
-            text(format!("{name} · {size}px — Saola"))
-                .font(ui_font)
-                .size(size)
+        .map(|role| {
+            let style = t.typography.role(role);
+            text(format!("{} · {}px — Saola", role.key(), style.size))
+                .font(convert::font(t, role))
+                .size(style.size)
                 .color(on.primary.into_iced())
                 .into()
         })

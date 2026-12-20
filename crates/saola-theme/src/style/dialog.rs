@@ -1,7 +1,7 @@
 //! The modal dialog kit: one container-shaped style helper, plus the
 //! assembly recipe every consumer needs around it.
 //!
-//! `sizes.dialog_width`, `typography.size.dialog_title`, and
+//! `sizes.dialog_width`, the `dialog_title` type role, and
 //! [`crate::style::container::ScrimKind::Modal`] have existed since earlier
 //! stages, but nothing ever tied them together into an actual dialog — this
 //! module is that assembly.
@@ -15,8 +15,8 @@
 //!
 //! 1. **Scrim behind**: a full-bleed backdrop with
 //!    [`crate::style::container::scrim`] and
-//!    [`crate::style::container::ScrimKind::Modal`] (`scrim.modal`,
-//!    `rgba(12,10,0,0.62)`) sized to the window. The style guide also calls
+//!    [`crate::style::container::ScrimKind::Modal`] (`scrim.modal`) sized
+//!    to the window. The style guide also calls
 //!    for a 7px compositor blur behind it (`sizes.scrim_blur_modal`) — iced
 //!    0.14 cannot blur content behind a window, so that value is data for
 //!    the consumer's own compositor effect, not something either `scrim` or
@@ -25,32 +25,68 @@
 //!    `.width(t.sizes.dialog_width)`, laid over the scrim with
 //!    `.width(Fill).height(Fill).align_x(Center).align_y(Center)` on the
 //!    backdrop container that holds it.
-//! 3. **Title**: a `text(...)` at `typography.size.dialog_title` (24px), set
-//!    in [`crate::convert::display_font`] per the style guide's "dialog
-//!    titles" rule for IBM Plex Serif, at the top of the dialog's content
-//!    column.
+//! 3. **Title**: a `text(...)` at the `dialog_title` type role's size, in
+//!    [`crate::convert::font`]`(t, TypeRole::DialogTitle)`, at the top of
+//!    the dialog's content column.
 //! 4. **Footer**: [`crate::widget::footer_strip`] holding the actions —
 //!    [`crate::style::button::rest`] for the dismissing/secondary action,
 //!    [`crate::style::button::active`] for the primary one. There is no
 //!    `danger` button variant: destructive confirmation is a consumer
-//!    pattern (wording, ordering, a second step), never a fourth palette
-//!    entry.
+//!    pattern (wording, ordering, a second step).
 //!
 //! The gallery's "Dialog" section in the Widgets page renders exactly this
 //! recipe as a static specimen.
 
 use iced::widget::container::Style;
-use saola_tokens::{Surface, Theme};
+use saola_tokens::resolved::Theme;
+use saola_tokens::Chrome;
 
-/// The dialog card: a paper-surface card at `radii.card` with the popover
-/// shadow — the same recipe [`crate::style::container::card`] uses for
-/// `Surface::Ink` (a solid ivory card floating on a dark ground, ink text,
-/// no border). A dialog always uses that recipe, never `card`'s
-/// `Surface::Paper` variant, because dialogs are light windows *by
-/// definition* (the design language's "dialogs are light windows" rule) —
-/// they always float over a scrim (always ink-tinted), regardless of what
-/// ambient surface the rest of the consumer's UI happens to be in. That's
-/// why this helper takes no [`Surface`] parameter at all.
-pub fn surface(t: &Theme) -> impl Fn(&iced::Theme) -> Style + Clone {
-    super::container::card(t, Surface::Ink)
+use crate::convert::ColorExt;
+
+/// The dialog card: `surface.raised` at `radius.card` with `text.primary`,
+/// outlined and shadowed by the ground's `overlay` elevation level (spec
+/// section 3.4 lists dialogs under `overlay`). A dialog floats over a scrim,
+/// so shell dialogs pass [`Chrome::Shell`] and in-app dialogs
+/// [`Chrome::Window`].
+pub fn surface(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let g = t.ground(cx);
+    let background = g.surface.raised.into_iced();
+    let text = g.text.primary.into_iced();
+    let radius = t.geometry.radius.card;
+    let border = super::elevation_outline(t, g.elevation.overlay, radius);
+    let shadow = super::elevation_shadow(g.elevation.overlay);
+    move |_| Style {
+        text_color: Some(text),
+        background: Some(iced::Background::Color(background)),
+        border,
+        shadow,
+        ..Style::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::convert::{ColorExt, ShadowExt};
+
+    #[test]
+    fn dialog_is_raised_at_the_card_radius_with_the_overlay_elevation() {
+        for (t, cx) in crate::style::every_theme_and_chrome() {
+            let g = t.ground(cx);
+            let s = surface(&t, cx)(&iced::Theme::Dark);
+            let level = g.elevation.overlay;
+            assert_eq!(
+                s.background,
+                Some(iced::Background::Color(g.surface.raised.into_iced()))
+            );
+            assert_eq!(s.text_color, Some(g.text.primary.into_iced()));
+            assert_eq!(s.border.color, level.outline.into_iced());
+            assert_eq!(s.border.width, t.geometry.stroke.hairline);
+            assert_eq!(s.border.radius, t.geometry.radius.card.into());
+            assert_eq!(
+                s.shadow,
+                level.shadow.map(ShadowExt::into_iced).unwrap_or_default()
+            );
+        }
+    }
 }
