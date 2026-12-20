@@ -1,29 +1,27 @@
 //! Prints an Alacritty `colors.*` config for a Saola theme to stdout.
 //!
-//! Usage: `saola-export-alacritty [theme.toml]`
+//! Usage: `saola-export-alacritty [--theme <id>] [--mode <light|dark|auto>]`
 //!
-//! With no argument, renders the built-in `Theme::saola()`. With one
-//! argument, loads that path as a (possibly partial — see
-//! `saola_tokens::Theme::from_toml_str`) theme TOML file and renders that
-//! instead. No `clap`: a single optional positional argument doesn't earn a
+//! See [`saola_export_alacritty::USAGE`]. No `clap`: two flags do not earn a
 //! new dependency (see the Boundaries section of `CLAUDE.md`).
 
 use std::process::ExitCode;
 
-use saola_tokens::Theme;
+use saola_tokens::paths::Env;
 
 fn main() -> ExitCode {
-    let theme = match std::env::args().nth(1) {
-        None => Theme::saola(),
-        Some(path) => match Theme::from_path(&path) {
-            Ok(theme) => theme,
-            Err(err) => {
-                eprintln!("saola-export-alacritty: failed to load theme {path:?}: {err}");
-                return ExitCode::FAILURE;
+    match saola_export_alacritty::run(std::env::args().skip(1), &Env::from_process()) {
+        Ok(out) => {
+            for notice in &out.notices {
+                eprintln!("saola-export-alacritty: {notice}");
             }
-        },
-    };
-
-    print!("{}", saola_export_alacritty::render(&theme));
-    ExitCode::SUCCESS
+            print!("{}", out.text);
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("saola-export-alacritty: {err}");
+            eprintln!("{}", saola_export_alacritty::USAGE);
+            ExitCode::FAILURE
+        }
+    }
 }

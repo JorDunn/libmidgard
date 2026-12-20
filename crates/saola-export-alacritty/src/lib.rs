@@ -1,41 +1,41 @@
-//! Renders a [`saola_tokens::Theme`]'s terminal palette as an Alacritty
+//! Renders a resolved Saola theme's terminal palette as an Alacritty
 //! `colors.*` TOML config.
 //!
 //! This crate depends on `saola-tokens` only (plus `serde`/`toml` for the
-//! TOML I/O) — it physically cannot see `iced`. That's the point: it's the
-//! first of what should become a family of exporters (GRUB, Plymouth, other
-//! terminal emulators) that all read the same pure-data tokens without
-//! pulling in a GUI toolkit. `cargo tree -p saola-export-alacritty -e normal`
-//! is the proof.
+//! TOML I/O), so it cannot see `iced`. It is the first of what should become
+//! a family of exporters that read the same pure-data tokens.
+//!
+//! The output depends on the theme and the mode: each theme file carries one
+//! terminal palette per mode (spec section 11, T16). [`run`] is the whole CLI
+//! behind `main`: it reads `theme.toml` by default and takes `--theme` and
+//! `--mode` overrides.
 //!
 //! # The alpha problem
 //!
-//! Alacritty's color fields are plain `#rrggbb` strings — no alpha channel.
-//! Saola's terminal selection token is translucent by design
-//! (`terminal.selection` is terracotta at 30%, `#c671394d`), so before it can
-//! be emitted here it has to be pre-composited with [`saola_tokens::Color::over`]
-//! onto `terminal.background` (see [`selection_background`]). Ink at the
-//! bottom, so `#c671394d` over `#0c0a00` becomes the opaque `#442911` that
-//! `design/saola-alacritty.toml` already documents as the golden value.
+//! Alacritty's colour fields are plain `#rrggbb` strings with no alpha. A
+//! theme's terminal selection is translucent, so [`render`] pre-composites it
+//! with [`saola_tokens::Color::over`] onto `terminal.background`. Classic
+//! dark's `#C671394D` over `#0C0A00` becomes `#442911`.
 //!
-//! Selection *text* and cursor *text* aren't part of the `Terminal` token
-//! group at all (Alacritty needs them, the token model doesn't model a
-//! separate "text on selection" role) — both follow the one design rule
-//! documented in `CLAUDE.md`: terracotta/selection fill takes ivory text, so
-//! selection text is `theme.palette.paper`. Cursor text is exactly
-//! `terminal.cursor_text` (already ink), taken straight from the token.
+//! # Selection text
+//!
+//! The terminal palette has no "text on selection" role. The selection is a
+//! translucent wash behind ordinary text, so selection text is the terminal
+//! foreground. (v1 used ivory, which would be unreadable on a light wash.)
 
-use saola_tokens::{AnsiColors, Color, Theme};
+use std::fmt;
+
+use saola_tokens::paths::Env;
+use saola_tokens::resolved::Theme;
+use saola_tokens::{
+    load_with, AnsiColors, Catalog, Color, Mode, Preference, Selection, SystemAppearance,
+};
 use serde::{Deserialize, Serialize};
 
 /// `[colors.primary]`: the terminal's default background/foreground pair.
 ///
-/// Derives `Deserialize` too (not just `Serialize`) so the golden test below
-/// can parse `design/saola-alacritty.toml` through these exact same types —
-/// extra fields the golden file carries but this crate doesn't render
-/// (`dim_foreground` here, `vi_mode_cursor`/`search`/`footer_bar`/`hints` on
-/// [`Colors`], `[font]`/`[window]` at the document root) are simply ignored
-/// by serde, since none of these types use `deny_unknown_fields`.
+/// Derives `Deserialize` too (not just `Serialize`) so tests can parse the output
+/// back through these exact same types.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 struct Primary {
     background: Color,
@@ -74,29 +74,19 @@ struct AlacrittyConfig {
     colors: Colors,
 }
 
-/// Pre-composite a translucent token color onto `background` for a no-alpha
-/// export target. Public so other no-alpha exporters (and this crate's own
-/// tests) can reuse the exact compositing rule instead of re-deriving it.
+/// Pre-composite a translucent token colour onto `background` for a no-alpha
+/// export target. Public so other no-alpha exporters can reuse the rule.
 pub fn composite_over_background(color: Color, background: Color) -> Color {
     color.over(background)
 }
 
-/// The selection background Alacritty actually needs: `theme.terminal.selection`
-/// (translucent terracotta) composited onto `theme.terminal.background` (opaque
-/// ink), since Alacritty's colors have no alpha channel.
-fn selection_background(theme: &Theme) -> Color {
-    composite_over_background(theme.terminal.selection, theme.terminal.background)
-}
-
-/// Render `theme`'s terminal palette as an Alacritty colors TOML document
-/// (`[colors.primary]`, `cursor`, `selection`, `normal`, `bright`).
+/// Render `theme`'s terminal palette (the one its mode picked) as an
+/// Alacritty colours TOML document.
 ///
 /// # Panics
 ///
-/// Panics if the underlying TOML serialization fails. `AlacrittyConfig` is a
-/// plain tree of strings/tables, so this can't actually happen for any
-/// `Theme` value — there's no way to construct a `Theme` whose fields would
-/// make serialization fail (colors always serialize to a hex string).
+/// Panics if TOML serialization fails. `AlacrittyConfig` is a plain tree of
+/// strings and tables, so no theme value can make that happen.
 pub fn render(theme: &Theme) -> String {
     let t = &theme.terminal;
     let config = AlacrittyConfig {
@@ -110,8 +100,8 @@ pub fn render(theme: &Theme) -> String {
                 text: t.cursor_text,
             },
             selection: SelectionColors {
-                background: selection_background(theme),
-                text: theme.palette.paper,
+                background: composite_over_background(t.selection, t.background),
+                text: t.foreground,
             },
             normal: t.normal,
             bright: t.bright,
@@ -120,42 +110,188 @@ pub fn render(theme: &Theme) -> String {
     toml::to_string_pretty(&config).expect("AlacrittyConfig always serializes to valid TOML")
 }
 
+/// Usage text for `--help` and argument errors.
+pub const USAGE: &str = "\
+Usage: saola-export-alacritty [--theme <id>] [--mode <light|dark|auto>]
+
+Prints an Alacritty colours config to stdout.
+
+With no flags the theme and mode come from theme.toml in the Saola config
+directory. --theme and --mode override that file for this run. With mode
+\"auto\" (also the default) the theme's own default_mode is used: this tool
+does not ask the desktop for its colour scheme.
+";
+
+/// What the command line asked for.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Args {
+    /// `--theme <id>`: a built-in or user theme id.
+    pub theme: Option<String>,
+    /// `--mode <light|dark|auto>`.
+    pub mode: Option<Preference<Mode>>,
+    /// `--help` was given.
+    pub help: bool,
+}
+
+/// A failure of [`parse_args`] or [`run`], printed by `main` as one line.
+#[derive(Debug, PartialEq, Eq)]
+pub struct CliError(pub String);
+
+impl fmt::Display for CliError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for CliError {}
+
+/// Parse the arguments after the program name. Hand-rolled: two flags do not
+/// earn a CLI-parser dependency. Both `--flag value` and `--flag=value` work.
+pub fn parse_args<I, S>(args: I) -> Result<Args, CliError>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut out = Args::default();
+    let mut iter = args.into_iter();
+    while let Some(arg) = iter.next() {
+        let arg = arg.as_ref();
+        let (flag, inline) = match arg.split_once('=') {
+            Some((f, v)) if f.starts_with("--") => (f, Some(v.to_string())),
+            _ => (arg, None),
+        };
+        match flag {
+            "-h" | "--help" => out.help = true,
+            "--theme" | "--mode" => {
+                let value = match inline {
+                    Some(v) => v,
+                    None => iter
+                        .next()
+                        .map(|v| v.as_ref().to_string())
+                        .ok_or_else(|| CliError(format!("{flag} needs a value")))?,
+                };
+                if flag == "--theme" {
+                    out.theme = Some(value);
+                } else {
+                    out.mode = Some(match value.as_str() {
+                        "auto" => Preference::Auto,
+                        "light" => Preference::Fixed(Mode::Light),
+                        "dark" => Preference::Fixed(Mode::Dark),
+                        other => {
+                            return Err(CliError(format!(
+                                "--mode expects light, dark or auto, not {other:?}"
+                            )))
+                        }
+                    });
+                }
+            }
+            other => return Err(CliError(format!("unexpected argument {other:?}"))),
+        }
+    }
+    Ok(out)
+}
+
+/// The result of [`export`]: the document and anything worth telling the
+/// user on stderr.
+#[derive(Debug)]
+pub struct Exported {
+    pub text: String,
+    pub notices: Vec<String>,
+}
+
+/// Work out the theme and mode and render them.
+///
+/// Order: `theme.toml` (found through `env`) gives the selection; `--theme`
+/// and `--mode` replace its fields. The effective mode follows spec 5.2 with
+/// no system colour scheme (this crate cannot reach the portal), so `auto`
+/// means the theme's `default_mode`.
+///
+/// A broken `theme.toml`, or a selected theme that fails to load, falls back
+/// the way [`load_with`] does (Index) and adds a notice. An explicit
+/// `--theme` that fails to load is an error instead: the user asked for that
+/// theme by name.
+pub fn export(args: &Args, env: &Env) -> Result<Exported, CliError> {
+    let mut notices = Vec::new();
+    let mut selection = match Selection::read(env) {
+        Ok(selection) => selection,
+        Err(err) => {
+            notices.push(format!("ignoring theme.toml: {err}"));
+            Selection::default()
+        }
+    };
+    if let Some(theme) = &args.theme {
+        selection.theme = theme.clone();
+    }
+    if let Some(mode) = args.mode {
+        selection.mode = mode;
+    }
+
+    let catalog = Catalog::discover_in(env);
+    let loaded = load_with(&catalog, &selection, &SystemAppearance::default());
+    if let Some(err) = loaded.error {
+        if args.theme.is_some() {
+            return Err(CliError(format!(
+                "cannot load theme {:?}: {err}",
+                selection.theme
+            )));
+        }
+        notices.push(format!(
+            "theme {:?} failed to load, using Index: {err}",
+            selection.theme
+        ));
+    }
+    Ok(Exported {
+        text: render(&loaded.theme),
+        notices,
+    })
+}
+
+/// The CLI behind `main`: parse `args` (without the program name) and return
+/// the text to print on stdout plus stderr notices.
+pub fn run<I, S>(args: I, env: &Env) -> Result<Exported, CliError>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let args = parse_args(args)?;
+    if args.help {
+        return Ok(Exported {
+            text: USAGE.to_string(),
+            notices: Vec::new(),
+        });
+    }
+    export(&args, env)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
 
     #[test]
     fn composites_translucent_selection_over_ink() {
-        let theme = Theme::saola();
-        let composited =
-            composite_over_background(theme.terminal.selection, theme.terminal.background);
-        // Terracotta at 30% (`#c671394d`) over ink (`#0c0a00`) — the value
-        // `design/saola-alacritty.toml` documents (decided 2026-07-26).
-        assert_eq!(composited, Color::rgb(0x44, 0x29, 0x11));
+        // Classic dark: #C671394D over #0C0A00.
+        let t = Theme::classic(Mode::Dark).terminal;
+        assert_eq!(
+            composite_over_background(t.selection, t.background),
+            Color::rgb(0x44, 0x29, 0x11)
+        );
     }
 
     #[test]
-    fn render_matches_golden_alacritty_file() {
-        let rendered = render(&Theme::saola());
-        let rendered_parsed: AlacrittyConfig =
-            toml::from_str(&rendered).expect("render() always produces valid TOML");
+    fn parses_both_flag_forms() {
+        let a = parse_args(["--theme", "classic", "--mode=dark"]).unwrap();
+        assert_eq!(a.theme.as_deref(), Some("classic"));
+        assert_eq!(a.mode, Some(Preference::Fixed(Mode::Dark)));
+        assert_eq!(
+            parse_args(["--mode", "auto"]).unwrap().mode,
+            Some(Preference::Auto)
+        );
+    }
 
-        let golden_path =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../design/saola-alacritty.toml");
-        let golden_str =
-            std::fs::read_to_string(&golden_path).expect("design/saola-alacritty.toml exists");
-        let golden_parsed: AlacrittyConfig =
-            toml::from_str(&golden_str).expect("design/saola-alacritty.toml is valid TOML");
-
-        // Typed comparison rather than raw `toml::Value` equality: it's
-        // robust to key order and comments (as a `toml::Value` diff would
-        // be), *and* to hex-string casing (`Color`'s deserializer parses hex
-        // case-insensitively — the golden file is uppercase, `render`'s
-        // output is lowercase) and to the golden file's Alacritty-only extra
-        // fields (ignored, see the doc comment on `Primary`). Both sides go
-        // through the exact same typed shape, so this is genuine semantic
-        // equality, not a byte/string diff.
-        assert_eq!(rendered_parsed, golden_parsed);
+    #[test]
+    fn rejects_bad_arguments() {
+        assert!(parse_args(["--mode", "sepia"]).is_err());
+        assert!(parse_args(["--theme"]).is_err());
+        assert!(parse_args(["theme.toml"]).is_err());
     }
 }
