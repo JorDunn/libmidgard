@@ -24,3 +24,8 @@ inotify = { version = "0.11", default-features = false, features = ["stream"] }
 # and out to the consumer's stream.
 tokio = { version = "1", features = ["rt", "net", "time", "sync"] }
 futures-core = "0.3"
+
+[dev-dependencies]
+# Not a new crate: `p2p` lets a test serve a fake session bus (a zbus server
+# connection on a private socket) with a fake dconf writer on it.
+zbus = { version = "5", default-features = false, features = ["tokio", "p2p"] }
