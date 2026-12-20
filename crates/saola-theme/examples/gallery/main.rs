@@ -47,6 +47,20 @@ fn search_id(cx: Chrome) -> iced::widget::Id {
     })
 }
 
+/// Index dark with the effective reduced-motion preference on.
+fn reduced_motion_theme() -> Theme {
+    let file = saola_tokens::ThemeFile::from_toml_str(saola_tokens::resolved::INDEX_TOML)
+        .expect("the embedded Index theme loads");
+    Theme::resolve(
+        &file,
+        saola_tokens::ResolveOptions {
+            mode: Mode::Dark,
+            reduce_motion: true,
+        },
+    )
+    .expect("the embedded Index theme resolves")
+}
+
 fn main() -> iced::Result {
     iced::application(Gallery::new, Gallery::update, Gallery::view)
         .theme(Gallery::theme)
@@ -155,6 +169,13 @@ struct Gallery {
     editor_content: text_editor::Content,
     /// The notification-centre mock's Do Not Disturb toggle.
     dnd_toggled: bool,
+    /// The four built-in theme and mode combinations, held for the "New
+    /// helpers" section, which shows every specimen in all four at once
+    /// (the sidebar cycles only one at a time).
+    matrix: Vec<(&'static str, Theme)>,
+    /// Index dark resolved with reduced motion on, for the semaphore's
+    /// gentler breathing curve.
+    reduced: Theme,
 }
 
 impl Gallery {
@@ -180,6 +201,11 @@ impl Gallery {
                 "Multi-line notes live here.\nSecond line to prove the wrap.",
             ),
             dnd_toggled: false,
+            matrix: THEMES
+                .iter()
+                .map(|(name, build)| (*name, build()))
+                .collect(),
+            reduced: reduced_motion_theme(),
         }
     }
 
@@ -340,6 +366,11 @@ impl Gallery {
                 // The T1 application-window chrome. Ink-only as a section
                 // (see `window_chrome_row`): a window floats on the shell,
                 // and both surfaces are already inside the one specimen.
+                // T12's new helpers: shown in all four theme and mode
+                // combinations at once, each on both chromes.
+                text("New helpers (all four combinations)")
+                    .size(t.typography.role(TypeRole::Section).size),
+                self.new_helpers_matrix(),
                 text("Window chrome").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(Chrome::Shell, self.window_chrome_row()),
                 text("Rows, tiles & menus").size(t.typography.role(TypeRole::Section).size),
@@ -602,6 +633,142 @@ impl Gallery {
             ]
             .spacing(24)
             .align_y(iced::Center),
+        ]
+        .spacing(10)
+        .into()
+    }
+
+    /// The T12 helpers (`indicator`, `section_heading`, `focus_frame`,
+    /// `text::role`, and the semaphore under both breathing curves) in
+    /// Index and Classic, light and dark, on both chromes. Each theme is
+    /// its own block, drawn from that theme's own tokens (not the sidebar's),
+    /// so all four combinations are visible without cycling.
+    fn new_helpers_matrix(&self) -> Element<'_, Message> {
+        let mut blocks = column![].spacing(16);
+        for (name, t) in &self.matrix {
+            // One `.style(...)` call per arm, not a boxed closure.
+            let cell = |cx: Chrome| -> Element<'_, Message> {
+                let content = Self::new_helpers_cell(t, cx);
+                match cx {
+                    Chrome::Shell => container(content)
+                        .style(style::container::surface(t, cx))
+                        .padding(16)
+                        .width(Fill)
+                        .into(),
+                    Chrome::Window => container(content)
+                        .style(style::container::window(t, cx))
+                        .padding(16)
+                        .width(Fill)
+                        .into(),
+                }
+            };
+            blocks = blocks.push(
+                column![
+                    text(*name).size(t.typography.role(TypeRole::Secondary).size),
+                    row![cell(Chrome::Shell), cell(Chrome::Window)].spacing(12),
+                ]
+                .spacing(6),
+            );
+        }
+        let reduced = &self.reduced;
+        let floor = reduced.motion.breathe.floor;
+        let mid = floor + (1.0 - floor) / 2.0;
+        let dot = |status: SessionStatus, breath: f32| {
+            container(Space::new())
+                .style(style::container::status_dot(
+                    reduced,
+                    Chrome::Shell,
+                    status,
+                    breath,
+                ))
+                .width(reduced.sizes.dash_height)
+                .height(reduced.sizes.dash_height)
+        };
+        let strip = |status: SessionStatus| {
+            row![dot(status, floor), dot(status, mid), dot(status, 1.0)].spacing(8)
+        };
+        blocks = blocks.push(
+            container(
+                column![
+                    widget::text::secondary(
+                        reduced,
+                        Chrome::Shell,
+                        format!(
+                            "Semaphore under reduced motion: still breathing, {} ms per cycle, opacity {floor:.2} to 1.00",
+                            reduced.motion.breathe.period
+                        ),
+                    ),
+                    row![
+                        strip(SessionStatus::Working),
+                        strip(SessionStatus::Subagents)
+                    ]
+                    .spacing(24),
+                ]
+                .spacing(8),
+            )
+            .style(style::container::surface(reduced, Chrome::Shell))
+            .padding(16)
+            .width(Fill),
+        );
+        blocks.into()
+    }
+
+    /// One theme's specimens on one chrome, for [`Self::new_helpers_matrix`].
+    fn new_helpers_cell(t: &Theme, cx: Chrome) -> Element<'_, Message> {
+        use widget::text::TextTier;
+        let g = t.ground(cx);
+        let caption = convert::ColorExt::into_iced(g.text.tertiary);
+        let dot = |kind: style::container::Indicator| {
+            container(Space::new())
+                .style(style::container::indicator(t, cx, kind))
+                .width(t.sizes.dash_height)
+                .height(t.sizes.dash_height)
+        };
+        use style::container::Indicator as I;
+        let indicators = row![
+            dot(I::Info),
+            dot(I::Success),
+            dot(I::Warning),
+            dot(I::Danger),
+            dot(I::Category(1)),
+            dot(I::Category(2)),
+            dot(I::Category(3)),
+        ]
+        .spacing(10);
+        let framed = |focused: bool, label: &'static str| {
+            widget::focus_frame(
+                t,
+                cx,
+                focused,
+                button(text(label).size(t.typography.role(TypeRole::Body).size))
+                    .style(style::button::rest(t, cx))
+                    .padding(PADDINGS.dialog_button)
+                    .on_press(Message::DemoPressed),
+            )
+        };
+        column![
+            widget::section_heading(t, cx, Some(2), "Display"),
+            widget::section_heading(t, cx, None, "Sound"),
+            widget::text::role(
+                t,
+                cx,
+                TypeRole::DialogTitle,
+                TextTier::Primary,
+                "Dialog title"
+            ),
+            widget::text::role(
+                t,
+                cx,
+                TypeRole::Body,
+                TextTier::Secondary,
+                "Body, secondary"
+            ),
+            widget::text::role(t, cx, TypeRole::Meta, TextTier::Tertiary, "Meta, tertiary"),
+            indicators,
+            text("info success warning danger, categories 1 to 3")
+                .size(t.typography.role(TypeRole::Label).size)
+                .color(caption),
+            row![framed(false, "Rest"), framed(true, "Focused")].spacing(8),
         ]
         .spacing(10)
         .into()
@@ -1175,10 +1342,13 @@ impl Gallery {
         let t = &self.theme;
         let size = t.typography.role(TypeRole::Body).size;
 
-        let title = text("Discard changes?")
-            .font(convert::display_font(t))
-            .size(t.typography.role(TypeRole::DialogTitle).size)
-            .color(convert::ColorExt::into_iced(t.window.text.primary));
+        let title = widget::text::role(
+            t,
+            Chrome::Window,
+            TypeRole::DialogTitle,
+            widget::text::TextTier::Primary,
+            "Discard changes?",
+        );
 
         let body = text("This file has unsaved edits. Discarding them can't be undone.")
             .size(size)

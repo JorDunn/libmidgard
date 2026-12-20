@@ -275,6 +275,12 @@ mod tests {
                 reusable(container::dash(&t, cx, DashState::Focused));
                 reusable(container::status_dot(&t, cx, SessionStatus::Idle, 1.0));
                 reusable(container::tooltip(&t, cx));
+                reusable(container::indicator(
+                    &t,
+                    cx,
+                    container::Indicator::Category(2),
+                ));
+                reusable(container::focus_frame(&t, cx, true));
                 reusable(container::scrim(&t, cx, ScrimKind::LockRest));
                 reusable(container::disc(&t, cx));
                 reusable(container::chip(&t, cx));
