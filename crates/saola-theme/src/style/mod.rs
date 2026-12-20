@@ -40,7 +40,7 @@ pub mod text_editor;
 pub mod text_input;
 pub mod toggles;
 
-use saola_tokens::resolved::{ElevationLevel, Theme};
+use saola_tokens::resolved::{ElevationLevel, Ground, Theme};
 use saola_tokens::{Chrome, Color};
 
 use crate::convert::{ColorExt, ShadowExt};
@@ -99,6 +99,28 @@ pub(crate) fn clamp_alpha(alpha: f32) -> f32 {
     }
 }
 
+/// The hover and press fills of a *selected* row, tile or segment.
+///
+/// Spec section 3.1's `active_hover` recipe applied to the selection:
+/// `on_selection` at 0.07 (hover) and 0.12 (press) laid over `selection`.
+/// When the selection is the active color, the ground's finished
+/// `active_hover` / `active_pressed` are reused, so a theme that writes
+/// them (Classic, to match v1) keeps its values. Laying the ground's own
+/// fill steps over the selection would not work: in Index they are the
+/// selection's hue at low alpha, so they would change nothing.
+pub(crate) fn selected_states(g: &Ground) -> (Color, Color) {
+    let i = &g.interaction;
+    if i.selection == i.active && i.on_selection == i.on_active {
+        return (i.active_hover, i.active_pressed);
+    }
+    let step = |alpha: f32| {
+        i.on_selection
+            .with_alpha((alpha * 255.0).round() as u8)
+            .over(i.selection)
+    };
+    (step(0.07), step(0.12))
+}
+
 /// A text tier for content drawn *on a control's fill* rather than on the
 /// ground.
 ///
@@ -131,6 +153,25 @@ pub(crate) fn elevation_outline(t: &Theme, level: ElevationLevel, radius: f32) -
         width: t.geometry.stroke.hairline,
         radius: radius.into(),
     }
+}
+
+/// Every built-in theme and mode, paired with both chromes, for role
+/// tests that must hold everywhere.
+#[cfg(test)]
+pub(crate) fn every_theme_and_chrome() -> Vec<(Theme, Chrome)> {
+    use saola_tokens::Mode;
+    let mut out = Vec::new();
+    for t in [
+        Theme::classic(Mode::Light),
+        Theme::classic(Mode::Dark),
+        Theme::index(Mode::Light),
+        Theme::index(Mode::Dark),
+    ] {
+        for cx in [Chrome::Shell, Chrome::Window] {
+            out.push((t.clone(), cx));
+        }
+    }
+    out
 }
 
 #[cfg(test)]

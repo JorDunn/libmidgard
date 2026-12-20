@@ -1040,7 +1040,7 @@ impl Gallery {
                 text("Card")
                     .font(convert::display_font(t))
                     .size(t.typography.role(TypeRole::Section).size),
-                text("radius.card · a surface.sunken recess")
+                text("radius.card · surface.raised, hairline outline")
                     .size(t.typography.role(TypeRole::Secondary).size)
                     .color(convert::ColorExt::into_iced(t.ground(s).text.secondary)),
             ]

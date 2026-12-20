@@ -43,8 +43,8 @@ pub fn track(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> container::Style
 
 /// One segment (key) in the row. `is_selected` picks the look: the lit
 /// segment is `interaction.selection` with `on_selection`, hovering and
-/// pressing through `fill.subtle` / `fill.default` laid over it with
-/// `Color::over`; every other segment is the rest control
+/// pressing through `on_selection` laid over it (see
+/// [`super::selected_states`]); every other segment is the rest control
 /// (`control.rest`, `rest_hover`, `rest_pressed`, `rest_text`). The label
 /// color is constant across `Active`/`Hovered`/`Pressed`, which
 /// [`crate::widget::segmented_row_icons`] relies on for its baked glyph
@@ -63,8 +63,7 @@ pub fn segment(
         g.control.rest_text,
     );
     let selected_bg = g.interaction.selection;
-    let selected_hover = g.fill.subtle.over(selected_bg);
-    let selected_press = g.fill.default.over(selected_bg);
+    let (selected_hover, selected_press) = super::selected_states(g);
     let selected_label = g.interaction.on_selection;
     let (disabled_bg, disabled_fg) = (g.fill.subtle, g.text.disabled);
 
@@ -87,6 +86,83 @@ pub fn segment(
                 radius: radius.into(),
             },
             ..button::Style::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bg(style: &button::Style) -> Option<Background> {
+        style.background
+    }
+
+    #[test]
+    fn track_is_the_track_fill_at_the_control_radius() {
+        for (t, cx) in crate::style::every_theme_and_chrome() {
+            let s = track(&t, cx)(&iced::Theme::Dark);
+            let g = t.ground(cx);
+            assert_eq!(
+                s.background,
+                Some(Background::Color(g.fill.track.into_iced()))
+            );
+            assert_eq!(s.border.radius, t.geometry.radius.control.into());
+        }
+    }
+
+    #[test]
+    fn unselected_segment_is_the_rest_control() {
+        for (t, cx) in crate::style::every_theme_and_chrome() {
+            let g = t.ground(cx);
+            let style = segment(&t, cx, false);
+            let th = iced::Theme::Dark;
+            for (status, fill) in [
+                (button::Status::Active, g.control.rest),
+                (button::Status::Hovered, g.control.rest_hover),
+                (button::Status::Pressed, g.control.rest_pressed),
+            ] {
+                let s = style(&th, status);
+                assert_eq!(bg(&s), Some(Background::Color(fill.into_iced())));
+                assert_eq!(s.text_color, g.control.rest_text.into_iced());
+                assert_eq!(s.border.radius, t.geometry.radius.control.into());
+            }
+        }
+    }
+
+    /// The lit segment answers hover and press in every theme and mode,
+    /// on both chromes, with a constant label.
+    #[test]
+    fn selected_segment_hover_and_press_differ_from_rest_everywhere() {
+        for (t, cx) in crate::style::every_theme_and_chrome() {
+            let g = t.ground(cx);
+            let style = segment(&t, cx, true);
+            let th = iced::Theme::Dark;
+            let rest = style(&th, button::Status::Active);
+            let hover = style(&th, button::Status::Hovered);
+            let press = style(&th, button::Status::Pressed);
+            assert_eq!(
+                bg(&rest),
+                Some(Background::Color(g.interaction.selection.into_iced()))
+            );
+            assert_ne!(
+                bg(&hover),
+                bg(&rest),
+                "{} {:?} {cx:?}: hover",
+                t.name,
+                t.mode
+            );
+            assert_ne!(
+                bg(&press),
+                bg(&rest),
+                "{} {:?} {cx:?}: press",
+                t.name,
+                t.mode
+            );
+            assert_ne!(bg(&hover), bg(&press), "{} {:?} {cx:?}", t.name, t.mode);
+            for s in [rest, hover, press] {
+                assert_eq!(s.text_color, g.interaction.on_selection.into_iced());
+            }
         }
     }
 }

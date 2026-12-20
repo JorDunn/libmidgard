@@ -160,6 +160,45 @@ mod tests {
     use saola_tokens::Mode;
 
     #[test]
+    fn toggler_reads_the_toggle_roles_at_the_control_radius() {
+        use toggler_widget::Status;
+        for (t, cx) in crate::style::every_theme_and_chrome() {
+            let g = t.ground(cx);
+            let style = toggler(&t, cx);
+            let th = iced::Theme::Dark;
+            let off = style(&th, Status::Active { is_toggled: false });
+            assert_eq!(
+                off.background,
+                Background::Color(g.control.rest.into_iced())
+            );
+            assert_eq!(
+                off.foreground,
+                Background::Color(g.control.rest_text.into_iced())
+            );
+            assert_eq!(off.background_border_color, g.control.border.into_iced());
+            assert_eq!(
+                off.background_border_width,
+                t.geometry.stroke.control_border
+            );
+            assert_eq!(off.border_radius, Some(t.geometry.radius.control.into()));
+            let on = style(&th, Status::Active { is_toggled: true });
+            assert_eq!(
+                on.background,
+                Background::Color(g.interaction.active.into_iced())
+            );
+            assert_eq!(
+                on.foreground,
+                Background::Color(g.interaction.on_active.into_iced())
+            );
+            let hovered = style(&th, Status::Hovered { is_toggled: true });
+            assert_eq!(
+                hovered.background,
+                Background::Color(g.interaction.active_hover.into_iced())
+            );
+        }
+    }
+
+    #[test]
     fn checkbox_off_is_the_rest_control_and_on_is_active() {
         for t in [Theme::classic(Mode::Light), Theme::index(Mode::Light)] {
             for cx in [Chrome::Shell, Chrome::Window] {

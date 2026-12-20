@@ -307,7 +307,7 @@ fn section_label_text<'a>(t: &Theme, label: &'a str) -> std::borrow::Cow<'a, str
 /// of chrome when one replaces the other".
 ///
 /// `cx` picks the card's ground; build the content for the same `cx`
-/// ([`style::container::card`] is a `surface.sunken` recess of that ground,
+/// ([`style::container::card`] is the `surface.raised` of that ground,
 /// so the ground's text roles read on it).
 ///
 /// ```ignore

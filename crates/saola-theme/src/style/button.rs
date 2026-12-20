@@ -51,8 +51,9 @@
 //! `interaction.active_hover`, ...), which already composite the step over
 //! the rest fill. Bare elements pick a translucent fill step and let iced
 //! blend it. A selected row or tile has no derived hover role, so its
-//! hover and press lay `fill.subtle` / `fill.default` over
-//! `interaction.selection` with `Color::over` (opaque base, opaque result).
+//! hover and press lay `on_selection` at 0.07 / 0.12 over
+//! `interaction.selection` — spec section 3.1's `active_hover` recipe (see
+//! `style::selected_states`).
 //!
 //! ## Focus
 //!
@@ -188,9 +189,8 @@ pub fn muted(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + 
 ///
 /// With `selected`, the row takes `interaction.selection` with
 /// `interaction.on_selection` across every state; its hover and press lay
-/// `fill.subtle` / `fill.default` over the selection with `Color::over`
-/// (the same steps an unselected row uses, pre-composited because the
-/// selection fill is opaque).
+/// `on_selection` at 0.07 / 0.12 over the selection (spec section 3.1's
+/// `active_hover` recipe), so the feedback shows in every theme.
 ///
 /// Rows are content, not controls, so `Status::Disabled` (which is also
 /// what a row without `.on_press` reports) draws exactly the rest state.
@@ -253,8 +253,7 @@ fn selectable(
     let on_selection = g.interaction.on_selection;
     let (subtle, default) = (g.fill.subtle, g.fill.default);
     let label = g.text.primary;
-    let selected_hover = subtle.over(selection);
-    let selected_press = default.over(selection);
+    let (selected_hover, selected_press) = super::selected_states(g);
     let border = if focused {
         super::focus_border(t, cx, radius)
     } else {
@@ -470,6 +469,15 @@ mod tests {
         [Theme::classic(Mode::Light), Theme::index(Mode::Dark)]
     }
 
+    fn all_themes() -> [Theme; 4] {
+        [
+            Theme::classic(Mode::Light),
+            Theme::classic(Mode::Dark),
+            Theme::index(Mode::Light),
+            Theme::index(Mode::Dark),
+        ]
+    }
+
     #[test]
     fn rest_reads_the_control_roles_and_outline() {
         for t in themes() {
@@ -567,21 +575,93 @@ mod tests {
         );
     }
 
+    /// The rest, hover and press backgrounds of a button style.
+    fn states(
+        style: impl Fn(&iced::Theme, Status) -> super::Style,
+    ) -> (
+        Option<iced::Color>,
+        Option<iced::Color>,
+        Option<iced::Color>,
+    ) {
+        let th = iced::Theme::Dark;
+        (
+            background(&style(&th, Status::Active)),
+            background(&style(&th, Status::Hovered)),
+            background(&style(&th, Status::Pressed)),
+        )
+    }
+
+    /// A selected row, tile or launcher tile must answer hover and press
+    /// in every built-in theme and mode, on both chromes, and the two
+    /// steps must differ from each other.
     #[test]
-    fn selected_row_hover_lays_the_fill_step_over_the_selection() {
-        for t in themes() {
+    fn selected_items_hover_and_press_differ_from_rest_everywhere() {
+        for t in all_themes() {
             for cx in [Chrome::Shell, Chrome::Window] {
                 let g = t.ground(cx);
+                let (hover, press) = crate::style::selected_states(g);
+                let looks = [
+                    states(super::list_row(&t, cx, true, false)),
+                    states(super::selection_tile(&t, cx, true, false)),
+                    states(super::app_tile(&t, cx, true, false)),
+                ];
+                for (rest, hovered, pressed) in looks {
+                    assert_eq!(rest, Some(g.interaction.selection.into_iced()));
+                    assert_eq!(hovered, Some(hover.into_iced()));
+                    assert_eq!(pressed, Some(press.into_iced()));
+                    assert_ne!(hovered, rest, "{} {:?} {cx:?}: hover", t.name, t.mode);
+                    assert_ne!(pressed, rest, "{} {:?} {cx:?}: press", t.name, t.mode);
+                    assert_ne!(hovered, pressed, "{} {:?} {cx:?}", t.name, t.mode);
+                }
+            }
+        }
+    }
+
+    /// Classic keeps v1's look: a selected item lightens toward ivory on
+    /// hover, through the ground's finished `active_hover`.
+    #[test]
+    fn classic_selected_hover_reuses_the_active_hover_role() {
+        let t = Theme::classic(Mode::Light);
+        for cx in [Chrome::Shell, Chrome::Window] {
+            let g = t.ground(cx);
+            assert_eq!(
+                crate::style::selected_states(g),
+                (g.interaction.active_hover, g.interaction.active_pressed)
+            );
+        }
+    }
+
+    #[test]
+    fn list_rows_use_the_row_radius() {
+        for t in all_themes() {
+            for cx in [Chrome::Shell, Chrome::Window] {
                 let style = super::list_row(&t, cx, true, false);
-                let hover = style(&iced::Theme::Dark, Status::Hovered);
-                assert_eq!(
-                    background(&hover),
-                    Some(g.fill.subtle.over(g.interaction.selection).into_iced())
-                );
                 assert_eq!(
                     style(&iced::Theme::Dark, Status::Active).border.radius,
                     t.geometry.radius.row.into()
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn menu_row_previews_the_selection_on_hover_at_the_row_radius() {
+        let th = iced::Theme::Dark;
+        for t in all_themes() {
+            for cx in [Chrome::Shell, Chrome::Window] {
+                let g = t.ground(cx);
+                let style = super::menu_row(&t, cx, true);
+                let rest = style(&th, Status::Active);
+                assert_eq!(background(&rest), None);
+                assert_eq!(rest.text_color, g.text.primary.into_iced());
+                assert_eq!(rest.border.radius, t.geometry.radius.row.into());
+                for status in [Status::Hovered, Status::Pressed] {
+                    let lit = style(&th, status);
+                    assert_eq!(background(&lit), Some(g.interaction.selection.into_iced()));
+                    assert_eq!(lit.text_color, g.interaction.on_selection.into_iced());
+                }
+                let disabled = super::menu_row(&t, cx, false)(&th, Status::Active);
+                assert_eq!(disabled.text_color, g.text.disabled.into_iced());
             }
         }
     }

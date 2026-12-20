@@ -114,3 +114,66 @@ pub fn rest(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + C
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scroller(style: &Style) -> Background {
+        style.vertical_rail.scroller.background
+    }
+
+    #[test]
+    fn rail_is_the_track_and_the_scroller_climbs_the_text_tiers() {
+        for (t, cx) in crate::style::every_theme_and_chrome() {
+            let g = t.ground(cx);
+            let style = rest(&t, cx);
+            let th = iced::Theme::Dark;
+            let idle = style(
+                &th,
+                Status::Active {
+                    is_horizontal_scrollbar_disabled: false,
+                    is_vertical_scrollbar_disabled: false,
+                },
+            );
+            assert_eq!(
+                idle.vertical_rail.background,
+                Some(Background::Color(g.fill.track.into_iced()))
+            );
+            assert_eq!(
+                scroller(&idle),
+                Background::Color(g.text.tertiary.into_iced())
+            );
+            let hovered = style(
+                &th,
+                Status::Hovered {
+                    is_horizontal_scrollbar_hovered: false,
+                    is_vertical_scrollbar_hovered: true,
+                    is_horizontal_scrollbar_disabled: false,
+                    is_vertical_scrollbar_disabled: false,
+                },
+            );
+            assert_eq!(
+                scroller(&hovered),
+                Background::Color(g.text.secondary.into_iced())
+            );
+            let dragged = style(
+                &th,
+                Status::Dragged {
+                    is_horizontal_scrollbar_dragged: false,
+                    is_vertical_scrollbar_dragged: true,
+                    is_horizontal_scrollbar_disabled: false,
+                    is_vertical_scrollbar_disabled: false,
+                },
+            );
+            assert_eq!(
+                scroller(&dragged),
+                Background::Color(g.interaction.active.into_iced())
+            );
+            assert_eq!(
+                idle.auto_scroll.background,
+                Background::Color(g.surface.raised.into_iced())
+            );
+        }
+    }
+}

@@ -68,3 +68,32 @@ pub fn radio(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use radio_widget::Status;
+
+    #[test]
+    fn radio_reads_the_toggle_roles_at_the_checkbox_border() {
+        for (t, cx) in crate::style::every_theme_and_chrome() {
+            let g = t.ground(cx);
+            let style = radio(&t, cx);
+            let th = iced::Theme::Dark;
+            let off = style(&th, Status::Active { is_selected: false });
+            assert_eq!(
+                off.background,
+                Background::Color(g.control.rest.into_iced())
+            );
+            assert_eq!(off.border_color, g.control.border.into_iced());
+            assert_eq!(off.border_width, t.geometry.stroke.checkbox_border);
+            let on = style(&th, Status::Active { is_selected: true });
+            assert_eq!(
+                on.background,
+                Background::Color(g.interaction.active.into_iced())
+            );
+            assert_eq!(on.dot_color, g.interaction.on_active.into_iced());
+            assert_eq!(on.border_width, t.geometry.stroke.checkbox_border);
+        }
+    }
+}

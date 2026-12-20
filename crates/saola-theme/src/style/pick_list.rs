@@ -8,7 +8,7 @@
 //! separate `Focused` — the menu can only be open while focused). The
 //! menu's hovered option is the `interaction.selection` fill; iced uses
 //! the menu's `border.radius` to round each highlighted row too, so the
-//! menu sits at `radius.selection`.
+//! menu sits at `radius.popover`.
 
 use iced::overlay::menu;
 use iced::widget::pick_list::{Status, Style};
@@ -61,10 +61,13 @@ pub fn field(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + 
 /// The dropdown menu's own style: `surface.raised` with `text.primary`, a
 /// `rule.hairline` outline at `stroke.hairline`, the ground's `popover`
 /// elevation shadow, and the `interaction.selection` hovered-option
-/// highlight at `radius.selection`.
+/// highlight. iced takes one radius for both the menu box and its row
+/// highlight; the dropdown is a popover, so it is `radius.popover` (spec
+/// section 3.3), which also keeps the highlight in step with the theme's
+/// row shape (a pill in Classic, square in Index).
 pub fn menu(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> menu::Style + Clone {
     let g = t.ground(cx);
-    let radius = t.geometry.radius.selection;
+    let radius = t.geometry.radius.popover;
     let width = t.geometry.stroke.hairline;
     let background = g.surface.raised.into_iced();
     let text_color = g.text.primary.into_iced();
@@ -84,5 +87,64 @@ pub fn menu(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> menu::Style + Clo
         selected_text_color,
         selected_background: Background::Color(selected_background),
         shadow,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::convert::ShadowExt;
+
+    #[test]
+    fn field_is_the_rest_control_with_a_focus_ring_when_open() {
+        for (t, cx) in crate::style::every_theme_and_chrome() {
+            let g = t.ground(cx);
+            let style = field(&t, cx);
+            let th = iced::Theme::Dark;
+            let rest = style(&th, Status::Active);
+            assert_eq!(
+                rest.background,
+                Background::Color(g.control.rest.into_iced())
+            );
+            assert_eq!(rest.text_color, g.control.rest_text.into_iced());
+            assert_eq!(rest.border.color, g.control.border.into_iced());
+            assert_eq!(rest.border.width, t.geometry.stroke.control_border);
+            assert_eq!(rest.border.radius, t.geometry.radius.control.into());
+            let open = style(&th, Status::Opened { is_hovered: false });
+            assert_eq!(open.border.color, g.interaction.focus.into_iced());
+            assert_eq!(open.border.width, t.geometry.stroke.ring);
+        }
+    }
+
+    #[test]
+    fn menu_is_a_raised_popover_with_the_selection_highlight() {
+        for (t, cx) in crate::style::every_theme_and_chrome() {
+            let g = t.ground(cx);
+            let s = menu(&t, cx)(&iced::Theme::Dark);
+            assert_eq!(
+                s.background,
+                Background::Color(g.surface.raised.into_iced())
+            );
+            assert_eq!(s.text_color, g.text.primary.into_iced());
+            assert_eq!(s.border.color, g.rule.hairline.into_iced());
+            assert_eq!(s.border.width, t.geometry.stroke.hairline);
+            assert_eq!(s.border.radius, t.geometry.radius.popover.into());
+            assert_eq!(
+                s.selected_background,
+                Background::Color(g.interaction.selection.into_iced())
+            );
+            assert_eq!(
+                s.selected_text_color,
+                g.interaction.on_selection.into_iced()
+            );
+            assert_eq!(
+                s.shadow,
+                g.elevation
+                    .popover
+                    .shadow
+                    .map(ShadowExt::into_iced)
+                    .unwrap_or_default()
+            );
+        }
     }
 }

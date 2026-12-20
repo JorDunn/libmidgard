@@ -63,3 +63,30 @@ pub fn surface(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone 
         ..Style::default()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::convert::{ColorExt, ShadowExt};
+
+    #[test]
+    fn dialog_is_raised_at_the_card_radius_with_the_overlay_elevation() {
+        for (t, cx) in crate::style::every_theme_and_chrome() {
+            let g = t.ground(cx);
+            let s = surface(&t, cx)(&iced::Theme::Dark);
+            let level = g.elevation.overlay;
+            assert_eq!(
+                s.background,
+                Some(iced::Background::Color(g.surface.raised.into_iced()))
+            );
+            assert_eq!(s.text_color, Some(g.text.primary.into_iced()));
+            assert_eq!(s.border.color, level.outline.into_iced());
+            assert_eq!(s.border.width, t.geometry.stroke.hairline);
+            assert_eq!(s.border.radius, t.geometry.radius.card.into());
+            assert_eq!(
+                s.shadow,
+                level.shadow.map(ShadowExt::into_iced).unwrap_or_default()
+            );
+        }
+    }
+}

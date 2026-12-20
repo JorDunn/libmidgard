@@ -64,13 +64,15 @@ pub fn window(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
 /// The window status bar's band: no fill, no shadow (it is ambient chrome
 /// on the window's own surface, not a raised [`card`]). It paints nothing
 /// itself; the style carries the window's *inner* bottom radius
-/// (`radius.window - stroke.window_border`, floored at 0) so a consumer
+/// (`radius.window`, less the [`window`] elevation outline's
+/// `stroke.hairline` when that outline is visible, floored at 0) so a
+/// consumer
 /// that gives the band a fill gets corners matching the window. Top
 /// corners stay square because the band's top edge is a hairline. Text is
 /// `text.tertiary`.
 pub fn status_bar(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
     let text = t.ground(cx).text.tertiary.into_iced();
-    let radius = status_bar_corner_radius(t);
+    let radius = status_bar_corner_radius(t, cx);
     move |_| Style {
         text_color: Some(text),
         border: Border {
@@ -82,19 +84,40 @@ pub fn status_bar(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clo
 }
 
 /// The bottom-corner radius [`status_bar`] uses; split out so it is testable.
-pub(crate) fn status_bar_corner_radius(t: &Theme) -> f32 {
-    (t.geometry.radius.window - t.geometry.stroke.window_border).max(0.0)
+///
+/// [`window`] draws only the elevation outline (niri draws the real window
+/// border), so the inner radius is the window radius less that outline,
+/// and the full window radius when the theme has no outline.
+pub(crate) fn status_bar_corner_radius(t: &Theme, cx: Chrome) -> f32 {
+    let outline = if t.ground(cx).elevation.window.outline.a > 0 {
+        t.geometry.stroke.hairline
+    } else {
+        0.0
+    };
+    (t.geometry.radius.window - outline).max(0.0)
 }
 
-/// A card at `radius.card`: a `surface.sunken` recess with `text.primary`
-/// and no shadow. Shadows belong to true overlays; a floating notification
-/// card is [`notification_card`], a dialog [`crate::style::dialog::surface`].
+/// A card at `radius.card`: `surface.raised` (spec section 3.1 lists cards
+/// there) with `text.primary`, outlined in `rule.hairline` at
+/// `stroke.hairline` ("card outlines", spec 3.1) and no shadow. The
+/// outline is what separates a flat card from its ground, since `raised`
+/// can equal `base` (Classic). Shadows belong to true overlays; a floating
+/// notification card is [`notification_card`], a dialog
+/// [`crate::style::dialog::surface`].
 pub fn card(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
     let g = t.ground(cx);
-    let background = g.surface.sunken.into_iced();
+    let background = g.surface.raised.into_iced();
     let text = g.text.primary.into_iced();
     let radius = t.geometry.radius.card;
-    move |_| filled(background, text, radius)
+    let outline = Border {
+        color: g.rule.hairline.into_iced(),
+        width: t.geometry.stroke.hairline,
+        radius: radius.into(),
+    };
+    move |_| Style {
+        border: outline,
+        ..filled(background, text, radius)
+    }
 }
 
 /// The translucent panel scrim at `radius.control` — the bar's islands.
@@ -184,7 +207,7 @@ pub fn inset(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
 /// vibrating or pulsing animation; the ring alone signals urgency).
 pub fn card_urgent(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
     let g = t.ground(cx);
-    let background = g.surface.sunken.into_iced();
+    let background = g.surface.raised.into_iced();
     let text = g.text.primary.into_iced();
     let radius = t.geometry.radius.card;
     let ring = super::accent_ring(t, cx, radius);
@@ -526,12 +549,208 @@ mod tests {
     use super::*;
     use saola_tokens::Mode;
 
+    use saola_tokens::resolved::{ElevationLevel, Ground};
+
+    /// Runs `check` for every built-in theme and mode, on both chromes.
+    fn each(check: impl Fn(&Theme, Chrome, &Ground)) {
+        for t in [
+            Theme::classic(Mode::Light),
+            Theme::classic(Mode::Dark),
+            Theme::index(Mode::Light),
+            Theme::index(Mode::Dark),
+        ] {
+            for cx in [Chrome::Shell, Chrome::Window] {
+                check(&t, cx, t.ground(cx));
+            }
+        }
+    }
+
+    fn flat(c: saola_tokens::Color) -> Option<Background> {
+        Some(Background::Color(c.into_iced()))
+    }
+
+    /// The border and shadow an elevation level draws at `radius`.
+    fn elevation(t: &Theme, level: ElevationLevel, radius: f32) -> (Border, iced::Shadow) {
+        (
+            Border {
+                color: level.outline.into_iced(),
+                width: t.geometry.stroke.hairline,
+                radius: radius.into(),
+            },
+            level
+                .shadow
+                .map(crate::convert::ShadowExt::into_iced)
+                .unwrap_or_default(),
+        )
+    }
+
+    const TH: iced::Theme = iced::Theme::Dark;
+
+    #[test]
+    fn window_is_the_base_surface_with_the_window_elevation() {
+        each(|t, cx, g| {
+            let s = window(t, cx)(&TH);
+            let radius = t.geometry.radius.window;
+            assert_eq!(s.background, flat(g.surface.base));
+            assert_eq!(s.text_color, Some(g.text.primary.into_iced()));
+            assert_eq!(
+                (s.border, s.shadow),
+                elevation(t, g.elevation.window, radius)
+            );
+        });
+    }
+
+    /// Classic draws no window outline (niri draws the border), so the v1
+    /// 2 px Saola border is gone.
+    #[test]
+    fn classic_windows_draw_no_saola_border() {
+        let t = Theme::classic(Mode::Light);
+        let s = window(&t, Chrome::Window)(&TH);
+        assert_eq!(s.border.color.a, 0.0);
+    }
+
+    #[test]
+    fn card_is_raised_with_a_hairline_outline_and_no_shadow() {
+        each(|t, cx, g| {
+            let s = card(t, cx)(&TH);
+            assert_eq!(s.background, flat(g.surface.raised));
+            assert_eq!(s.text_color, Some(g.text.primary.into_iced()));
+            assert_eq!(s.border.color, g.rule.hairline.into_iced());
+            assert_eq!(s.border.width, t.geometry.stroke.hairline);
+            assert_eq!(s.border.radius, t.geometry.radius.card.into());
+            assert_eq!(s.shadow, iced::Shadow::default());
+
+            let urgent = card_urgent(t, cx)(&TH);
+            assert_eq!(urgent.background, flat(g.surface.raised));
+            assert_eq!(urgent.border.color, g.interaction.active.into_iced());
+            assert_eq!(urgent.border.width, t.geometry.stroke.ring);
+        });
+    }
+
+    #[test]
+    fn tile_inset_and_disc_are_sunken_recesses() {
+        each(|t, cx, g| {
+            let r = &t.geometry.radius;
+            for (s, radius) in [
+                (tile(t, cx)(&TH), r.tile),
+                (inset(t, cx)(&TH), r.inset),
+                (disc(t, cx)(&TH), r.avatar),
+            ] {
+                assert_eq!(s.background, flat(g.surface.sunken));
+                assert_eq!(s.text_color, Some(g.text.primary.into_iced()));
+                assert_eq!(s.border.radius, radius.into());
+                assert_eq!(s.shadow, iced::Shadow::default());
+            }
+        });
+    }
+
+    #[test]
+    fn popover_and_tooltip_are_raised_with_the_popover_elevation() {
+        each(|t, cx, g| {
+            let r = &t.geometry.radius;
+            for (s, radius) in [
+                (popover(t, cx)(&TH), r.popover),
+                (tooltip(t, cx)(&TH), r.tile),
+            ] {
+                assert_eq!(s.background, flat(g.surface.raised));
+                assert_eq!(s.text_color, Some(g.text.primary.into_iced()));
+                assert_eq!(
+                    (s.border, s.shadow),
+                    elevation(t, g.elevation.popover, radius)
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn notification_cards_are_raised_with_the_overlay_elevation() {
+        each(|t, cx, g| {
+            let radius = t.geometry.radius.card;
+            let (outline, shadow) = elevation(t, g.elevation.overlay, radius);
+
+            let s = notification_card(t, cx, 1.0)(&TH);
+            assert_eq!(s.background, flat(g.surface.raised));
+            assert_eq!(s.text_color, Some(g.text.primary.into_iced()));
+            assert_eq!((s.border, s.shadow), (outline, shadow));
+
+            let u = notification_card_urgent(t, cx, 1.0)(&TH);
+            assert_eq!(u.background, flat(g.surface.raised));
+            assert_eq!(u.shadow, shadow);
+            assert_eq!(u.border.color, g.interaction.active.into_iced());
+            assert_eq!(u.border.width, t.geometry.stroke.ring);
+            assert_eq!(u.border.radius, radius.into());
+        });
+    }
+
+    #[test]
+    fn chip_is_the_default_fill_over_the_base_surface() {
+        each(|t, cx, g| {
+            let s = chip(t, cx)(&TH);
+            assert_eq!(s.background, flat(g.fill.default.over(g.surface.base)));
+            assert_eq!(s.text_color, Some(g.text.primary.into_iced()));
+            assert_eq!(s.border.radius, t.geometry.radius.control.into());
+        });
+    }
+
+    #[test]
+    fn keycap_reads_the_fill_ladder_at_the_tile_radius() {
+        each(|t, cx, g| {
+            let s = keycap(t, cx)(&TH);
+            assert_eq!(s.background, flat(g.fill.subtle));
+            assert_eq!(s.text_color, Some(g.text.secondary.into_iced()));
+            assert_eq!(s.border.color, g.fill.default.into_iced());
+            assert_eq!(s.border.width, t.geometry.stroke.hairline);
+            assert_eq!(s.border.radius, t.geometry.radius.tile.into());
+        });
+    }
+
+    #[test]
+    fn dash_states_read_the_text_tiers_at_the_indicator_radius() {
+        each(|t, cx, g| {
+            for (state, color) in [
+                (DashState::Rest, g.text.placeholder),
+                (DashState::Focused, g.text.primary),
+                (DashState::Stub, g.text.disabled),
+            ] {
+                let s = dash(t, cx, state)(&TH);
+                assert_eq!(s.background, flat(color));
+                assert_eq!(s.border.radius, t.geometry.radius.indicator.into());
+            }
+        });
+    }
+
+    #[test]
+    fn badge_is_the_active_recipe_at_the_control_radius() {
+        each(|t, cx, g| {
+            let s = badge(t, cx)(&TH);
+            assert_eq!(s.background, flat(g.interaction.active));
+            assert_eq!(s.text_color, Some(g.interaction.on_active.into_iced()));
+            assert_eq!(s.border.radius, t.geometry.radius.control.into());
+        });
+    }
+
+    #[test]
+    fn status_bar_corner_follows_the_window_outline() {
+        each(|t, cx, g| {
+            let outline = if g.elevation.window.outline.a > 0 {
+                t.geometry.stroke.hairline
+            } else {
+                0.0
+            };
+            assert_eq!(
+                status_bar_corner_radius(t, cx),
+                t.geometry.radius.window - outline
+            );
+        });
+    }
+
     #[test]
     fn status_bar_rounds_only_the_bottom_corners_to_the_inner_window_radius() {
         let t = Theme::classic(Mode::Light);
         let style = status_bar(&t, Chrome::Window)(&iced::Theme::Dark);
-        // Classic window radius 24 minus the 2 px window border.
-        let r = 22.0;
+        // Classic draws no window outline, so the inner radius is the full
+        // window radius, 24.
+        let r = 24.0;
         assert_eq!(style.border.radius.top_left, 0.0);
         assert_eq!(style.border.radius.top_right, 0.0);
         assert_eq!(style.border.radius.bottom_left, r);

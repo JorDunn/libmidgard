@@ -64,3 +64,36 @@ pub fn rest(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + C
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slider_fills_with_the_active_steps_over_the_track() {
+        for (t, cx) in crate::style::every_theme_and_chrome() {
+            let g = t.ground(cx);
+            let style = rest(&t, cx);
+            let th = iced::Theme::Dark;
+            for (status, fill) in [
+                (Status::Active, g.interaction.active),
+                (Status::Hovered, g.interaction.active_hover),
+                (Status::Dragged, g.interaction.active_pressed),
+            ] {
+                let s = style(&th, status);
+                assert_eq!(
+                    s.rail.backgrounds,
+                    (
+                        Background::Color(fill.into_iced()),
+                        Background::Color(g.fill.track.into_iced())
+                    )
+                );
+                assert_eq!(
+                    s.handle.background,
+                    Background::Color(g.interaction.on_active.into_iced())
+                );
+                assert_eq!(s.handle.border_color, g.interaction.active.into_iced());
+            }
+        }
+    }
+}
