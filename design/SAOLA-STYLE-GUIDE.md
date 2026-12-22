@@ -506,8 +506,8 @@ from an app already on screen replaces its card and restarts its time.
 value and `motion::toast_total` the whole life. The slide itself is the app's to draw.
 
 Arrival and exit use the easing of `motion.toast_in` and `motion.toast_out`.
-`saola-theme` does not do this yet: `motion::toast_alpha` always eases out on arrival and
-fades linearly.
+`motion::toast_alpha` applies both, and `motion::ease` is the curve behind each easing
+name.
 
 #### Popovers
 
