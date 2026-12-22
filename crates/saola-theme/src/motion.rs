@@ -60,11 +60,19 @@ pub fn ease_out(f: f32) -> f32 {
 /// - `ease-out`: [`ease_out`]
 /// - `ease-in-out`: `ease-in` over the first half and `ease-out` over the
 ///   second, a slower start and stop than `ease`
+///
+/// The names are those of the CSS keywords, but `ease`, `ease-in`, `ease-out`
+/// and `ease-in-out` are not the CSS curves (CSS `ease`, for one, is
+/// asymmetric and moves much faster early on).
 pub fn ease(easing: Easing, f: f32) -> f32 {
     let f = f.clamp(0.0, 1.0);
     match easing {
         Easing::Linear => f,
-        Easing::Ease => f * f * (3.0 - 2.0 * f),
+        // In `f64`: rounding in `f32` makes the smoothstep fall here and there.
+        Easing::Ease => {
+            let f = f64::from(f);
+            (f * f * (3.0 - 2.0 * f)) as f32
+        }
         Easing::EaseIn => f.powi(3),
         Easing::EaseOut => ease_out(f),
         Easing::EaseInOut => {
@@ -312,6 +320,25 @@ mod tests {
                 let now = ease(easing, i as f32 / 1000.0);
                 assert!(now >= last, "{easing:?} falls at step {i}: {now} < {last}");
                 last = now;
+            }
+        }
+    }
+
+    /// The coarse sweep above steps over rounding noise, so walk neighbouring
+    /// `f32` inputs too: near the start (where a smoothstep computed in `f32`
+    /// falls), across the join at 0.5 and up to the end.
+    #[test]
+    fn no_easing_falls_between_neighbouring_inputs() {
+        const STEPS: u32 = 20_000;
+        for easing in EASINGS {
+            for start in [0.000_86_f32, 0.499_5, 0.999] {
+                let mut last = ease(easing, start);
+                for bits in start.to_bits()..start.to_bits() + STEPS {
+                    let f = f32::from_bits(bits);
+                    let now = ease(easing, f);
+                    assert!(now >= last, "{easing:?} falls at {f}: {now} < {last}");
+                    last = now;
+                }
             }
         }
     }
