@@ -423,11 +423,10 @@ other the app grid.
 A tab in a window's [tab bar](#tab-bar) is `list_row` tall and from `tab_min_width` to
 `tab_max_width` wide. The maintainer chose the two widths on 2026-12-22.
 
-The visible divider between the panes of a split view is a `stroke.hairline` line in
-`rule.hairline`. The area that can be grabbed to move it is `split_handle` wide, and a
-pane is never narrower than `pane_min_width`. The maintainer chose the two sizes on
-2026-12-22. `saola-theme` does not do this yet: it has the sizes and no split view
-style or widget.
+The visible divider between the panes of a [split view](#split-view) is a
+`stroke.hairline` line in `rule.hairline`. The area that can be grabbed to move it is
+`split_handle` wide, and a pane is never narrower than `pane_min_width`. The maintainer
+chose the two sizes on 2026-12-22.
 
 The notification centre's side padding is `island_gap`: the centre is two island gaps
 wider than a card. The gap reserved below the panel equals its top margin, so tiled
@@ -739,6 +738,33 @@ closes the focused tab.
 
 The close button and the new-tab button are both 40 wide and `list_row` tall, like the
 tabs, which is under `hit_target_bar`.
+
+#### Split view
+
+A split view shows two or more panes with a divider that the pointer can drag
+(`widget::split_view`; the styles are in `style::pane_grid`).
+
+| Divider | Recipe |
+|---|---|
+| Rest | A `rule.hairline` line, `stroke.hairline` wide, in the middle of the handle |
+| Hovered | `fill.default` over the whole handle |
+| Dragged | `fill.strong` over the whole handle |
+
+The handle is a gap of `split_handle` between the panes, in every state, so nothing moves
+on hover. Only the line is visible at rest. A strip this thin starts one fill step deeper
+than a bare element does, because `fill.subtle` hardly shows on it. The handle is for a
+pointer: it is under the [touch minimum](#touch).
+
+The pane with the keyboard focus looks normal, and the others are dimmed: their
+`text.primary` drops to `text.secondary`. There is no ring around a pane and no
+`selection` on it.
+
+- Dimmed: names in rows and tiles, body text, and icons in `text.primary`.
+- Not dimmed: a selected row or tile, a control, a mark, and text that is already
+  `text.secondary` or lower.
+
+A selected row keeps its look in both panes. The keyboard cursor, which is the
+[ring](#focus) on one row, shows in the focused pane only.
 
 #### Segmented controls, sliders and progress
 

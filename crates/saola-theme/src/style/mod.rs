@@ -28,6 +28,7 @@ pub mod combo_box;
 pub mod container;
 pub mod dialog;
 pub mod notification;
+pub mod pane_grid;
 pub mod pick_list;
 pub mod progress;
 pub mod radio;
@@ -285,6 +286,7 @@ mod tests {
                 reusable(container::scrim(&t, cx, ScrimKind::LockRest));
                 reusable(container::disc(&t, cx));
                 reusable(container::chip(&t, cx));
+                reusable(container::pane(&t, cx, false));
                 reusable(container::notification_card(&t, cx, 0.5));
                 reusable(container::notification_card_urgent(&t, cx, 0.5));
 
@@ -294,6 +296,7 @@ mod tests {
                 reusable(notification::icon_tile(&t, cx, 0.5));
                 reusable(notification::icon_tile_colored(&t, cx, picked, 0.5));
 
+                reusable(pane_grid::rest(&t, cx));
                 reusable(pick_list::field(&t, cx));
                 reusable(pick_list::menu(&t, cx));
                 reusable(progress::bar(&t, cx));

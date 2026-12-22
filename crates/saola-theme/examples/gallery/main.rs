@@ -23,9 +23,9 @@ mod pages;
 use std::time::Duration;
 
 use iced::widget::{
-    button, canvas, checkbox, column, combo_box, container, pick_list, progress_bar, radio, row,
-    scrollable, slider, table, text, text_editor, text_input, toggler, tooltip, vertical_slider,
-    Space,
+    button, canvas, checkbox, column, combo_box, container, pane_grid, pick_list, progress_bar,
+    radio, row, scrollable, slider, table, text, text_editor, text_input, toggler, tooltip,
+    vertical_slider, Space,
 };
 use iced::{Element, Fill, Point, Rectangle, Size, Task};
 use saola_theme::canvas::SelectionChrome;
@@ -44,6 +44,20 @@ use appearance::{EventOutcome, ModeChoice};
 
 /// The options shown in the Widgets page's pick list demo.
 const PICK_LIST_OPTIONS: &[&str] = &["Light", "Dark", "Auto"];
+
+/// The rows of the split view specimen's two panes: glyph, name and size.
+const SPLIT_LEFT: &[(Icon, &str, &str)] = &[
+    (Icon::Folder, "Documents", "12 items"),
+    (Icon::Folder, "Pictures", "348 items"),
+    (Icon::File, "notes.md", "4 KB"),
+    (Icon::File, "budget.ods", "36 KB"),
+];
+const SPLIT_RIGHT: &[(Icon, &str, &str)] = &[
+    (Icon::Folder, "Annamites", "96 items"),
+    (Icon::File, "saola.jpg", "2.1 MB"),
+    (Icon::File, "river.jpg", "3.4 MB"),
+    (Icon::File, "map.svg", "88 KB"),
+];
 
 /// One `Id` per chrome specimen, so "clear" refocuses the field that was
 /// clicked rather than whichever shares the id.
@@ -133,6 +147,10 @@ enum Message {
     ViewSelected(usize),
     /// Index of the open tab, shared by the tab bar specimens.
     TabSelected(usize),
+    /// A press in a pane of a split view specimen, which share one state.
+    PaneFocused(pane_grid::Pane),
+    /// The divider of a split view specimen moved.
+    SplitResized(pane_grid::ResizeEvent),
     /// Flips `Gallery::surface` between `Chrome::Shell` and `Chrome::Window`.
     /// No payload: there are only two chromes, so "toggle" always means
     /// "the other one" — nothing the message needs to carry.
@@ -180,6 +198,9 @@ struct Gallery {
     view_selected: usize,
     /// The open tab of the tab bar specimens.
     tab_selected: usize,
+    /// The panes of the split view specimens, and the one with the focus.
+    split: pane_grid::State<&'static [(Icon, &'static str, &'static str)]>,
+    split_focused: pane_grid::Pane,
     /// The combo box's search/filter state — owned here (not
     /// rebuilt per `view()`) because `combo_box::State` carries a `RefCell`
     /// the widget mutates as the user types, the same reason every other
@@ -207,6 +228,8 @@ struct Gallery {
 
 impl Gallery {
     fn new() -> Self {
+        let (mut split, left) = pane_grid::State::new(SPLIT_LEFT);
+        split.split(pane_grid::Axis::Vertical, left, SPLIT_RIGHT);
         Self {
             // Start from what the system and `theme.toml` say, as an app
             // would.
@@ -227,6 +250,8 @@ impl Gallery {
             segment_selected: 0,
             view_selected: 0,
             tab_selected: 0,
+            split,
+            split_focused: left,
             combo_box_state: combo_box::State::new(PICK_LIST_OPTIONS.to_vec()),
             combo_box_selected: None,
             editor_content: text_editor::Content::with_text(
@@ -262,6 +287,8 @@ impl Gallery {
             Message::SegmentSelected(index) => self.segment_selected = index,
             Message::ViewSelected(index) => self.view_selected = index,
             Message::TabSelected(index) => self.tab_selected = index,
+            Message::PaneFocused(pane) => self.split_focused = pane,
+            Message::SplitResized(event) => self.split.resize(event.split, event.ratio),
             Message::ThemePicked(id) => {
                 self.selection = appearance::with_theme(&self.selection, &id);
                 self.save_and_preview();
@@ -502,6 +529,9 @@ impl Gallery {
                 text("Tab bar").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.tab_bar_column(primary)),
                 self.labeled_surface_row(secondary, self.tab_bar_column(secondary)),
+                text("Split view").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(primary, self.split_view_specimen(primary)),
+                self.labeled_surface_row(secondary, self.split_view_specimen(secondary)),
                 text("Composites").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.composites_column(primary)),
                 self.labeled_surface_row(secondary, self.composites_column(secondary)),
@@ -2157,6 +2187,58 @@ impl Gallery {
         ]
         .spacing(12)
         .into()
+    }
+
+    /// `widget::split_view` (style guide §8): two file lists, each with its
+    /// second row selected. The left pane has the keyboard focus until you
+    /// press in the right one; the other pane is dimmed. Drag the divider.
+    /// Every color in a row comes from the theme that `view` is given.
+    fn split_view_specimen(&self, s: Chrome) -> Element<'_, Message> {
+        let split = widget::split_view(
+            &self.theme,
+            s,
+            &self.split,
+            self.split_focused,
+            |t, _pane, files| {
+                let g = t.ground(s);
+                let rows = files.iter().enumerate().map(|(i, (glyph, name, size))| {
+                    let selected = i == 1;
+                    let (label, meta) = if selected {
+                        (g.interaction.on_selection, g.interaction.on_selection)
+                    } else {
+                        (g.text.primary, g.text.tertiary)
+                    };
+                    button(widget::centered(
+                        row![
+                            icon(t, *glyph, t.sizes.icon_row, label.into_iced()),
+                            text(*name).size(t.typography.role(TypeRole::Body).size),
+                            Space::new().width(Fill),
+                            text(*size)
+                                .size(t.typography.role(TypeRole::Meta).size)
+                                .color(meta.into_iced()),
+                        ]
+                        .spacing(t.sizes.pill_gap)
+                        .align_y(iced::Center),
+                    ))
+                    .style(style::button::list_row(t, s, selected, false))
+                    .width(Fill)
+                    .height(t.sizes.list_row)
+                    .padding(PADDINGS.strip)
+                    .on_press(Message::DemoPressed)
+                    .into()
+                });
+                // The caption sets no color, so it shows the inherited one.
+                let caption = container(text("Name").size(t.typography.role(TypeRole::Label).size))
+                    .padding(PADDINGS.strip);
+                column![caption]
+                    .extend(rows)
+                    .padding(t.sizes.gap_tight)
+                    .spacing(t.sizes.gap_tight)
+            },
+            Message::PaneFocused,
+            Message::SplitResized,
+        );
+        container(split).height(220).into()
     }
 
     /// The bundled composite constructors from `widget`: the pill/icon

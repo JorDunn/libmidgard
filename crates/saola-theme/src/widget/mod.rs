@@ -38,9 +38,11 @@
 //! Text roles (pre-sized, pre-fonted, pre-colored `Text` constructors) live
 //! in the [`text`] submodule.
 
+mod split_view;
 mod tab_bar;
 pub mod text;
 
+pub use split_view::split_view;
 pub use tab_bar::{tab_bar, TabSpec};
 
 use iced::widget::scrollable::{Anchor, Direction, Scrollbar};
