@@ -384,6 +384,8 @@ numbers into an app. All values are logical pixels.
 | Icons | `icon_bare` | 32 | In a bare-icon menu |
 | Window | `window_header` | 46 | Title bar |
 | Window | `window_sidebar` | 200 | Navigation sidebar |
+| Window | `tab_min_width` | 120 | Narrowest tab in a window's tab bar |
+| Window | `tab_max_width` | 240 | Widest tab in a window's tab bar |
 | Window | `ops_strip` | 56 | Footer strip |
 | Window | `grid_tile` | 96 | File grid tile |
 | Window | `grid_tile_label` | 34 | Label band under a grid tile |
@@ -415,6 +417,10 @@ The panel sits 20 from the sides of the screen and 18 from the top, in both styl
 
 `grid_tile*` and `launcher_tile*` are separate on purpose: one is the file grid, the
 other the app grid.
+
+A tab in a window's tab bar is `list_row` tall and from `tab_min_width` to
+`tab_max_width` wide. The maintainer chose the two widths on 2026-12-22. `saola-theme`
+does not do this yet: it has the sizes and no tab bar widget.
 
 The notification centre's side padding is `island_gap`: the centre is two island gaps
 wider than a card. The gap reserved below the panel equals its top margin, so tiled
@@ -486,7 +492,8 @@ within its limit never moves, and the loop stops when the title fits or focus is
 `marquee::marquee` draws it.
 
 Under reduced motion the title truncates with `…`. The marquee widget does this itself: it stands still in the
-same window and keeps as much of the title as fits with the `…` by measured width, not by character count.
+same window and keeps a long head of the title that fits with the `…` by measured width, not by character
+count. The head is not promised to be the longest that would fit.
 
 #### Notification popups
 
@@ -600,7 +607,9 @@ The touch layout, full screen and opaque. The search field is on top, then a ver
 scrolling grid of `button::app_tile` cells. Columns are the width divided by
 `launcher_tile` plus `launcher_tile_gap`. Ranked rows use `list_row_touch`. A missing app
 icon is `container::icon_placeholder` with `Icon::LayoutGrid`. Its glyph is
-`text.primary`, and `interaction.on_selection` on a selected cell. It opens and dismisses on
+`text.primary`, and `interaction.on_selection` on a selected cell. A pressed cell takes the
+selection fill, except where `selection` is the color of `text.primary` (Index): there an
+unselected cell takes `fill.default`, so the glyph stays visible. It opens and dismisses on
 `motion.popover`. The edge swipe that opens it is in [TOUCH.md](TOUCH.md).
 
 ### 8. Components

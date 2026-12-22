@@ -941,10 +941,15 @@ fn sizes_are_the_fixed_constant_with_v1_values() {
         scrim_blur_overview,
         scrim_blur_modal,
         bare_icon_target,
+        tab_min_width,
+        tab_max_width,
     } = SIZES;
     // Added since v1, so not in the v1 list above (style guide, "Bare-icon
     // menu").
     assert_eq!(bare_icon_target, 84.0);
+    // Added since v1 too (style guide §5, tab widths).
+    assert_eq!(tab_min_width, 120.0);
+    assert_eq!(tab_max_width, 240.0);
     let now = [
         panel_pill,
         panel_bar,

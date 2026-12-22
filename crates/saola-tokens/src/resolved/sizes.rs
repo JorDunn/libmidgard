@@ -126,6 +126,15 @@ pub struct Sizes {
     /// Standard width of an app window's navigation sidebar (e.g. the file
     /// manager's places sidebar).
     pub window_sidebar: f32,
+    /// Narrowest width of one tab in an app window's tab bar. A tab is
+    /// [`Sizes::list_row`] tall. The maintainer chose the value on
+    /// 2026-12-22.
+    pub tab_min_width: f32,
+    /// Widest width of one tab in an app window's tab bar; see
+    /// [`Sizes::tab_min_width`] for the lower bound. A tab is
+    /// [`Sizes::list_row`] tall. The maintainer chose the value on
+    /// 2026-12-22.
+    pub tab_max_width: f32,
     /// Height of the compact clock pill inside the ledger bar.
     pub panel_pill_clock: f32,
     /// Top margin of the panel from the screen edge, in both panel styles.
@@ -300,6 +309,8 @@ pub const SIZES: Sizes = Sizes {
     bare_icon_target: 84.0,
     window_header: 46.0,
     window_sidebar: 200.0,
+    tab_min_width: 120.0,
+    tab_max_width: 240.0,
     panel_pill_clock: 32.0,
     panel_margin_ledger_top: 18.0,
     bar_element_gap: 14.0,

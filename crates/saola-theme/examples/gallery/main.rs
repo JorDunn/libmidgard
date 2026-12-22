@@ -43,7 +43,7 @@ use saola_tokens::{TypeRole, BEHAVIOUR, PADDINGS};
 use appearance::{EventOutcome, ModeChoice};
 
 /// The options shown in the Widgets page's pick list demo.
-const PICK_LIST_OPTIONS: &[&str] = &["Ink", "Paper", "Terracotta"];
+const PICK_LIST_OPTIONS: &[&str] = &["Light", "Dark", "Auto"];
 
 /// One `Id` per chrome specimen, so "clear" refocuses the field that was
 /// clicked rather than whichever shares the id.
@@ -1381,8 +1381,8 @@ impl Gallery {
 
         // Both frames are fixed-size: `window_frame` fills whatever it is
         // given, so a specimen needs a box to fill. 320x210 is enough to
-        // show the 46 px header, the 24 px corners, a line of body text, and
-        // the in-window control strip below it.
+        // show the header, the window's corners (`radius.window`, square in
+        // Index), a line of body text, and the control strip below it.
         let frame = |s: Chrome, title: &'static str, body: &'static str| {
             let header = chrome::window_header(
                 t,
@@ -1394,10 +1394,9 @@ impl Gallery {
                 // the same call saola-capture makes for its fixed window.
                 None,
             );
-            // The strip takes the frame's chrome: the un-emphasized pill is a
-            // control at rest and the unlit segments stay quiet, so the
-            // `interaction.active` control beside them is the loudest thing
-            // in the window.
+            // The strip takes the frame's chrome. "Save" is emphasized and
+            // takes `interaction.active`, "Cancel" is a control at rest, and
+            // the chosen view segment takes `interaction.selection`.
             let strip = row![
                 widget::pill_button(t, s, "Save", Some(Message::DemoPressed), true),
                 widget::pill_button(t, s, "Cancel", Some(Message::DemoPressed), false),
@@ -1429,8 +1428,12 @@ impl Gallery {
         };
 
         row![
-            frame(Chrome::Window, "Paper window", "Ink text on paper."),
-            frame(Chrome::Shell, "Ink window", "Ivory text on ink."),
+            frame(
+                Chrome::Window,
+                "Window chrome",
+                "Text on the window ground."
+            ),
+            frame(Chrome::Shell, "Shell chrome", "Text on the shell ground."),
         ]
         .spacing(16)
         .align_y(iced::Center)
@@ -1857,10 +1860,12 @@ impl Gallery {
         .spacing(t.sizes.grid_tile_gap);
 
         // `app_tile`: the launcher grid cell, at the `launcher_tile`
-        // geometry. Same rest/hover/selected/focused as `selection_tile`,
-        // but an unselected tile takes the selection while pressed — press
-        // and hold one to see it. The icon-bearing composite is the shell-only
-        // "Launcher grid" section further down.
+        // geometry. Same rest/hover/selected/focused as `selection_tile`; the
+        // press differs. Press and hold an unselected tile to see it: where
+        // `selection` is the color of `text.primary` (Index) it takes the
+        // neutral `fill.default`, and otherwise it takes the selection. The
+        // icon-bearing composite is the shell-only "Launcher grid" section
+        // further down.
         let app_tile = |label: &'static str, selected: bool, focused: bool| {
             button(
                 container(text(label).size(t.typography.role(TypeRole::Secondary).size))
@@ -2234,11 +2239,11 @@ impl Gallery {
             widget::text::body(t, s, "Body — primary emphasis, regular UI face"),
             widget::text::secondary(t, s, "Secondary — the detail line under a title"),
             widget::text::label(t, s, "LABEL — MONO-MEDIUM, TERTIARY"),
-            widget::text::hint(t, s, "Hint — accent text, for inline guidance"),
+            widget::text::hint(t, s, "Hint — interaction.accent_text, for inline guidance"),
             widget::text::error(
                 t,
                 s,
-                "Error — accent text; severity is carried by the wording"
+                "Error — status.danger; the wording carries the severity too"
             ),
         ]
         .spacing(8)
@@ -2441,13 +2446,12 @@ impl Gallery {
         .into()
     }
 
-    /// Every `ScrimKind` as a small labeled tile, drawn on a window card —
-    /// the card stands in for the wallpaper each translucent scrim dims
-    /// (on the shell's own `surface.base` they'd vanish into the
-    /// background, because the scrims are tinted to match it).
-    /// `lock_rest` paints its real three-stop gradient, the reason the
-    /// specimen exists as a *styled container* rather than the Colors
-    /// page's flat token swatches.
+    /// Every shell `ScrimKind` as a small labeled tile, drawn on a window
+    /// card that stands in for the wallpaper the scrim dims. The tiles only
+    /// stand out where the card differs in tone from `scrim.tint`, as in
+    /// Classic's light mode. `lock_rest` paints its three-stop gradient
+    /// (Index gives all three stops one alpha), the reason the specimen is a
+    /// *styled container* rather than the Colors page's flat token swatches.
     fn scrims_column(&self) -> Element<'_, Message> {
         let t = &self.theme;
         let label_color = convert::ColorExt::into_iced(t.window.text.secondary);
@@ -2646,13 +2650,14 @@ impl Gallery {
 
     /// The canvas-side token bridge: a small fixed scene painted by
     /// `SelectionChrome` (capture scrim bands around a hole, the dashed
-    /// accent edge, the eight handles). The window ground again stands in for
-    /// the content being captured, for the same reason as the scrim tiles.
+    /// `interaction.active` edge, the eight handles). The window ground's
+    /// `surface.base` stands in for the content being captured; where it
+    /// matches `scrim.tint`, the dimmed bands look like the hole.
     fn selection_chrome_pane(&self) -> Element<'_, Message> {
         let t = &self.theme;
         canvas(SelectionDemo {
             chrome: SelectionChrome::new(t, Chrome::Shell, ScrimKind::Capture),
-            paper: convert::ColorExt::into_iced(t.window.surface.base),
+            content: convert::ColorExt::into_iced(t.window.surface.base),
         })
         .width(320)
         .height(180)
@@ -2666,7 +2671,7 @@ impl Gallery {
 struct SelectionDemo {
     chrome: SelectionChrome,
     /// The stand-in "content" fill behind the scrim (the window ground's `surface.base`).
-    paper: iced::Color,
+    content: iced::Color,
 }
 
 impl<Message> canvas::Program<Message> for SelectionDemo {
@@ -2690,7 +2695,7 @@ impl<Message> canvas::Program<Message> for SelectionDemo {
             Size::new(outer.width * 0.4, outer.height * 0.44),
         );
 
-        frame.fill_rectangle(Point::ORIGIN, outer.size(), self.paper);
+        frame.fill_rectangle(Point::ORIGIN, outer.size(), self.content);
         self.chrome.fill_scrim_around(&mut frame, outer, hole);
         self.chrome.stroke_dashed_edge(&mut frame, hole);
         self.chrome.fill_handles(&mut frame, hole);

@@ -671,9 +671,14 @@ mod tests {
     /// Draws `svg` over black, `SIDE` pixels square, and returns the RGBA
     /// bytes.
     fn draw(renderer: &mut iced::Renderer, svg: Svg<'_>) -> Vec<u8> {
+        draw_square(renderer, svg, SIDE)
+    }
+
+    /// [`draw`] at `side` pixels square.
+    fn draw_square(renderer: &mut iced::Renderer, svg: Svg<'_>, side: u32) -> Vec<u8> {
         let mut widget: iced::Element<'_, ()> = svg.into();
         let mut tree = Tree::new(&widget);
-        let size = Size::new(SIDE as f32, SIDE as f32);
+        let size = Size::new(side as f32, side as f32);
         let node = widget.as_widget_mut().layout(
             &mut tree,
             renderer,
@@ -691,7 +696,7 @@ mod tests {
             mouse::Cursor::Unavailable,
             &Rectangle::with_size(size),
         );
-        renderer.screenshot(Size::new(SIDE, SIDE), 1.0, Color::BLACK)
+        renderer.screenshot(Size::new(side, side), 1.0, Color::BLACK)
     }
 
     /// Draws [`Icon::Play`] in `color` and returns the RGB of the middle
@@ -713,6 +718,32 @@ mod tests {
         let mut theme = classic();
         theme.geometry.stroke.icon = stroke;
         theme
+    }
+
+    /// The tag icons' dot is one solid disc. It was a small circle with a
+    /// wide stroke, which left a ring-shaped hole in the middle.
+    #[test]
+    fn the_tag_dot_has_no_hole() {
+        const SCALE: f32 = 10.0;
+        const SIDE: u32 = 24 * SCALE as u32;
+        let mut renderer = software_renderer();
+        for t in [Theme::index(Mode::Light), classic()] {
+            for (kind, x, y) in [(Icon::Tag, 7.5, 7.5), (Icon::Tags, 10.5, 6.5)] {
+                let svg = icon(&t, kind, SIDE as f32, Color::WHITE);
+                let rgba = draw_square(&mut renderer, svg, SIDE);
+                // Every pixel well inside the dot's radius of 1.875.
+                for py in 0..SIDE {
+                    for px in 0..SIDE {
+                        let dx = (px as f32 + 0.5) / SCALE - x;
+                        let dy = (py as f32 + 0.5) / SCALE - y;
+                        if dx.hypot(dy) < 1.7 {
+                            let red = rgba[((py * SIDE + px) * 4) as usize];
+                            assert!(red > 250, "{kind:?} in {}: hole at {px},{py}", t.name);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// How much of the square `kind` covers in white under `t`: the sum of
