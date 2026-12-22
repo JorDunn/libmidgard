@@ -943,6 +943,8 @@ fn sizes_are_the_fixed_constant_with_v1_values() {
         bare_icon_target,
         tab_min_width,
         tab_max_width,
+        split_handle,
+        pane_min_width,
     } = SIZES;
     // Added since v1, so not in the v1 list above (style guide, "Bare-icon
     // menu").
@@ -950,6 +952,9 @@ fn sizes_are_the_fixed_constant_with_v1_values() {
     // Added since v1 too (style guide §5, tab widths).
     assert_eq!(tab_min_width, 120.0);
     assert_eq!(tab_max_width, 240.0);
+    // And these (style guide §5, split view sizes).
+    assert_eq!(split_handle, 8.0);
+    assert_eq!(pane_min_width, 240.0);
     let now = [
         panel_pill,
         panel_bar,

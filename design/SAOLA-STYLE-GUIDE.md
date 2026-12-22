@@ -386,6 +386,8 @@ numbers into an app. All values are logical pixels.
 | Window | `window_sidebar` | 200 | Navigation sidebar |
 | Window | `tab_min_width` | 120 | Narrowest tab in a window's tab bar |
 | Window | `tab_max_width` | 240 | Widest tab in a window's tab bar |
+| Window | `split_handle` | 8 | Grab area of a split view's divider |
+| Window | `pane_min_width` | 240 | Narrowest pane in a split view |
 | Window | `ops_strip` | 56 | Footer strip |
 | Window | `grid_tile` | 96 | File grid tile |
 | Window | `grid_tile_label` | 34 | Label band under a grid tile |
@@ -420,6 +422,12 @@ other the app grid.
 
 A tab in a window's [tab bar](#tab-bar) is `list_row` tall and from `tab_min_width` to
 `tab_max_width` wide. The maintainer chose the two widths on 2026-12-22.
+
+The visible divider between the panes of a split view is a `stroke.hairline` line in
+`rule.hairline`. The area that can be grabbed to move it is `split_handle` wide, and a
+pane is never narrower than `pane_min_width`. The maintainer chose the two sizes on
+2026-12-22. `saola-theme` does not do this yet: it has the sizes and no split view
+style or widget.
 
 The notification centre's side padding is `island_gap`: the centre is two island gaps
 wider than a card. The gap reserved below the panel equals its top margin, so tiled

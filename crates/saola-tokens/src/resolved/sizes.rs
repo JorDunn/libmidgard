@@ -135,6 +135,14 @@ pub struct Sizes {
     /// [`Sizes::list_row`] tall. The maintainer chose the value on
     /// 2026-12-22.
     pub tab_max_width: f32,
+    /// Width of the area that can be grabbed to move a pane divider in a
+    /// split view. The visible divider is narrower: it stays a hairline
+    /// (the theme's `stroke.hairline`). The maintainer chose the value on
+    /// 2026-12-22.
+    pub split_handle: f32,
+    /// Narrowest width of one pane in a split view. The maintainer chose the
+    /// value on 2026-12-22.
+    pub pane_min_width: f32,
     /// Height of the compact clock pill inside the ledger bar.
     pub panel_pill_clock: f32,
     /// Top margin of the panel from the screen edge, in both panel styles.
@@ -311,6 +319,8 @@ pub const SIZES: Sizes = Sizes {
     window_sidebar: 200.0,
     tab_min_width: 120.0,
     tab_max_width: 240.0,
+    split_handle: 8.0,
+    pane_min_width: 240.0,
     panel_pill_clock: 32.0,
     panel_margin_ledger_top: 18.0,
     bar_element_gap: 14.0,
