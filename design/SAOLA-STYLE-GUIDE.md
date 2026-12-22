@@ -629,12 +629,12 @@ inside a fading card, use `button::rest_faded` or `button::emphasis_faded`.
 
 The power menu and boot menu. Icons sit directly on the surface with no fill:
 `text.tertiary` at rest, `interaction.active` when hovered or selected. Each icon is
-`icon_bare` in a button with iced's default padding; no token holds a target size. A
-single shared label sits below the row, in a block of fixed height, so nothing moves with
-the pointer. Use `widget::bare_icon_item`.
+`icon_bare` in a target of 84; no token holds the target size. A single shared label sits
+below the row, in a block of fixed height, so nothing moves with the pointer. Use
+`widget::bare_icon_item`.
 
-`saola-theme` does not do this yet: `bare_icon_item` tints a hovered icon with `interaction.accent_text`, and
-each item draws its own label below its own icon.
+`saola-theme` does not do this yet: `bare_icon_item` sets no target size, tints a hovered
+icon with `interaction.accent_text`, and draws a label below each icon.
 
 #### Toggle, checkbox and radio
 
