@@ -7,7 +7,7 @@ Every Saola component (panel, greeter, notifications, launcher) consumes this cr
 
 ```bash
 cargo build --workspace
-cargo test --workspace                                  # hex parsing, serde round-trips, contrast invariants
+cargo test --workspace                                  # token, theme-file, contrast and widget tests
 cargo clippy --workspace --all-targets -- -D warnings   # CI gate — keep it green
 cargo fmt --check                                       # CI gate
 cargo run --example gallery                             # visual preview (needs a Wayland/X11 session)
@@ -58,27 +58,20 @@ Crates in a virtual workspace, plus a directory example:
   token types to iced types; `style/*.rs` holds the style helpers; `examples/gallery/` is
   the preview app (an example, not its own crate).
 - `crates/saola-export-alacritty` — the terminal-palette exporter.
-- `crates/saola-appearance` — **new in v2, not yet in the tree on every branch.** Watches
-  the theme selection and the system light/dark setting and hands out resolved themes. It
-  has no iced dependency. It is the only crate allowed zbus, inotify and tokio (see
-  Boundaries).
+- `crates/saola-appearance` — watches the theme selection and the system light/dark
+  setting and hands out resolved themes. It has no iced dependency. It is the only crate
+  allowed zbus, inotify and tokio (see Boundaries).
 
 Target: **stable iced 0.14** (`iced_layershell` 0.19.x tracks it).
 
 ## Design language (binding — not suggestions)
 
-**Which version binds.** Saola v2 is the target, built on `dev`. Much of the code on
-`dev` still implements v1 until each v2 task lands, and `main` (the 0.x line) stays v1
-until 2.0 ships. Rules marked *v2* bind all new code on `dev`. Rules marked *v1* describe
-code that exists today and bind work on `main` (hotfixes) and the v1 code that has not
-been migrated yet. When v1 code and a v2 rule disagree, the v2 rule wins for anything you
-write or rewrite. The full v2 design is `docs/saola-v2/SPEC.md`.
-
-**v2 rules**
+These are the Saola v2 rules. The full design is `docs/saola-v2/SPEC.md`, and the visual
+rules are in `design/SAOLA-STYLE-GUIDE.md`. The released 0.x line on `main` has its own
+rules in `main`'s copy of this file; follow those for a hotfix.
 
 - **Themes and modes.** There are two built-in themes, Index (the default) and Classic
-  (the v1 look, ported). Every theme ships a light and a dark mode. A mode replaces the
-  v1 `Surface::Ink`/`Surface::Paper` axis.
+  (the original ink, ivory and terracotta look). Every theme ships a light and a dark mode.
 - **What Saola fixes, what a theme may change.** Saola fixes role names, layout sizes
   and behaviour: what may animate, focus visibility, touch targets, reduced motion, the
   semaphore's breathing, popover rules. A theme may change colors, type, geometry,
@@ -88,7 +81,7 @@ write or rewrite. The full v2 design is `docs/saola-v2/SPEC.md`.
   accent text), status (info, success, warning, danger), three free category slots, and
   scrims. A widget written once must look right in every theme and mode. Do not
   hard-code a hex value or a theme's raw color in a style helper.
-- **Status and category roles replace "three colors, never a fourth".** The four status
+- **Status and category roles.** The four status
   roles are for marks, icons, badges, banners and status text. Category slots are for
   marks only (dots, chips, swatches); their label text stays in a `text` role. A
   control's live action still uses `interaction.active`, including a destructive
@@ -98,14 +91,11 @@ write or rewrite. The full v2 design is `docs/saola-v2/SPEC.md`.
   hollow ring in `text.tertiary`. Saola fixes this mapping for every theme. Only the two
   running states breathe. Under reduced motion they still breathe, on a gentler curve
   (4.8 s, opacity 0.70 to 1); the semaphore is never made static.
-  The v1 `status_*` tokens and their exception are gone.
-- **Context axis.** Once the helper migration (every style helper moves to `Chrome`)
-  lands, `Chrome::Shell` and `Chrome::Window` are the only context argument
+- **Context axis.** `Chrome::Shell` and `Chrome::Window` are the only context argument
   to a style helper, `(&Theme, Chrome)`. The ground a widget sits on is
   `t.ground(cx)`; the mode is already inside the theme. Hover and press move through the
   neutral fill ladder (`fill.subtle`, `fill.default`, `fill.strong`) or the derived
-  hover and pressed roles, never through new hues. Until that migration lands, new
-  helpers keep the v1 `(&Theme, Surface)` pattern in Conventions.
+  hover and pressed roles, never through new hues.
 - **Shape and focus.** Radii, borders and strokes come from the theme's geometry tokens
   (`radius.control`, `radius.row`, and so on), not from a fixed pill. Keyboard focus is
   always visible, drawn as a ring in `interaction.focus` at least 2 px wide, never a
@@ -117,34 +107,10 @@ write or rewrite. The full v2 design is `docs/saola-v2/SPEC.md`.
   errors refuse a theme.
 - **Theme files are the source of truth.** `themes/index.toml` and `themes/classic.toml`
   hold the canonical values and are embedded in `saola-tokens`. Change a value in the
-  TOML, not in hand-written Rust. The JSON-to-Rust-to-TOML chain is retired with v2.
-  The hex wire format stays `#RRGGBBAA`.
-
-**v1 rules** (current code on `main`, and `dev` until migrated)
-
-- **Three colors, never a fourth:** ink `#0C0A00` (every shell surface), paper/ivory
-  `#FFFFF0` (a control at rest; light window backgrounds), terracotta `#C67139`
-  (on/selected/focused/live). `accent_light` is accent text on ink only; `accent_dark` is
-  accent text on paper only. There is no danger/success/warning color — destructive
-  confirmation is a consumer pattern, not a palette entry. One scoped exception (style
-  guide §1, "Session status semaphore," 2026-07-31): five `status_*` tokens for the
-  Claude Code session-status semaphore. Semaphore dots only — never a control, never a
-  fill, never a fourth "real" color.
-- **The one rule:** ivory fill = a control at rest (takes ink text); terracotta fill =
-  on/selected/live (takes ivory text).
-- **Ink and paper surfaces.** The axis is `Surface::Ink` vs `Surface::Paper`;
-  text/divider/fill roles are the identity colors alpha-stepped, one `OnSurface` set per
-  context (`Theme::on(surface)`). Hover/press move through
-  `fill_subtle → fill → fill_strong`, never through new colors.
-- **Shape:** everything is a pill (`radii.pill` = 999) or an over-rounded rectangle.
-  Checkbox radius is `radii.checkbox` (7.0), not pill. Keyboard focus is a 2 px terracotta
-  ring (`style::focus_border`), never a platform default.
-- **Source of truth is `design/saola-tokens.json`.** If token values change there,
-  update `Theme::saola()` by hand (CSS `rgba(r,g,b,a)` → `Color` with
-  `alpha = round(a × 255)`; TOML wire format stays hex `#RRGGBBAA`), then regenerate
-  `themes/saola.toml` from `Theme::saola().to_toml_string()`. `design/saola-theme.rs` is a
-  frozen prototype (shape reference only, not compiled); `design/saola-alacritty.toml`
-  shows the terminal-export target format.
+  TOML, not in hand-written Rust. The hex format is `#RRGGBBAA`.
+  Layout sizes are the exception: they are the same in every theme, so they live in the
+  `SIZES` constant in `saola-tokens`. `design/saola-theme.rs` is a frozen prototype (not
+  compiled); `design/saola-alacritty.toml` shows the terminal export format.
 
 ## Conventions
 
@@ -224,12 +190,10 @@ write or rewrite. The full v2 design is `docs/saola-v2/SPEC.md`.
 - **Live switching.** The `saola-appearance` crate watches the shared selection file
   (`<config>/theme.toml`) and the settings portal's `color-scheme`, and apps restyle
   without a restart. Consumers do not run their own watchers for the theme or the color scheme
-  (watching their own config files is fine). On `main` (v1)
-  this repo has no D-Bus code and live switching stays in consumers.
+  (watching their own config files is fine).
 - Renderer choice belongs to consumers (the lib depends on iced with
   `default-features = false`, `features = ["wayland", "thread-pool"]`; only the gallery
   dev-dependency gets defaults).
-- Alternate themes are TOML files in the theme format. v1 ships only `Theme::saola()`
-  (`Default == saola()`); v2 ships Index and Classic.
-- Out of scope for now: the JSON's `mark` logo paths, `"$ref"` token references, easing
-  strings, tabular-numeral metadata.
+- Alternate themes are TOML files in the theme format. The repo ships Index (the default)
+  and Classic.
+- Out of scope for now: logo files and tabular-numeral metadata.
