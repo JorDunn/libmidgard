@@ -807,7 +807,8 @@ where
 /// The bare-icon label as it is drawn: at most two lines, each within the
 /// unit budget of the width inside the target, joined by a newline. The first
 /// line ends at the last space that fits, or inside a word too long for it.
-/// The second ends in `…` when the rest does not fit.
+/// The second ends in `…` when the rest does not fit. The label's words are
+/// first joined with single spaces, so its own line breaks add no line.
 ///
 /// The break is made here rather than left to the renderer's wrapping, which
 /// could push the `…` onto a third line that the label block clips.
@@ -815,7 +816,8 @@ fn bare_icon_caption(t: &Theme, label: &str) -> String {
     let inner = t.sizes.bare_icon_target - 2.0 * t.geometry.stroke.ring;
     let budget = unit_budget(inner, t.typography.role(TypeRole::Secondary).size);
     let fits = |s: &str| truncate(s, budget) == s;
-    let label = label.trim();
+    let label = label.split_whitespace().collect::<Vec<_>>().join(" ");
+    let label = label.as_str();
     if fits(label) {
         return label.to_owned();
     }
@@ -858,7 +860,9 @@ fn bare_icon_caption(t: &Theme, label: &str) -> String {
 /// uses — holding the label only when `hovered`, empty otherwise.
 ///
 /// The label takes at most two lines of about 11 narrow characters each
-/// ([`unit_budget`]), and what does not fit ends in `…`. A menu whose names
+/// ([`unit_budget`]), and what does not fit ends in `…`. The budget counts
+/// characters, not their drawn width, so a very wide label, such as one in all
+/// capitals, can clip at the side instead of ending in `…`. A menu whose names
 /// differ only at the end must show the full name elsewhere. Focus alone
 /// shows no label, so a keyboard-driven menu also passes `hovered` for its
 /// chosen entry.
@@ -1869,6 +1873,18 @@ mod tests {
             ("", ""),
         ] {
             assert_eq!(bare_icon_caption(&t, label), want);
+        }
+    }
+
+    #[test]
+    fn bare_icon_label_with_its_own_line_breaks_takes_two_lines_at_most() {
+        let t = Theme::default();
+        for (label, want) in [
+            ("Shut\ndown", "Shut down"),
+            ("Arch\nLinux\nLTS", "Arch Linux\nLTS"),
+            ("Windows\r\n\r\nBoot \t Manager", "Windows\nBoot Manag…"),
+        ] {
+            assert_eq!(bare_icon_caption(&t, label), want, "{label:?}");
         }
     }
 
