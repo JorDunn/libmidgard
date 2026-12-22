@@ -339,9 +339,9 @@ numbers into an app. All values are logical pixels.
 | Panel | `panel_pill` | 40 | Island height |
 | Panel | `panel_bar` | 48 | Ledger bar height |
 | Panel | `panel_pill_clock` | 32 | Clock chip inside the ledger bar |
-| Panel | `panel_margin_islands` | 26 | Old island margin; [the rule is 20](#panel-margins) |
+| Panel | `panel_margin_islands` | 20 | Islands side margin |
 | Panel | `panel_margin_ledger` | 20 | Ledger bar side margin |
-| Panel | `panel_margin_ledger_top` | 18 | Ledger bar margin from the top |
+| Panel | `panel_margin_ledger_top` | 18 | Panel margin from the top, both styles |
 | Panel | `island_gap` | 10 | Gap between islands; a window's outer gutter |
 | Panel | `pill_gap` | 8 | Icon to label inside a control |
 | Panel | `pill_max_width` | 280 | Widest labelled control in the bar before its text truncates |
@@ -409,8 +409,8 @@ numbers into an app. All values are logical pixels.
 #### Panel margins
 
 The panel sits 20 from the sides of the screen and 18 from the top, in both styles
-(islands matched to ledger, 2026-08-01). `saola-theme` does not do this yet: `panel_margin_islands` still says
-26. Use `panel_margin_ledger` and `panel_margin_ledger_top` for both styles.
+(islands matched to ledger, 2026-08-01). The side margin is `panel_margin_islands` for islands and
+`panel_margin_ledger` for the ledger bar. The top margin of both is `panel_margin_ledger_top`.
 
 `grid_tile*` and `launcher_tile*` are separate on purpose: one is the file grid, the
 other the app grid.

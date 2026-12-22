@@ -802,7 +802,7 @@ fn sizes_are_the_fixed_constant_with_v1_values() {
     let v1: [(&str, f32); 69] = [
         ("panel_pill", 40.0),
         ("panel_bar", 48.0),
-        ("panel_margin_islands", 26.0),
+        ("panel_margin_islands", 20.0),
         ("panel_margin_ledger", 20.0),
         ("island_gap", 10.0),
         ("pill_gap", 8.0),
