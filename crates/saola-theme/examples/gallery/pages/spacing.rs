@@ -207,8 +207,8 @@ fn hit_targets_section(t: &Theme, on: &Ground) -> Element<'static, Message> {
     wrap_rows(tiles, 4)
 }
 
-/// The four icon sizes, drawn at actual size, plus the constant stroke
-/// width they all share (`geometry.stroke.icon`, shown as text).
+/// The four icon sizes, drawn at actual size, plus the stroke width they
+/// all share (`geometry.stroke.icon`, shown as text).
 fn icon_sizes_section(t: &Theme, on: &Ground) -> Element<'static, Message> {
     let s = t.sizes;
     let entries: [(&str, f32); 4] = [
@@ -223,7 +223,7 @@ fn icon_sizes_section(t: &Theme, on: &Ground) -> Element<'static, Message> {
         .collect();
     tiles.push(
         text(format!(
-            "stroke.icon · {:.2}px (constant at every icon size)",
+            "stroke.icon · {:.2} in a 24 by 24 view box",
             t.geometry.stroke.icon
         ))
         .size(t.typography.role(TypeRole::Label).size)

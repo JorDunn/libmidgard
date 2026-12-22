@@ -286,6 +286,7 @@ pub fn view<'a, Message: 'a>(
 /// text role, matching the initials arm of [`view`].
 pub fn placeholder<'a, Message: 'a>(t: &Theme, cx: Chrome, size: f32) -> Element<'a, Message> {
     container(icon(
+        t,
         Icon::UserRound,
         t.sizes.avatar_glyph,
         t.ground(cx).text.primary.into_iced(),

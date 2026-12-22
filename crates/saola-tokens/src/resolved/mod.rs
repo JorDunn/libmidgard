@@ -376,7 +376,8 @@ fn resolve_typography(file: &ThemeFile) -> Result<Typography, ThemeError> {
 
 // ---- Geometry -----------------------------------------------------------
 
-/// Resolved geometry (spec section 3.3). All values are logical pixels.
+/// Resolved geometry (spec section 3.3). All values are logical pixels,
+/// except [`Stroke::icon`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Geometry {
     pub radius: Radius,
@@ -410,6 +411,8 @@ pub struct Stroke {
     pub window_border: f32,
     pub control_border: f32,
     pub checkbox_border: f32,
+    /// Lucide stroke width, in units of the icon's 24 by 24 view box, so it
+    /// scales with the icon's size.
     pub icon: f32,
 }
 

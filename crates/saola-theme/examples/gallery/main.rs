@@ -1536,7 +1536,7 @@ impl Gallery {
             let alpha = motion::toast_alpha_over(t, rest_ms, elapsed);
             let life = motion::life_fraction_over(t, rest_ms, elapsed);
 
-            let tile = container(icon(Icon::Image, t.sizes.icon_menu, icon_tint))
+            let tile = container(icon(t, Icon::Image, t.sizes.icon_menu, icon_tint))
                 .width(t.sizes.icon_tile)
                 .height(t.sizes.icon_tile)
                 .align_x(iced::Center)
@@ -2324,14 +2324,14 @@ impl Gallery {
         let strip = |name: &str, size: f32| {
             let glyphs = SAMPLE
                 .iter()
-                .map(|kind| icon(*kind, size, tint).into())
+                .map(|kind| icon(t, *kind, size, tint).into())
                 .collect();
             captioned(format!("{name} · {size:.0}px"), glyphs)
         };
         let ladder = |name: &'static str, kinds: Vec<Icon>| {
             let glyphs = kinds
                 .into_iter()
-                .map(|kind| icon(kind, t.sizes.icon_menu, tint).into())
+                .map(|kind| icon(t, kind, t.sizes.icon_menu, tint).into())
                 .collect();
             captioned(name.to_owned(), glyphs)
         };
@@ -2385,7 +2385,7 @@ impl Gallery {
             let rows = BACKLOG.chunks(14).enumerate().map(|(i, chunk)| {
                 let glyphs = chunk
                     .iter()
-                    .map(|kind| icon(*kind, size, tint).into())
+                    .map(|kind| icon(t, *kind, size, tint).into())
                     .collect();
                 let label = if i == 0 {
                     format!("{name} · {size:.0}px")
@@ -2559,7 +2559,7 @@ impl Gallery {
         let glyph_tint = convert::ColorExt::into_iced(t.shell.text.primary);
 
         let cell = |label: &'static str, selected: bool, focused: bool| {
-            let placeholder = container(icon(Icon::LayoutGrid, t.sizes.icon_menu, glyph_tint))
+            let placeholder = container(icon(t, Icon::LayoutGrid, t.sizes.icon_menu, glyph_tint))
                 .width(t.sizes.launcher_tile_icon)
                 .height(t.sizes.launcher_tile_icon)
                 .align_x(iced::Center)

@@ -578,7 +578,7 @@ pub fn icon_button<'a, M: Clone + 'a>(
     tint: iced::Color,
     on_press: Option<M>,
 ) -> Element<'a, M> {
-    let glyph = icon(kind, t.sizes.icon_row, tint);
+    let glyph = icon(t, kind, t.sizes.icon_row, tint);
     let (content, horizontal_padding): (Element<'a, M>, f32) = match label {
         Some(label) => (
             Row::new()
@@ -665,7 +665,7 @@ pub fn menu_row<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let mut content = Row::new().spacing(t.sizes.pill_gap).align_y(Center);
     if let Some(kind) = kind {
-        content = content.push(icon(kind, t.sizes.icon_menu, tint));
+        content = content.push(icon(t, kind, t.sizes.icon_menu, tint));
     }
     content = content.push(
         text_widget(label)
@@ -781,7 +781,12 @@ where
             .on_press_maybe(on_press),
         );
         if crumbs.peek().is_some() {
-            trail = trail.push(icon(Icon::ChevronRight, t.sizes.icon_bar, separator_tint));
+            trail = trail.push(icon(
+                t,
+                Icon::ChevronRight,
+                t.sizes.icon_bar,
+                separator_tint,
+            ));
         }
     }
     let rail = Scrollbar::new()
@@ -904,7 +909,7 @@ pub fn bare_icon_item<'a, M: Clone + 'a>(
     let content = Column::new()
         .align_x(Center)
         .spacing(t.sizes.gap_tight)
-        .push(icon(kind, t.sizes.icon_bare, tint))
+        .push(icon(t, kind, t.sizes.icon_bare, tint))
         .push(
             container(caption)
                 .width(Fill)
@@ -1066,6 +1071,7 @@ where
         let is_selected = value == selected;
         // The same centering sandwich as `segmented_row`, glyph for label.
         let content = container(icon(
+            t,
             *kind,
             t.sizes.icon_row,
             segment_tint(t, cx, is_selected),
@@ -1251,7 +1257,7 @@ fn search_field_inner<'a, M: Clone + 'a>(
         g.text.disabled
     }
     .into_iced();
-    let glyph_layer = container(icon(glyph, icon_size, tint))
+    let glyph_layer = container(icon(t, glyph, icon_size, tint))
         .padding(iced::Padding::ZERO.left(PADDINGS.pill_button[1]))
         .width(Fill)
         .height(Fill)
@@ -1260,7 +1266,7 @@ fn search_field_inner<'a, M: Clone + 'a>(
     let mut layers = stack![input, glyph_layer].height(height);
     if let Some(on_clear) = clear {
         let button_padding = (clear_size - icon_size) / 2.0;
-        let clear_button = button(centered(icon(Icon::X, icon_size, tint)))
+        let clear_button = button(centered(icon(t, Icon::X, icon_size, tint)))
             .height(Fill)
             .padding([0.0, button_padding])
             .style(style::button::bare(t, cx))
@@ -1349,7 +1355,7 @@ pub fn group_header<'a, M: Clone + 'a>(
     };
     row = row
         .push(Space::new().width(Fill))
-        .push(icon(Icon::ChevronRight, t.sizes.icon_bar, chevron_tint).rotation(rotation));
+        .push(icon(t, Icon::ChevronRight, t.sizes.icon_bar, chevron_tint).rotation(rotation));
 
     button(centered(row))
         .width(Fill)
