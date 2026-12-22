@@ -33,7 +33,7 @@ says where user themes go. The full technical design is
 | Layout sizes ([section 5](#5-layout-sizes)) | Type: families, sizes, weights, tracking, case |
 | What may animate, and the behaviour timings ([section 6](#6-behaviour-and-motion)) | Motion: durations, easing, travel, scale |
 | Focus visibility, touch targets, reduced motion | Geometry: radii, borders, strokes |
-| The two contexts and the two modes | Elevation: shadows and outlines |
+| The two contexts and the two modes | Elevation: how an overlay's shadow looks, and outlines |
 
 Contrast is the theme author's choice. Saola measures it and reports it
 ([section 4](#4-contrast-and-accessibility)).
@@ -201,8 +201,11 @@ Geometry is themeable. Use the token that names your element, and never a fixed 
 
 Elevation has three levels, each a shadow and an outline, either of which may be absent:
 `popover` (popovers and menus, tooltips), `overlay` (dialogs, launcher, notification
-cards) and `window` (Saola-drawn windows). Which levels cast a shadow is the theme's
-choice.
+cards) and `window` (Saola-drawn windows).
+
+Only true overlays cast shadows: popovers and menus (and tooltips), dialogs, the
+launcher, notification cards and Saola-drawn windows. Cards, tiles, insets and controls
+never cast one. A theme may use outlines instead of shadows.
 
 ### 2. State rules
 
@@ -626,20 +629,22 @@ inside a fading card, use `button::rest_faded` or `button::emphasis_faded`.
 
 The power menu and boot menu. Icons sit directly on the surface with no fill:
 `text.tertiary` at rest, `interaction.active` when hovered or selected. Each icon is
-`icon_bare` in a target of 84; no token holds the target size. A single shared label sits
-below the row, in a block of fixed height, so nothing moves with the pointer. Use
-`widget::bare_icon_item`.
+`icon_bare` in a button with iced's default padding; no token holds a target size. A
+single shared label sits below the row, in a block of fixed height, so nothing moves with
+the pointer. Use `widget::bare_icon_item`.
 
 `saola-theme` does not do this yet: `bare_icon_item` tints a hovered icon with `interaction.accent_text`, and
 each item draws its own label below its own icon.
 
 #### Toggle, checkbox and radio
 
-A toggle that is off has a faint neutral track (`fill.track`). A checkbox or radio that is
-off is transparent with a ring. On is filled `active`: a toggle shows its knob in
-`on_active`, a checkbox shows a tick in `on_active`, and a radio shows an inset ring in
-the surface color. The ring is `control.border`, `stroke.checkbox_border` wide. A toggle's
-track is `radius.control` and its knob `radius.knob`; a checkbox is `radius.checkbox`.
+A toggle that is off has a faint neutral track (`fill.track`) and its knob in
+`control.rest_text`, unless a theme's own rules give the knob another color
+([Classic](#13-classic) does). A checkbox or radio that is off is transparent with a ring.
+On is filled `active`: a toggle shows its knob in `on_active`, a checkbox shows a tick in
+`on_active`, and a radio shows a 4 px inset ring in the surface color. The ring is
+`control.border`, `stroke.checkbox_border` wide. A toggle's track is `radius.control` and
+its knob `radius.knob`; a checkbox is `radius.checkbox`.
 Helpers: `toggles::toggler`, `toggles::checkbox`, `radio::radio`.
 
 A toggle's boundary is `control.border`, drawn `stroke.control_border` wide. Where a theme
@@ -650,7 +655,7 @@ or radio is 20.
 
 The helpers differ from this recipe in four places. `saola-theme` does not do these yet:
 
-- an off toggle track is filled `control.rest` and its knob `control.rest_text`;
+- an off toggle track is filled `control.rest`, not `fill.track`;
 - an off checkbox or radio is filled `control.rest`;
 - a selected radio draws a dot in `on_active`, not an inset ring;
 - `radius.knob` is not read: the toggle knob takes `radius.control`, and the slider
@@ -754,9 +759,9 @@ bundled asset has one stroke width drawn in, and the theme's value is not applie
   stubs at each end (`container::dash`). The focused dash is solid `text.primary`, the
   one "on" mark that does not use `active`. Resting dashes are `text.placeholder` and
   stubs `text.disabled`.
-- Window decoration is a border of `stroke.window_border` and nothing else. It shows
-  focus, in `interaction.focus`. Ordinary apps get no title bar. Saola's own windows draw
-  a `window_header` (`chrome::window_header`, `chrome::window_frame`).
+- niri decorates a window with a border of `stroke.window_border` and nothing else. It
+  shows focus, in `interaction.focus`. Ordinary apps get no title bar. Saola's own windows
+  draw a `window_header` (`chrome::window_header`, `chrome::window_frame`).
 - **There is no minimise and no taskbar.** Do not add a minimise button. The closest
   thing is "Send to workspace", which belongs in the window menu. A Saola header has a
   close button only; a double click maximises.
@@ -944,8 +949,9 @@ inverted text. In Index, color only ever means a status or a category, so terrac
 (`category.c1`) never reads as "live". `success` and `c2` share a hue, as do `info` and
 `c3`. Danger is crimson, held apart from terracotta.
 
-**Flat elevation.** Popovers are the base color with a hairline outline. Only overlays
-add a small shadow.
+**Flat elevation.** Popovers are the base color with a hairline outline and no shadow.
+Only the `overlay` level (dialogs, launcher, notification cards) adds a small shadow.
+Saola windows have neither.
 
 **Icons** are meant to be thin, at `stroke.icon` 1.5. `saola-theme` does not do this yet:
 the bundled icons have 2.75 drawn in.
@@ -1255,3 +1261,4 @@ with toolchain, duration and time flushed right. Colors are ANSI slots.
 | 2026-12-19 | Saola writes the system color scheme on an explicit mode switch; the portal's contrast setting is read only |
 | 2026-12-19 | Contrast rules are advisory for every theme, built-ins included |
 | 2026-12-19 | Control hover and press are the fill step laid over the rest fill |
+| 2026-12-22 | Only true overlays cast shadows: popovers and menus, dialogs, the launcher, notification cards and Saola-drawn windows. A theme may use outlines instead |
