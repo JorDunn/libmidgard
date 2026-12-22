@@ -47,6 +47,14 @@
 //! [`crate::convert::ColorExt::into_iced`], as this module's `color`
 //! argument.
 //!
+//! The filter replaces red, green and blue only, so it cannot carry the
+//! color's alpha. [`icon`] passes the alpha to [`Svg::opacity`] instead and
+//! gives the filter an opaque color, so a see-through role (such as
+//! `text.disabled` in Classic) draws that much weaker. To fade an icon, put
+//! the fade into `color` ([`crate::convert::ColorExt::with_opacity`]):
+//! calling `.opacity(..)` on the returned [`Svg`] replaces the color's alpha
+//! instead of adding to it.
+//!
 //! What's bundled: the union of the generic Lucide glyphs the panel and the
 //! file manager grew independently, the greeter's power cluster and
 //! no-avatar glyphs, the file manager's parity-backlog set (tabs, split and
@@ -438,12 +446,19 @@ impl Icon {
 /// [`crate::convert::ColorExt::into_iced`] before it reaches this function.
 ///
 /// See the module doc comment for exactly how `color` ends up as the pixels
-/// on screen (it is not the SVG's own stroke color).
+/// on screen (it is not the SVG's own stroke color), including how its alpha
+/// is applied.
 pub fn icon<'a>(kind: Icon, size: f32, color: Color) -> Svg<'a> {
+    // The alpha goes to `opacity` alone. The filter gets an opaque color, so
+    // a renderer that starts to honor filter alpha cannot apply it twice.
+    let filter = Color { a: 1.0, ..color };
     svg(kind.handle())
         .width(size)
         .height(size)
-        .style(move |_theme, _status| Style { color: Some(color) })
+        .opacity(color.a)
+        .style(move |_theme, _status| Style {
+            color: Some(filter),
+        })
 }
 
 // ─── Leveled glyph ladders ───────────────────────────────────────────────
@@ -541,6 +556,76 @@ pub fn brightness_icon(percent: u8) -> Icon {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use iced::advanced::renderer::{self, Headless};
+    use iced::advanced::widget::Tree;
+    use iced::advanced::{layout, Layout};
+    use iced::{mouse, Font, Pixels, Rectangle, Size};
+
+    /// The side of the test icon, in pixels at scale factor 1.
+    const SIDE: u32 = 24;
+
+    /// Draws [`Icon::Play`] in `color` over black with the software renderer
+    /// (no display) and returns the RGB of the middle pixel. The glyph is
+    /// solid there, so no anti-aliasing is mixed into the value.
+    fn middle_pixel(color: Color) -> [u8; 3] {
+        let mut renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
+            Font::DEFAULT,
+            Pixels(16.0),
+            Some("tiny-skia"),
+        ))
+        .expect("the software renderer needs no display");
+
+        let mut widget: iced::Element<'_, ()> = icon(Icon::Play, SIDE as f32, color).into();
+        let mut tree = Tree::new(&widget);
+        let size = Size::new(SIDE as f32, SIDE as f32);
+        let node = widget.as_widget_mut().layout(
+            &mut tree,
+            &renderer,
+            &layout::Limits::new(Size::ZERO, size),
+        );
+        widget.as_widget().draw(
+            &tree,
+            &mut renderer,
+            &iced::Theme::Dark,
+            &renderer::Style {
+                text_color: Color::WHITE,
+            },
+            Layout::new(&node),
+            mouse::Cursor::Unavailable,
+            &Rectangle::with_size(size),
+        );
+
+        let rgba = renderer.screenshot(Size::new(SIDE, SIDE), 1.0, Color::BLACK);
+        let middle = ((SIDE / 2 * SIDE + SIDE / 2) * 4) as usize;
+        [rgba[middle], rgba[middle + 1], rgba[middle + 2]]
+    }
+
+    /// `actual` is `expected`, give or take the renderer's rounding.
+    fn assert_near(actual: [u8; 3], expected: [u8; 3]) {
+        for (a, e) in actual.iter().zip(expected) {
+            assert!(a.abs_diff(e) <= 2, "drew {actual:?}, wanted {expected:?}");
+        }
+    }
+
+    #[test]
+    fn a_see_through_color_draws_the_icon_that_much_weaker() {
+        for (alpha, strength) in [(0.5, 128), (0.35, 89), (0.0, 0)] {
+            let color = Color {
+                a: alpha,
+                ..Color::WHITE
+            };
+            assert_near(middle_pixel(color), [strength; 3]);
+        }
+    }
+
+    #[test]
+    fn an_opaque_color_draws_the_icon_in_exactly_that_color() {
+        assert_near(
+            middle_pixel(Color::from_rgb8(0xC6, 0x71, 0x39)),
+            [0xC6, 0x71, 0x39],
+        );
+    }
 
     /// Every embedded icon, so the tests below can walk the whole asset set
     /// without a second hand-maintained list of bytes.
