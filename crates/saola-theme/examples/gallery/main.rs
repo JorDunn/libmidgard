@@ -32,7 +32,7 @@ use saola_theme::canvas::SelectionChrome;
 use saola_theme::indeterminate::indeterminate_rule;
 use saola_theme::marquee::marquee;
 use saola_theme::style::container::{DashState, ScrimKind, SessionStatus};
-use saola_theme::widget::Emphasis;
+use saola_theme::widget::{Emphasis, TabSpec};
 use saola_theme::{
     avatar, chrome, convert, icon, motion, style, widget, Chrome, ColorExt, Icon, Theme,
 };
@@ -131,6 +131,8 @@ enum Message {
     SegmentSelected(usize),
     /// Index into the icon view-switcher's glyphs: 0 = list, 1 = grid.
     ViewSelected(usize),
+    /// Index of the open tab, shared by the tab bar specimens.
+    TabSelected(usize),
     /// Flips `Gallery::surface` between `Chrome::Shell` and `Chrome::Window`.
     /// No payload: there are only two chromes, so "toggle" always means
     /// "the other one" — nothing the message needs to carry.
@@ -176,6 +178,8 @@ struct Gallery {
     segment_selected: usize,
     /// The icon view-switcher's selection (list vs grid).
     view_selected: usize,
+    /// The open tab of the tab bar specimens.
+    tab_selected: usize,
     /// The combo box's search/filter state — owned here (not
     /// rebuilt per `view()`) because `combo_box::State` carries a `RefCell`
     /// the widget mutates as the user types, the same reason every other
@@ -222,6 +226,7 @@ impl Gallery {
             radio_selected: true,
             segment_selected: 0,
             view_selected: 0,
+            tab_selected: 0,
             combo_box_state: combo_box::State::new(PICK_LIST_OPTIONS.to_vec()),
             combo_box_selected: None,
             editor_content: text_editor::Content::with_text(
@@ -256,6 +261,7 @@ impl Gallery {
             Message::RadioSelected(selected) => self.radio_selected = selected,
             Message::SegmentSelected(index) => self.segment_selected = index,
             Message::ViewSelected(index) => self.view_selected = index,
+            Message::TabSelected(index) => self.tab_selected = index,
             Message::ThemePicked(id) => {
                 self.selection = appearance::with_theme(&self.selection, &id);
                 self.save_and_preview();
@@ -491,6 +497,11 @@ impl Gallery {
                 text("Breadcrumb").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.breadcrumb_row(primary)),
                 self.labeled_surface_row(secondary, self.breadcrumb_row(secondary)),
+                // A tab bar sits under a window's header, so it is paired
+                // like the breadcrumb.
+                text("Tab bar").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(primary, self.tab_bar_column(primary)),
+                self.labeled_surface_row(secondary, self.tab_bar_column(secondary)),
                 text("Composites").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.composites_column(primary)),
                 self.labeled_surface_row(secondary, self.composites_column(secondary)),
@@ -2093,6 +2104,56 @@ impl Gallery {
                 .size(t.typography.role(TypeRole::Label).size)
                 .color(convert::ColorExt::into_iced(t.ground(s).text.tertiary)),
             budgeted,
+        ]
+        .spacing(12)
+        .into()
+    }
+
+    /// `widget::tab_bar` (style guide §8) with one, three and twelve tabs.
+    /// A press opens a tab; the close and new-tab buttons do nothing here.
+    /// The bar of three shows the keyboard focus ring on its second tab, and
+    /// its third tab has no close button.
+    fn tab_bar_column(&self, s: Chrome) -> Element<'_, Message> {
+        const LONG: &str = "Photos from the summer holiday in the Annamite mountains";
+        const FOLDERS: [&str; 12] = [
+            "Home",
+            "Documents",
+            LONG,
+            "Music",
+            "Videos",
+            "Downloads",
+            "saola-theme",
+            "東京の写真と旅行の記録を集めたフォルダー",
+            "Trash",
+            "Invoices, receipts and other paperwork 2026",
+            "src",
+            "Projects",
+        ];
+        let t = &self.theme;
+        let bar = |id: &'static str, titles: &'static [&'static str]| {
+            let open = self.tab_selected.min(titles.len() - 1);
+            let is_three = titles.len() == 3;
+            let tabs = titles.iter().enumerate().map(move |(i, title)| TabSpec {
+                title: (*title).into(),
+                active: i == open,
+                focused: is_three && i == 1,
+                on_select: Message::TabSelected(i),
+                on_close: (!is_three || i != 2).then_some(Message::DemoPressed),
+            });
+            let id = match s {
+                Chrome::Shell => format!("gallery-tabs-shell-{id}"),
+                Chrome::Window => format!("gallery-tabs-window-{id}"),
+            };
+            widget::tab_bar(t, s, id, tabs, false, Message::DemoPressed)
+        };
+        let caption = |label: &'static str| widget::text::label(t, s, label);
+        column![
+            caption("One tab"),
+            bar("one", &FOLDERS[..1]),
+            caption("Three tabs: the second has the focus ring, the third has no close button"),
+            bar("three", &FOLDERS[..3]),
+            caption("Twelve tabs: they scroll sideways, the new-tab button stays"),
+            bar("twelve", &FOLDERS),
         ]
         .spacing(12)
         .into()

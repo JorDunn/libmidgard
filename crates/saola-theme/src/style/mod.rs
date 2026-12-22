@@ -35,6 +35,7 @@ pub mod rule;
 pub mod scrollable;
 pub mod segmented;
 pub mod slider;
+pub mod tab;
 pub mod table;
 pub mod text_editor;
 pub mod text_input;
@@ -303,6 +304,8 @@ mod tests {
                 reusable(segmented::track(&t, cx));
                 reusable(segmented::segment(&t, cx, true));
                 reusable(slider::rest(&t, cx));
+                reusable(tab::tab(&t, cx, tab::TabState::Active, true));
+                reusable(tab::close(&t, cx));
                 reusable(table::rest(&t, cx));
                 reusable(text_editor::rest(&t, cx));
                 reusable(text_input::rest(&t, cx));

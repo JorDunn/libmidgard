@@ -286,7 +286,7 @@ fn cut_points(content: &str) -> Vec<usize> {
 /// assumes that width grows with the head. Where it does not (mixed-direction
 /// or Devanagari text), the result can be up to two cut points short of the
 /// longest head that fits.
-fn longest_cut<P: advanced_text::Paragraph>(
+pub(crate) fn longest_cut<P: advanced_text::Paragraph>(
     text: advanced_text::Text<&str, P::Font>,
     window: f32,
 ) -> Plain<P> {

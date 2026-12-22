@@ -180,7 +180,7 @@ Geometry is themeable. Use the token that names your element, and never a fixed 
 
 | Token | Applies to |
 |---|---|
-| `radius.control` | Buttons, chips, fields, toggle tracks, segmented controls, badges |
+| `radius.control` | Buttons, chips, fields, toggle tracks, segmented controls, tabs, badges |
 | `radius.row` | List and menu rows |
 | `radius.checkbox` | Checkboxes |
 | `radius.knob` | Toggle knob, slider handle (for the toggle knob see [the gap](#toggle-checkbox-and-radio)) |
@@ -418,9 +418,8 @@ The panel sits 20 from the sides of the screen and 18 from the top, in both styl
 `grid_tile*` and `launcher_tile*` are separate on purpose: one is the file grid, the
 other the app grid.
 
-A tab in a window's tab bar is `list_row` tall and from `tab_min_width` to
-`tab_max_width` wide. The maintainer chose the two widths on 2026-12-22. `saola-theme`
-does not do this yet: it has the sizes and no tab bar widget.
+A tab in a window's [tab bar](#tab-bar) is `list_row` tall and from `tab_min_width` to
+`tab_max_width` wide. The maintainer chose the two widths on 2026-12-22.
 
 The notification centre's side padding is `island_gap`: the centre is two island gaps
 wider than a card. The gap reserved below the panel equals its top margin, so tiled
@@ -704,6 +703,34 @@ selected, including its metadata (`button::list_row`). A grid tile is the same a
 `radius.tile` (`button::selection_tile`). In a menu, hover previews the selection
 (`button::menu_row`, `widget::menu_row`). Breadcrumbs are `widget::breadcrumb`. A list
 with nothing to show uses `widget::empty_state` or `widget::empty_state_row`.
+
+#### Tab bar
+
+A window's tab bar sits under its header. It is a row of tabs `gap_tight` apart, then a
+new-tab button (`widget::tab_bar`; the styles are `tab::tab` and `tab::close`).
+
+| Tab | Recipe |
+|---|---|
+| Rest | No fill, `text.secondary`; `fill.subtle` on hover, `fill.default` on press |
+| Active | `fill.strong`, `text.primary`, the same on hover and press |
+| Focused | The [ring](#focus), inside the tab in every theme |
+
+The active tab never takes `selection`. The selected row in the content below it stays
+the only strong color in the window.
+
+A tab is `radius.control` and as wide as its title needs, within the
+[two widths](#5-layout-sizes). The title is in `BodyStrong`, on one line, and ends in `…`
+when it does not fit. Tabs that do not fit the bar scroll sideways and never wrap. The
+new-tab button follows the last tab and stays in view.
+
+The close button shows on the active tab and on the tab under the pointer. Its space is
+always reserved, so a title never moves. It is a bare element: `fill.subtle` on hover,
+`fill.default` on press. A tap with a finger on a tab that is not active always selects
+it, even when its close button shows. The close button takes no keyboard focus: a key
+closes the focused tab.
+
+The close button and the new-tab button are both 40 wide and `list_row` tall, like the
+tabs, which is under `hit_target_bar`.
 
 #### Segmented controls, sliders and progress
 
