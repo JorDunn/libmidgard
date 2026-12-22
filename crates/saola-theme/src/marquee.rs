@@ -12,6 +12,25 @@
 //! tail is fully visible, dwell, sweep back, repeat. Translation only — no
 //! fade, no scale, no colour change, and the text never wraps.
 //!
+//! Under reduced motion nothing moves: a title that does not fit its window
+//! is cut and ends in `…`, and a title that fits is drawn as it is.
+//!
+//! # The cut is measured
+//!
+//! [`crate::overflow::truncate`] counts width units, and this widget's window
+//! is a width in pixels, which the layout can narrow further. A cut by units
+//! cannot promise that the `…` lands inside the window, so the widget shapes
+//! candidate strings and keeps the longest head for which "head + `…`" fits.
+//! As in `truncate`, a space before the `…` is kept. The result is cached: the
+//! text is shaped again only when the content, the format or the window
+//! changes.
+//!
+//! The cut does not separate a character from its zero-width marks, a joined
+//! emoji, an emoji from its skin tone, or the two letters of a flag. That is
+//! not full grapheme segmentation (UAX #29), which needs another crate: a few
+//! scripts, such as an Indic conjunct or a spacing vowel sign, can still be
+//! cut inside one cluster.
+//!
 //! # Pure mechanism, no styling
 //!
 //! The widget draws *only* text, in a colour and size the consumer already
@@ -74,6 +93,7 @@ use iced::alignment;
 use iced::widget::text::Wrapping;
 use iced::{Color, Element, Length, Pixels, Point, Rectangle, Size};
 use saola_tokens::{Marquee as MarqueeMotion, Theme, BEHAVIOUR};
+use unicode_width::UnicodeWidthChar;
 
 /// A marquee for `content`, `elapsed` into its current run.
 ///
@@ -84,11 +104,11 @@ use saola_tokens::{Marquee as MarqueeMotion, Theme, BEHAVIOUR};
 /// motion values — dwell and sweep rate — come from `t.motion.marquee`,
 /// which is the one reason this constructor takes a [`Theme`] at all.
 ///
-/// Under reduced motion the resolver sets `motion.marquee` to `Truncate`;
-/// the marquee then gets a sweep rate of zero, which parks it at the head
-/// of the text (no movement), clipped to its window. Style guide §6 asks for
-/// truncation with `…` there, which this widget does not do yet: draw
-/// [`crate::overflow::truncate`] when `theme.reduce_motion` is set.
+/// Under reduced motion the resolver sets `motion.marquee` to `Truncate`.
+/// The widget then stands still, and a title that does not fit its window
+/// ends in `…` (style guide §6). The window is the same size in both modes,
+/// and `elapsed` has no effect. A window too narrow for the `…` itself shows
+/// the `…` clipped.
 ///
 /// Turn the result into an [`Element`] with `.into()`.
 pub fn marquee<'a>(
@@ -99,9 +119,9 @@ pub fn marquee<'a>(
     size: f32,
     color: Color,
 ) -> Marquee<'a> {
-    let (speed, dwell) = match t.motion.marquee {
-        MarqueeMotion::Scroll { speed, dwell } => (speed, dwell),
-        MarqueeMotion::Truncate => (0.0, BEHAVIOUR.marquee_dwell),
+    let (truncate, speed, dwell) = match t.motion.marquee {
+        MarqueeMotion::Scroll { speed, dwell } => (false, speed, dwell),
+        MarqueeMotion::Truncate => (true, 0.0, BEHAVIOUR.marquee_dwell),
     };
     Marquee {
         content,
@@ -111,6 +131,7 @@ pub fn marquee<'a>(
         elapsed,
         dwell: Duration::from_millis(u64::from(dwell)),
         speed,
+        truncate,
     }
 }
 
@@ -210,14 +231,77 @@ enum Phase {
 /// disagree, and a timer ticking against text that turned out to fit is
 /// exactly the standing-timer failure the gate exists to prevent.
 ///
-/// Note this is the width of the *window*, not of any truncation: nothing is
-/// cut in marquee mode, the full text is drawn and clipped.
+/// Note this is the width of the *window*, not of any truncation: the moving
+/// marquee cuts nothing, it draws the full text and clips it. The reduced
+/// motion cut is made afterwards, against this window ([`longest_cut`]).
 fn window_width(full_width: f32, chars: usize, max_chars: usize) -> f32 {
     if chars == 0 {
         return 0.0;
     }
     let average_advance = full_width / chars as f32;
     (average_advance * max_chars as f32).min(full_width)
+}
+
+/// The byte offsets at which `content` may be cut: every `char` boundary
+/// before the end, minus the ones inside the sequences named in the module
+/// docs. Starts with `0`, the cut that leaves the `…` alone.
+fn cut_points(content: &str) -> Vec<usize> {
+    let mut points = Vec::new();
+    let mut previous = None;
+    // How many regional indicators (flag letters) end the head so far.
+    let mut flag_letters = 0usize;
+    for (offset, next) in content.char_indices() {
+        let is_flag_letter = ('\u{1F1E6}'..='\u{1F1FF}').contains(&next);
+        let joined = previous.is_some()
+            && (
+                // Combining marks, variation selectors, the zero-width
+                // joiner and emoji tags.
+                UnicodeWidthChar::width(next) == Some(0)
+                // Skin tone modifiers.
+                || ('\u{1F3FB}'..='\u{1F3FF}').contains(&next)
+                // Whatever a zero-width joiner joins on.
+                || previous == Some('\u{200D}')
+                // The second letter of a flag.
+                || (is_flag_letter && flag_letters % 2 == 1)
+            );
+        if !joined {
+            points.push(offset);
+        }
+        flag_letters = if is_flag_letter { flag_letters + 1 } else { 0 };
+        previous = Some(next);
+    }
+    points
+}
+
+/// The longest head of `text.content` for which "head + `…`" is no wider than
+/// `window`, as a shaped paragraph. When even the `…` is too wide, it is
+/// returned alone and `draw` clips it.
+///
+/// A binary search over [`cut_points`], so a title is shaped a handful of
+/// times. Only a candidate that was measured and fits is ever kept.
+fn longest_cut<P: advanced_text::Paragraph>(
+    text: advanced_text::Text<&str, P::Font>,
+    window: f32,
+) -> Plain<P> {
+    let shape = |end: usize| {
+        let cut = format!("{}…", &text.content[..end]);
+        Plain::<P>::new(text.with_content(cut))
+    };
+    let points = cut_points(text.content);
+    let mut best = shape(0);
+    // Indices into `points` still to try; `points[0]` is the `…` alone.
+    let (mut low, mut high) = (1, points.len());
+    while low < high {
+        let middle = low + (high - low) / 2;
+        let candidate = shape(points[middle]);
+        if candidate.min_bounds().width <= window {
+            best = candidate;
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    best
 }
 
 /// The marquee's rendering half: a fixed-width window onto text that is laid
@@ -251,6 +335,8 @@ pub struct Marquee<'a> {
     dwell: Duration,
     /// The sweep rate of `motion.marquee`, resolved by [`marquee`].
     speed: f32,
+    /// `motion.marquee` is `Truncate`: cut with `…` instead of sweeping.
+    truncate: bool,
 }
 
 /// The widget's tree state: the renderer's laid-out copy of the text.
@@ -261,7 +347,19 @@ pub struct Marquee<'a> {
 /// changed. At a ~30 Hz sweep that difference is the whole cost of the
 /// animation.
 struct MarqueeState<P: advanced_text::Paragraph> {
+    /// The whole text, on one line.
     paragraph: Plain<P>,
+    /// The reduced motion cut, when the whole text does not fit.
+    cut: Option<Plain<P>>,
+    /// The window `cut` was made for; `None` when it has to be made again.
+    cut_window: Option<f32>,
+}
+
+impl<P: advanced_text::Paragraph> MarqueeState<P> {
+    /// The paragraph `draw` paints.
+    fn shown(&self) -> &Plain<P> {
+        self.cut.as_ref().unwrap_or(&self.paragraph)
+    }
 }
 
 impl<Message, Theme, Renderer> Widget<Message, Theme, Renderer> for Marquee<'_>
@@ -275,6 +373,8 @@ where
     fn state(&self) -> tree::State {
         tree::State::new(MarqueeState::<Renderer::Paragraph> {
             paragraph: Plain::default(),
+            cut: None,
+            cut_window: None,
         })
     }
 
@@ -301,7 +401,7 @@ where
             .state
             .downcast_mut::<MarqueeState<Renderer::Paragraph>>();
 
-        let _ = state.paragraph.update(advanced_text::Text {
+        let text = advanced_text::Text {
             content: self.content,
             bounds: Size::INFINITE,
             size: Pixels(self.size),
@@ -315,7 +415,8 @@ where
             // rather than the exotic one.
             shaping: advanced_text::Shaping::Advanced,
             wrapping: Wrapping::None,
-        });
+        };
+        let changed = state.paragraph.update(text);
 
         let full = state.paragraph.min_bounds();
         let window = window_width(full.width, self.content.chars().count(), self.max_chars)
@@ -323,15 +424,28 @@ where
             // narrow screen clips further, it does not push the row over.
             .min(limits.max().width);
 
-        layout::Node::new(limits.resolve(
+        let size = limits.resolve(
             Length::Shrink,
             Length::Shrink,
             Size::new(window, full.height),
-        ))
+        );
+
+        if !self.truncate {
+            state.cut = None;
+            state.cut_window = None;
+        } else if changed || state.cut_window != Some(size.width) {
+            // The tolerance absorbs the rounding in `window_width`'s average,
+            // so a title exactly at its budget is not cut.
+            state.cut = (full.width > size.width + 0.01).then(|| longest_cut(text, size.width));
+            state.cut_window = Some(size.width);
+        }
+
+        layout::Node::new(size)
     }
 
     /// Draws the whole text, shifted left by the animation's offset and
-    /// clipped to the window.
+    /// clipped to the window. Under reduced motion the offset is zero and the
+    /// text is the cut one, if `layout` made a cut.
     ///
     /// `clip_bounds` is the mechanism the renderer already uses for scrolled
     /// and overflowing text, so the tail (and, mid-sweep, the head) is simply
@@ -362,11 +476,12 @@ where
         // stored: the window and the text are both laid out above, so this
         // is always the *current* overflow, including the frame in which the
         // text changed length.
-        let overflow = (state.paragraph.min_bounds().width - bounds.width).max(0.0);
+        let shown = state.shown();
+        let overflow = (shown.min_bounds().width - bounds.width).max(0.0);
         let offset = offset_at(self.elapsed, overflow, self.dwell, self.speed);
 
         renderer.fill_paragraph(
-            state.paragraph.raw(),
+            shown.raw(),
             Point::new(bounds.x - offset, bounds.y),
             self.color,
             clip,
@@ -610,6 +725,203 @@ mod tests {
         for speed in [0.0, -24.0, f32::NAN] {
             assert_eq!(phase_at(at(5.0), TRAVEL, DWELL, speed), Phase::DwellHead);
             assert_eq!(offset_at(at(5.0), TRAVEL, DWELL, speed), 0.0);
+        }
+    }
+
+    // -- the reduced-motion cut, on the real widget --------------------------
+
+    use iced::advanced::renderer::Headless;
+
+    type Para = <iced::Renderer as advanced_text::Renderer>::Paragraph;
+
+    const SIZE: f32 = 13.0;
+    const LONG: &str = "Nala Sinephro — Space 1.8 · 01 Space 1 (Continuum Mix, 2021 Remaster)";
+
+    /// The software renderer, with iced's embedded face (the `fira-sans` dev
+    /// feature) as its default font, which is the font the widget uses.
+    fn headless() -> iced::Renderer {
+        iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
+            iced::Font::with_name("Fira Sans"),
+            Pixels(16.0),
+            Some("tiny-skia"),
+        ))
+        .expect("the software renderer needs no display")
+    }
+
+    fn theme(reduce_motion: bool) -> Theme {
+        let file = saola_tokens::ThemeFile::from_toml_str(saola_tokens::CLASSIC_TOML)
+            .expect("Classic loads");
+        Theme::resolve(
+            &file,
+            saola_tokens::ResolveOptions {
+                mode: saola_tokens::Mode::Light,
+                reduce_motion,
+            },
+        )
+        .expect("Classic resolves")
+    }
+
+    /// What a laid-out marquee will draw, and the space it takes.
+    #[derive(Debug, PartialEq)]
+    struct Laid {
+        text: String,
+        width: f32,
+        window: f32,
+    }
+
+    /// Lays `content` out through the real widget, in an existing tree.
+    fn relay(
+        renderer: &iced::Renderer,
+        tree: &mut Tree,
+        reduce_motion: bool,
+        content: &str,
+        max_chars: usize,
+        max_width: f32,
+    ) -> Laid {
+        let mut widget = marquee(
+            &theme(reduce_motion),
+            content,
+            at(3.0),
+            max_chars,
+            SIZE,
+            Color::WHITE,
+        );
+        let limits = layout::Limits::new(Size::ZERO, Size::new(max_width, 600.0));
+        let node =
+            Widget::<(), iced::Theme, iced::Renderer>::layout(&mut widget, tree, renderer, &limits);
+        let shown = tree.state.downcast_ref::<MarqueeState<Para>>().shown();
+        Laid {
+            text: shown.content().to_owned(),
+            width: shown.min_bounds().width,
+            window: node.size().width,
+        }
+    }
+
+    fn new_tree() -> Tree {
+        let widget = marquee(&theme(true), "", Duration::ZERO, 1, SIZE, Color::WHITE);
+        Tree::new(&widget as &dyn Widget<(), iced::Theme, iced::Renderer>)
+    }
+
+    fn lay(
+        renderer: &iced::Renderer,
+        reduce_motion: bool,
+        content: &str,
+        max_chars: usize,
+        max_width: f32,
+    ) -> Laid {
+        relay(
+            renderer,
+            &mut new_tree(),
+            reduce_motion,
+            content,
+            max_chars,
+            max_width,
+        )
+    }
+
+    /// The width of `content` on one line, shaped on its own.
+    fn width_of(renderer: &iced::Renderer, content: &str) -> f32 {
+        lay(renderer, false, content, usize::MAX, f32::INFINITY).width
+    }
+
+    #[test]
+    fn under_reduced_motion_a_long_title_ends_in_an_ellipsis_inside_its_window() {
+        let renderer = headless();
+        for (max_chars, max_width) in [(24, 2000.0), (1000, 150.0), (24, 60.0)] {
+            let laid = lay(&renderer, true, LONG, max_chars, max_width);
+            let head = laid.text.strip_suffix('…').expect("ends in an ellipsis");
+            assert!(LONG.starts_with(head), "{head:?}");
+            assert!(laid.width <= laid.window, "{laid:?}");
+            // And it is the longest such head: one more character overflows.
+            let next: String = LONG.chars().take(head.chars().count() + 1).collect();
+            assert!(width_of(&renderer, &format!("{next}…")) > laid.window);
+            // The window is the one the moving marquee takes.
+            let moving = lay(&renderer, false, LONG, max_chars, max_width);
+            assert_eq!(laid.window, moving.window);
+        }
+    }
+
+    #[test]
+    fn under_reduced_motion_a_title_that_fits_is_unchanged() {
+        let renderer = headless();
+        let exact = width_of(&renderer, LONG);
+        for (content, max_chars, max_width) in [
+            ("nvim", 24, 2000.0),
+            ("", 24, 2000.0),
+            ("", 24, 0.0),
+            // Exactly at the character budget, and exactly at the space.
+            (LONG, LONG.chars().count(), 2000.0),
+            (LONG, 1000, exact),
+        ] {
+            let laid = lay(&renderer, true, content, max_chars, max_width);
+            assert_eq!(laid.text, content);
+            assert_eq!(laid, lay(&renderer, false, content, max_chars, max_width));
+        }
+    }
+
+    #[test]
+    fn the_moving_marquee_keeps_the_whole_title() {
+        let renderer = headless();
+        let laid = lay(&renderer, false, LONG, 1000, 150.0);
+        assert_eq!(laid.text, LONG);
+        assert_eq!(laid.window, 150.0);
+        assert!(laid.width > laid.window);
+    }
+
+    #[test]
+    fn wide_characters_are_cut_by_their_measured_width() {
+        let renderer = headless();
+        for content in ["設定ウィンドウのタイトルは長いです", "🦌🦌🦌🦌🦌🦌🦌🦌🦌🦌"]
+        {
+            let full = width_of(&renderer, content);
+            let laid = lay(&renderer, true, content, 1000, full / 2.0);
+            let head = laid.text.strip_suffix('…').expect("ends in an ellipsis");
+            assert!(!head.is_empty() && content.starts_with(head), "{head:?}");
+            assert!(laid.width <= laid.window, "{laid:?}");
+        }
+    }
+
+    #[test]
+    fn a_window_too_narrow_for_the_ellipsis_holds_the_ellipsis_alone() {
+        let renderer = headless();
+        let laid = lay(&renderer, true, LONG, 1000, 2.0);
+        assert_eq!(laid.text, "…");
+        assert_eq!(laid.window, 2.0);
+    }
+
+    #[test]
+    fn the_cut_follows_a_change_of_content_window_or_mode() {
+        let renderer = headless();
+        let mut tree = new_tree();
+        for (reduce, content, max_width) in [
+            (true, LONG, 200.0),
+            (true, LONG, 90.0),
+            (true, "another title that is also far too long", 90.0),
+            (false, LONG, 90.0),
+            (true, LONG, 90.0),
+            (true, "nvim", 90.0),
+        ] {
+            assert_eq!(
+                relay(&renderer, &mut tree, reduce, content, 1000, max_width),
+                lay(&renderer, reduce, content, 1000, max_width),
+            );
+        }
+    }
+
+    #[test]
+    fn a_cut_never_splits_a_character_from_its_marks() {
+        for (content, whole) in [
+            ("ae\u{301}b", &["", "a", "ae\u{301}"][..]),
+            // A joined emoji, a skin tone, and two flags.
+            ("a👩\u{200D}💻b", &["", "a", "a👩\u{200D}💻"][..]),
+            ("👍\u{1F3FD}b", &["", "👍\u{1F3FD}"][..]),
+            ("🇨🇦🇯🇵b", &["", "🇨🇦", "🇨🇦🇯🇵"][..]),
+        ] {
+            let heads: Vec<&str> = cut_points(content)
+                .into_iter()
+                .map(|end| &content[..end])
+                .collect();
+            assert_eq!(heads, whole, "{content:?}");
         }
     }
 }
