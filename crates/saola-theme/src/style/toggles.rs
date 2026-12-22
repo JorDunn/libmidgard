@@ -19,8 +19,9 @@
 //! check-mark glyph and a toggler's knob, take the rest label on the rest
 //! fill and `on_active` on the active fill — exactly like a button's label.
 //!
-//! Style guide §8 differs for the knob's shape: it should take
-//! `radius.knob`. These helpers do not do this yet.
+//! Style guide §8 asks for `radius.knob` on a toggle's knob, and [`toggler`]
+//! cannot give it: `toggler::Style` has one `border_radius` for the track and
+//! the knob. Both take `radius.control`.
 
 // `iced::widget::checkbox`/`toggler` name both a module (Status/Style live
 // there) *and*, via iced's helper functions, a value in the widget
@@ -115,6 +116,9 @@ pub fn checkbox(
 
 /// A toggler (switch) at `radius.control`; the off track's boundary is
 /// `control.border` at `stroke.control_border`.
+///
+/// The knob shares the track's radius, not `radius.knob`: iced's
+/// `toggler::Style` has a single `border_radius` for both.
 pub fn toggler(
     t: &Theme,
     cx: Chrome,
@@ -197,6 +201,28 @@ mod tests {
                 hovered.background,
                 Background::Color(g.interaction.active_hover.into_iced())
             );
+        }
+    }
+
+    /// `toggler::Style` has one `border_radius` for the track and the knob, so
+    /// the knob cannot take `radius.knob` on its own.
+    #[test]
+    fn toggler_knob_shares_the_control_radius_in_every_status() {
+        use toggler_widget::Status;
+        for (t, cx) in crate::style::every_theme_and_chrome() {
+            let style = toggler(&t, cx);
+            for is_toggled in [false, true] {
+                for status in [
+                    Status::Active { is_toggled },
+                    Status::Hovered { is_toggled },
+                    Status::Disabled { is_toggled },
+                ] {
+                    assert_eq!(
+                        style(&iced::Theme::Dark, status).border_radius,
+                        Some(t.geometry.radius.control.into())
+                    );
+                }
+            }
         }
     }
 
