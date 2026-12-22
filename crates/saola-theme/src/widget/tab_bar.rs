@@ -51,14 +51,21 @@ pub struct TabSpec<'a, M> {
 /// scrollbar has a strip of `sizes.progress_girth` of its own under the tabs,
 /// which is there with or without a scrollbar, so the bar never changes
 /// height. `id` names the scrolling part. After you add a tab, bring it into
-/// view with `iced::widget::operation::snap_to_end(id)`. Give each tab bar in
-/// a window its own `id`.
+/// view with `iced::widget::operation::snap_to_end(id)`: the bar does not
+/// scroll to the active tab by itself. Give each tab bar in a window its own
+/// `id`.
+///
+/// The scrollbar, a sideways wheel or touchpad movement, and Shift with the
+/// wheel scroll the tabs. Two things do not, because of how iced works: a plain
+/// vertical wheel, and a finger drag that starts on a tab. A finger has only
+/// the scrollbar.
 ///
 /// **The close button** shows on the active tab and on the tab under the
 /// pointer. Its space is always reserved, so a title never moves. It is as
 /// tall as the tab and captures its own press, so closing a tab does not also
-/// select it. A finger does not hover: a tap on a tab that does not show its
-/// close button selects the tab, wherever the finger lands.
+/// select it. A tap with a finger on a tab that is not active always selects
+/// the tab, wherever the finger lands, even when the pointer rests on that tab
+/// and its close button shows. A second tap can then close it.
 ///
 /// **Keyboard.** Track focus yourself, and set [`TabSpec::focused`] or
 /// `new_focused` to draw the ring. The close button takes no focus of its
@@ -277,14 +284,15 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Closable<'_, M> {
         viewport: &Rectangle,
     ) {
         // A mouse press on the close button implies hover, so the button
-        // shows. A finger lands without that.
-        let unseen =
+        // shows. A finger lands without that, so on a resting tab it never
+        // reaches the button, not even when the pointer has made it show.
+        let selects_only =
             !self.always && matches!(event, Event::Touch(touch::Event::FingerPressed { .. }));
         // The close button first: a press that it captures is not the tab's.
         // The redraw that shows or hides it is the one that the tab requests
         // for its own hover, because the two share their bounds.
         for (i, child) in [(1, &mut self.close), (0, &mut self.base)] {
-            if i == 1 && unseen {
+            if i == 1 && selects_only {
                 continue;
             }
             child.as_widget_mut().update(

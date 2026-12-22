@@ -724,9 +724,13 @@ when it does not fit. Tabs that do not fit the bar scroll sideways and never wra
 new-tab button follows the last tab and stays in view.
 
 The close button shows on the active tab and on the tab under the pointer. Its space is
-always reserved, so a title never moves. It is 40 wide and as tall as the tab, which is
-under `hit_target_bar`. A tap on a tab that does not show its close button selects the
-tab. The close button takes no keyboard focus: a key closes the focused tab.
+always reserved, so a title never moves. It is a bare element: `fill.subtle` on hover,
+`fill.default` on press. A tap with a finger on a tab that is not active always selects
+it, even when its close button shows. The close button takes no keyboard focus: a key
+closes the focused tab.
+
+The close button and the new-tab button are both 40 wide and `list_row` tall, like the
+tabs, which is under `hit_target_bar`.
 
 #### Segmented controls, sliders and progress
 

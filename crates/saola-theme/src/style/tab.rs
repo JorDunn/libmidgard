@@ -36,7 +36,9 @@ pub enum TabState {
 /// `focused` is the keyboard cursor, which iced buttons do not track: the
 /// consumer passes it, and the tab draws [`crate::style::focus_border`]. The
 /// ring is inside the tab in every theme, so a scrolling tab bar cannot clip
-/// it. It stays visible there because a tab never has the selection fill.
+/// it. Its outer edge meets the ground, where it keeps at least 3:1 in both
+/// built-in themes. Against the fill of the active tab on its inner side it
+/// is lower in Classic: 2.58:1 on ink and 3.66:1 on ivory.
 pub fn tab(
     t: &Theme,
     cx: Chrome,
@@ -66,18 +68,18 @@ pub fn tab(
     }
 }
 
-/// The close button inside a tab: bare, with `fill.default` on hover and
-/// `fill.strong` on press. That is one step more than other bare elements,
-/// because the button lies on a tab that has a fill already.
+/// The close button inside a tab: a bare element, with `fill.subtle` on hover
+/// and `fill.default` on press. The fills are translucent, so each step shows
+/// on top of the tab's own fill.
 pub fn close(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + Clone {
     let g = t.ground(cx);
     let border = super::border_none(t.geometry.radius.control);
-    let (default, strong) = (g.fill.default, g.fill.strong);
+    let (subtle, default) = (g.fill.subtle, g.fill.default);
     let label = g.text.primary;
     move |_, status| {
         let fill = match status {
-            Status::Hovered => Some(default),
-            Status::Pressed => Some(strong),
+            Status::Hovered => Some(subtle),
+            Status::Pressed => Some(default),
             Status::Active | Status::Disabled => None,
         };
         styled(fill, label, border)
@@ -165,8 +167,8 @@ mod tests {
             let g = t.ground(cx);
             for (status, fill) in [
                 (Status::Active, None),
-                (Status::Hovered, flat(g.fill.default)),
-                (Status::Pressed, flat(g.fill.strong)),
+                (Status::Hovered, flat(g.fill.subtle)),
+                (Status::Pressed, flat(g.fill.default)),
                 (Status::Disabled, None),
             ] {
                 assert_eq!(draw(close(&t, cx), status).background, fill);
@@ -193,7 +195,7 @@ mod tests {
     }
 
     #[test]
-    fn tab_titles_and_the_focus_ring_keep_their_contrast() {
+    fn tab_titles_and_crosses_keep_their_contrast() {
         for (t, cx) in every_theme_and_chrome() {
             let g = t.ground(cx);
             let base = g.surface.base;
@@ -213,13 +215,38 @@ mod tests {
                 (g.text.secondary, g.fill.subtle.over(base)),
                 (g.text.primary, g.fill.strong.over(base)),
             ] {
-                for fill in [g.fill.default, g.fill.strong] {
+                for fill in [g.fill.subtle, g.fill.default] {
                     let ratio = contrast(glyph, fill.over(under));
                     assert!(ratio >= 3.0, "{at}: cross {ratio:.2}");
                 }
             }
-            let ring = contrast(g.interaction.focus, base);
-            assert!(ring >= 3.0, "{at}: ring {ring:.2}");
+        }
+    }
+
+    /// The fills are translucent, so a step of the close button shows on a
+    /// tab that has a fill already.
+    #[test]
+    fn the_close_button_steps_show_on_the_fill_of_the_tab() {
+        for (t, cx) in every_theme_and_chrome() {
+            let g = t.ground(cx);
+            for tab_fill in [g.fill.subtle, g.fill.strong] {
+                let under = tab_fill.over(g.surface.base);
+                let hover = contrast(g.fill.subtle.over(under), under);
+                let press = contrast(g.fill.default.over(under), under);
+                let at = format!("{} {:?} {cx:?}", t.name, t.mode);
+                assert!(hover > 1.05, "{at}: hover {hover:.3}");
+                assert!(press > hover, "{at}: press {press:.3}");
+            }
+        }
+    }
+
+    /// The ring's outer edge meets the ground, whatever the tab's own fill.
+    #[test]
+    fn the_focus_ring_stands_out_from_the_ground_round_the_tab() {
+        for (t, cx) in every_theme_and_chrome() {
+            let g = t.ground(cx);
+            let ring = contrast(g.interaction.focus, g.surface.base);
+            assert!(ring >= 3.0, "{} {:?} {cx:?}: {ring:.2}", t.name, t.mode);
         }
     }
 }
