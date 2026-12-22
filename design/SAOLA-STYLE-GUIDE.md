@@ -297,7 +297,8 @@ theme.
 #### Focus
 
 Keyboard focus is always visible: a ring in `interaction.focus`, at least 2 px wide.
-Never use a platform default ring. Text fields and pick lists draw their own ring. For
+Never use a platform default ring. Text fields, pick lists and the
+[bare icon](#bare-icon-menu) draw their own ring. For
 other widgets, track focus yourself and use `style::focus_border` (inside the widget) or
 `widget::focus_frame`. The frame draws an outside ring when `stroke.ring_offset` is
 above zero, and reserves its space whether or not the control has focus.
@@ -633,15 +634,17 @@ icon, in the same tint and in `Secondary` type. Every icon reserves a block of
 `grid_tile_label` height for its label, so the height of the row never changes.
 
 Each icon is `icon_bare` in a square target of `bare_icon_target` (84). Use
-`widget::bare_icon_item`. The target has a fixed size: a long label wraps inside it and
-is cut off at the label block.
+`widget::bare_icon_item`. The target has a fixed size. The label takes at most two
+lines of about 11 narrow characters each, and what does not fit ends in `…`. A menu
+whose names differ only at the end must show the full name elsewhere.
 
 Keyboard focus also shows the [ring](#focus), as on every control, at `radius.tile`.
 Track focus yourself and pass it as the `focused` argument of `bare_icon_item`. The item
 draws the ring itself, so do not wrap it in `widget::focus_frame`. When
 `stroke.ring_offset` is above zero the ring is outside the target, and the item reserves
 its space with or without focus. Otherwise the ring is inside the target. Focus does not
-change the tint.
+change the tint. Focus alone shows no label,
+so a keyboard-driven menu also passes `hovered` for its chosen entry.
 
 #### Toggle, checkbox and radio
 

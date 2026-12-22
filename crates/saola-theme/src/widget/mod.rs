@@ -54,6 +54,7 @@ use saola_tokens::{Theme, TypeRole, PADDINGS};
 
 use crate::convert::{ui_font, ui_font_regular, ColorExt};
 use crate::icon::{icon, Icon};
+use crate::overflow::{truncate, unit_budget};
 use crate::style;
 
 // ---------------------------------------------------------------------------
@@ -809,15 +810,57 @@ where
 /// `Status` can't drive it — the caller has to pick the tint up front,
 /// which is exactly what `hovered` does here).
 ///
+/// The bare-icon label as it is drawn: at most two lines, each within the
+/// unit budget of the width inside the target, joined by a newline. The first
+/// line ends at the last space that fits, or inside a word too long for it.
+/// The second ends in `…` when the rest does not fit.
+///
+/// The break is made here rather than left to the renderer's wrapping, which
+/// could push the `…` onto a third line that the label block clips.
+fn bare_icon_caption(t: &Theme, label: &str) -> String {
+    let inner = t.sizes.bare_icon_target - 2.0 * t.geometry.stroke.ring;
+    let budget = unit_budget(inner, t.typography.role(TypeRole::Secondary).size);
+    let fits = |s: &str| truncate(s, budget) == s;
+    let label = label.trim();
+    if fits(label) {
+        return label.to_owned();
+    }
+    let space = label
+        .char_indices()
+        .filter(|(_, c)| c.is_whitespace())
+        .map(|(i, _)| i)
+        .take_while(|&i| fits(label[..i].trim_end()))
+        .last();
+    let end = space.unwrap_or_else(|| {
+        label
+            .char_indices()
+            .map(|(i, c)| i + c.len_utf8())
+            .take_while(|&end| fits(&label[..end]))
+            .last()
+            .unwrap_or(0)
+    });
+    let (first, rest) = label.split_at(end);
+    format!(
+        "{}\n{}",
+        first.trim_end(),
+        truncate(rest.trim_start(), budget)
+    )
+}
+
 /// Below the glyph sits a `sizes.grid_tile_label`-tall reserved block —
 /// borrowing the "label band under a square item" token
 /// [`crate::style::button::selection_tile`]'s grid-tile geometry already
 /// uses — holding the label only when `hovered`, empty otherwise.
 ///
+/// The label takes at most two lines of about 11 narrow characters each
+/// ([`unit_budget`]), and what does not fit ends in `…`. A menu whose names
+/// differ only at the end must show the full name elsewhere. Focus alone
+/// shows no label, so a keyboard-driven menu also passes `hovered` for its
+/// chosen entry.
+///
 /// The pressable target is a `sizes.bare_icon_target` square, with the glyph
 /// and the label block centred in it. Its size is fixed, so neither hover
-/// nor a long label moves anything: the label wraps inside the target and is
-/// clipped to the label block.
+/// nor a long label moves anything.
 ///
 /// iced buttons have no focus status, so pass `focused` from your own focus
 /// tracking. The item draws the focus ring itself at `radius.tile`, so do
@@ -847,13 +890,13 @@ pub fn bare_icon_item<'a, M: Clone + 'a>(
         t.ground(cx).text.tertiary.into_iced()
     };
     let caption: Element<'a, M> = if hovered {
-        text_widget(label)
+        text_widget(bare_icon_caption(t, label))
             .font(ui_font_regular(t))
             .size(t.typography.role(TypeRole::Secondary).size)
             .color(tint)
             .width(Fill)
             .align_x(Center)
-            .wrapping(Wrapping::WordOrGlyph)
+            .wrapping(Wrapping::None)
             .into()
     } else {
         Space::new().into()
@@ -870,11 +913,12 @@ pub fn bare_icon_item<'a, M: Clone + 'a>(
                 .clip(true),
         );
     // A button does not center its content, so a container does. The
-    // horizontal padding keeps the label off the inside ring.
+    // horizontal padding is the ring's width, so the label clears an inside
+    // ring and still has room for a full line.
     let target = button(container(content).height(Fill).align_y(Center))
         .width(t.sizes.bare_icon_target)
         .height(t.sizes.bare_icon_target)
-        .padding([0.0, t.sizes.gap_tight])
+        .padding([0.0, t.geometry.stroke.ring])
         .style(style::button::bare_icon(t, cx, focused))
         .on_press_maybe(on_press);
     if t.geometry.stroke.ring_offset > 0.0 {
@@ -1740,6 +1784,87 @@ mod tests {
     use iced::advanced::{layout, mouse, Layout};
 
     const LONG_LABEL: &str = "Reboot into the firmware setup utility of this computer";
+
+    /// Names the shapes of boot entries: short, long with spaces, and one
+    /// word too long for a line.
+    const BOOT_LABELS: [&str; 4] = [
+        "Restart",
+        "Windows Boot Manager",
+        "Arch Linux (fallback initramfs)",
+        "Supercalifragilisticexpialidocious",
+    ];
+
+    /// The width of `line` set on one line, in the label's font and size.
+    fn line_width(t: &Theme, renderer: &iced::Renderer, line: &str) -> f32 {
+        let mut element: Element<'_, ()> = text_widget(line)
+            .font(ui_font_regular(t))
+            .size(t.typography.role(TypeRole::Secondary).size)
+            .wrapping(Wrapping::None)
+            .into();
+        lay_out(&mut element, renderer).1.size().width
+    }
+
+    #[test]
+    fn bare_icon_label_is_cut_with_a_visible_ellipsis() {
+        let renderer = headless();
+        for mut t in themes() {
+            // iced's embedded face (the `fira-sans` dev feature), so the
+            // widths do not depend on the fonts of the machine.
+            t.typography.families.ui = "Fira Sans".to_owned();
+            let inner = t.sizes.bare_icon_target - 2.0 * t.geometry.stroke.ring;
+            for label in BOOT_LABELS {
+                let caption = bare_icon_caption(&t, label);
+                let lines: Vec<&str> = caption.split('\n').collect();
+                assert!(lines.len() <= 2, "{caption:?}");
+                for line in &lines {
+                    let width = line_width(&t, &renderer, line);
+                    assert!(width > 0.0 && width <= inner, "{line:?} is {width}");
+                }
+                let shown: String = caption.chars().filter(|c| !c.is_whitespace()).collect();
+                let whole: String = label.chars().filter(|c| !c.is_whitespace()).collect();
+                if shown != whole {
+                    assert!(caption.ends_with('…'), "{label:?} became {caption:?}");
+                }
+
+                let mut item =
+                    bare_icon_item(&t, Chrome::Shell, Icon::Lock, label, true, false, Some(()));
+                let (_, node) = lay_out(&mut item, &renderer);
+                let frame = style::container::focus_frame_padding(&t);
+                let button = if frame > 0.0 {
+                    &node.children()[0]
+                } else {
+                    &node
+                };
+                let block = &button.children()[0].children()[0].children()[1];
+                let text = block.children()[0].size();
+                let size = t.typography.role(TypeRole::Secondary).size;
+                let line = iced::widget::text::LineHeight::default()
+                    .to_absolute(iced::Pixels(size))
+                    .0;
+                assert_eq!(text.height, line * lines.len() as f32, "{caption:?}");
+                assert!(text.height <= block.size().height);
+                assert!(text.width <= inner);
+            }
+        }
+    }
+
+    #[test]
+    fn bare_icon_label_keeps_as_much_as_two_lines_hold() {
+        let t = Theme::default();
+        for (label, want) in [
+            ("Restart", "Restart"),
+            ("Shut down", "Shut down"),
+            ("Windows Boot Manager", "Windows\nBoot Manag…"),
+            ("Arch Linux (fallback initramfs)", "Arch Linux\n(fallback …"),
+            (
+                "Supercalifragilisticexpialidocious",
+                "Supercalifr\nagilistice…",
+            ),
+            ("", ""),
+        ] {
+            assert_eq!(bare_icon_caption(&t, label), want);
+        }
+    }
 
     fn headless() -> iced::Renderer {
         iced::futures::executor::block_on(<iced::Renderer as Headless>::new(

@@ -35,9 +35,10 @@
 //!   always draws the selection.
 //! - [`bare_icon`] — a click target with **no background at any state**
 //!   (style guide §8's power/boot menu: "Icons sit directly on the surface").
-//!   All of the state change rides the glyph's own tint, which a button
-//!   style closure can't reach — see
-//!   [`crate::widget::bare_icon_item`].
+//!   Hover rides the glyph's own tint, which a button style closure can't
+//!   reach — see [`crate::widget::bare_icon_item`]. The one thing this style
+//!   draws is the keyboard-focus ring, where `stroke.ring_offset` is not
+//!   above zero.
 //!
 //! There is deliberately no `danger` variant: controls use
 //! `interaction.active` for the live action, including a destructive
