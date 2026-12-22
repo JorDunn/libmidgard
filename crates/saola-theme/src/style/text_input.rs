@@ -112,9 +112,6 @@ fn border(color: Color, width: f32, radius: f32) -> Border {
 
 /// A text field at rest — the default look a Saola text input has (there is
 /// no "active/selected" text input, unlike buttons and toggles).
-///
-/// It fills with `control.rest`. Style guide §8 asks for a subtle fill
-/// (`fill.subtle`); this helper does not do that yet.
 pub fn rest(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + Clone {
     field(control_fill(t, cx), t, false)
 }

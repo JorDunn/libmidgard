@@ -19,10 +19,8 @@
 //! check-mark glyph and a toggler's knob, take the rest label on the rest
 //! fill and `on_active` on the active fill — exactly like a button's label.
 //!
-//! Style guide §8 differs for the off state and the knob. These helpers do
-//! not do this yet: an off toggle track should be `fill.track`, an off
-//! checkbox should be transparent with a ring, and the knob should take
-//! `radius.knob`. Classic (§13) also keeps the knob ivory in both states.
+//! Style guide §8 differs for the knob's shape: it should take
+//! `radius.knob`. These helpers do not do this yet.
 
 // `iced::widget::checkbox`/`toggler` name both a module (Status/Style live
 // there) *and*, via iced's helper functions, a value in the widget

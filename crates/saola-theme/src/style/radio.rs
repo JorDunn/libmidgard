@@ -7,10 +7,6 @@
 //! use, since a radio button is the same off/on split again, just drawn
 //! circular instead of square/pill.
 //!
-//! Style guide §8 differs. These helpers do not do this yet: an off radio
-//! should be transparent with a ring, and a selected one should show a 4 px
-//! inset ring in the surface color, not a dot.
-//!
 //! Circular is free: `radio::Style` in iced 0.14 has no `radius` field at
 //! all — the widget always fills a circle sized to its own bounds (`size /
 //! 2.0`), so there's nothing to set here for shape.

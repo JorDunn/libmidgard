@@ -94,9 +94,6 @@ pub fn toast_alpha_over(t: &Theme, rest_ms: u32, elapsed: Duration) -> f32 {
 /// (style guide §8) has a ring and no life rule, so it never needs this
 /// function.
 ///
-/// Style guide §6 asks for the rule to drain over the whole life. This
-/// function does not do that yet: it drains during the rest only.
-///
 /// Pair the result with [`crate::style::notification::life_rule`] as an
 /// iced `progress_bar`'s `value` (range `0.0..=1.0`): the bar drains from
 /// full to empty as the toast ages, the same clamped-progress idiom

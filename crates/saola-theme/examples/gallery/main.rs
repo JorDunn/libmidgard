@@ -1701,8 +1701,8 @@ impl Gallery {
 
     /// The power/boot menu's bare-icon row (Stage 14, style guide §8):
     /// `widget::bare_icon_item` for a handful of items, one forced into
-    /// `hovered = true` so the "ivory 55% at rest, full terracotta hovered"
-    /// contrast the concepts describe is visible without a live cursor —
+    /// `hovered = true` so the contrast between `text.tertiary` at rest and
+    /// `interaction.accent_text` hovered is visible without a live cursor —
     /// the same fixed-snapshot device the toast filmstrip above uses for
     /// motion it can't otherwise show statically.
     fn bare_icon_menu_row(&self) -> Element<'_, Message> {
