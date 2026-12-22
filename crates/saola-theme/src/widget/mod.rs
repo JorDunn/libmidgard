@@ -816,7 +816,9 @@ where
 /// and out.
 ///
 /// Style guide §8 also asks for a target of 84 px around each icon. This
-/// constructor does not do that yet.
+/// constructor does not do that yet. It also draws no keyboard-focus ring:
+/// wrap it in [`focus_frame`], which draws one only where
+/// `stroke.ring_offset` is above zero.
 ///
 /// The outer button paints nothing at any state
 /// ([`style::button::bare_icon`]) — "icons directly on the surface" means

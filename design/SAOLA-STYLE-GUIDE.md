@@ -627,9 +627,14 @@ inside a fading card, use `button::rest_faded` or `button::emphasis_faded`.
 
 The power menu and boot menu. Icons sit directly on the surface, with no fill in any
 state. An icon is `text.tertiary` at rest and `interaction.accent_text` when hovered. A
-menu draws its keyboard or chosen entry the same way. The hovered icon's label appears
-below that icon, in the same tint and in `Secondary` type. Every icon reserves a block of
+menu draws its chosen entry the same way. The hovered icon's label appears below that
+icon, in the same tint and in `Secondary` type. Every icon reserves a block of
 `grid_tile_label` height for its label, so the height of the row never changes.
+
+Keyboard focus also shows the [ring](#focus), as on every control. Wrap the item in
+`widget::focus_frame`. `saola-theme` does not do this yet for a theme whose
+`stroke.ring_offset` is not above zero, such as Classic: the frame draws nothing there,
+and `bare_icon_item` draws no ring of its own.
 
 Each icon is `icon_bare` in a target of 84; no token holds the target size. Use
 `widget::bare_icon_item`. `saola-theme` does not do this yet for the target:
@@ -640,7 +645,8 @@ Each icon is `icon_bare` in a target of 84; no token holds the target size. Use
 Off is a control at rest. A toggle that is off has its track filled `control.rest` and its
 knob in `control.rest_text`. A checkbox or radio that is off is filled `control.rest`,
 inside a `control.border` ring `stroke.checkbox_border` wide. A theme may leave
-`control.rest` transparent, and then only the boundary shows.
+`control.rest` transparent, and then the boundary shows with no fill. A toggle still
+shows its knob.
 
 On is filled `active`: a toggle shows its knob in `on_active`, a checkbox shows a tick in
 `on_active`, and a selected radio shows a dot in `on_active`. A toggle's track is
@@ -662,8 +668,9 @@ Height 38, `radius.control`. A form field is a control at rest: it is filled
 `control.rest`, and its value is `control.rest_text`. A field on a scrim, such as the
 password prompt, and the search field have a subtle fill (`fill.subtle`). No token holds
 the 38 of a form field; the search field uses `list_row`, and the password field on the
-lock screen and greeter `field_lock`. The boundary is `control.border`, drawn `stroke.control_border`
-wide, so a theme with 0, as Classic, shows none at rest. Focus is the ring, and never a
+lock screen and greeter `field_lock`. The boundary of a form field or a prompt is
+`control.border`, drawn `stroke.control_border` wide, so a theme with 0, as Classic, shows
+none at rest. The search field has no boundary. Focus is the ring, and never a
 platform default ring. A form field is `text_input::rest`; a field on a scrim is
 `text_input::prompt`. `text_input::rejected` and
 `prompt_rejected` ring it in `status.danger`. The search field is `widget::search_field`.
