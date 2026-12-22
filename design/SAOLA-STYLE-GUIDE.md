@@ -472,8 +472,9 @@ dot never disappears.
 #### The window-title marquee
 
 The focused-window title truncates with a single `…` by default, without motion
-(`overflow::truncate`). The marquee is a second mode that a user turns on. It is opt-in so that a stock Saola
-desktop still has exactly one thing that loops. It moves an overflowing title like this:
+(`overflow::truncate`). The marquee is a second mode that a user turns on. It is opt-in, so
+what loops on a stock Saola desktop is the indeterminate rule and the breath of a running
+session dot, and no title scrolls. It moves an overflowing title like this:
 
 1. Stay at the head of the title for 2 s.
 2. Sweep left at 24 px per second until the tail is visible.
@@ -598,7 +599,8 @@ row. A click on the glyph opens quick settings; it is a readout, not a transport
 The touch layout, full screen and opaque. The search field is on top, then a vertically
 scrolling grid of `button::app_tile` cells. Columns are the width divided by
 `launcher_tile` plus `launcher_tile_gap`. Ranked rows use `list_row_touch`. A missing app
-icon is `container::icon_placeholder` with `Icon::LayoutGrid`. It opens and dismisses on
+icon is `container::icon_placeholder` with `Icon::LayoutGrid`. Its glyph is
+`text.primary`, and `interaction.on_selection` on a selected cell. It opens and dismisses on
 `motion.popover`. The edge swipe that opens it is in [TOUCH.md](TOUCH.md).
 
 ### 8. Components
@@ -633,8 +635,10 @@ icon, in the same tint and in `Secondary` type. Every icon reserves a block of
 
 Each icon is `icon_bare` in a square target of `bare_icon_target` (84). Use
 `widget::bare_icon_item`. The target has a fixed size. The label takes at most two
-lines of about 11 narrow characters each, and what does not fit ends in `…`. A menu
-whose names differ only at the end must show the full name elsewhere.
+lines of about 11 narrow characters each, and what does not fit ends in `…`.
+`saola-theme` does not do this yet for a very wide label, such as one in all capitals: it
+can clip at the side instead. A menu whose names differ only at the end must show the
+full name elsewhere.
 
 Keyboard focus also shows the [ring](#focus), as on every control, at `radius.tile`.
 Track focus yourself and pass it as the `focused` argument of `bare_icon_item`. The item
@@ -1079,7 +1083,8 @@ behind text and not a label fill.
   row.
 - An off toggle knob takes the label color of a control at rest: ink in the shell and in
   light windows, ivory in an ink window. An on knob is ivory.
-- Icons are drawn at stroke 2.75, at every size.
+- Icons are drawn at `stroke.icon` 2.75, at every icon size. The unit is that of the
+  icon's 24 by 24 view box, not px: see [Icons](#icons).
 - Keyboard focus is a 2 px terracotta ring inside the control.
 - Section labels are upper case (`label_case = "upper"`) and there is no section mark.
 - Notification popups live 6.35 s in all: 350 ms in, 5 s at rest, 1 s out.

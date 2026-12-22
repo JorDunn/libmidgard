@@ -269,6 +269,17 @@ mod tests {
     }
 
     #[test]
+    fn a_track_with_no_usable_width_keeps_the_segment_at_the_origin() {
+        let rule = program(&theme(), Chrome::Shell, Duration::from_millis(PASS / 2));
+        let zero = rule.segment(Size::new(0.0, 4.0));
+        assert_eq!((zero.x, zero.width), (0.0, 0.0));
+        for width in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let segment = rule.segment(Size::new(width, 4.0));
+            assert_eq!(segment.x, 0.0, "track {width}");
+        }
+    }
+
+    #[test]
     fn one_pass_takes_1800_ms_whatever_the_width() {
         let t = theme();
         assert_drawn(&t, 0, 0.0);

@@ -777,7 +777,13 @@ mod tests {
             let widest = at(24.0);
             assert!(widest > asset);
             assert_eq!(at(f32::MAX), widest, "{kind:?} at f32::MAX");
-            assert!(at(f32::MIN_POSITIVE) < asset);
+            let tiny = at(f32::MIN_POSITIVE);
+            assert!(tiny < asset);
+            // An SVG that did not parse draws nothing, which is also "less
+            // than the asset": a solid part has to be there.
+            if SOLID_PARTS.contains(&kind) {
+                assert!(tiny > 0, "{kind:?} at f32::MIN_POSITIVE drew nothing");
+            }
         };
         check(Icon::House);
         check(Icon::Tag);

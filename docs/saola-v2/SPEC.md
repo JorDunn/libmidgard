@@ -1199,7 +1199,7 @@ Terracotta stays out of the sixteen slots, as v1 requires.
 
 nodetwo.io keeps its own Index tokens and gets no exporter. The site's values and
 `themes/index.toml` are **kept in step by hand**: a change to either side's shared
-values (the eleven palette entries in section 2.3, the two families) is mirrored in
+values (the eighteen palette entries in section 2.3, the two families) is mirrored in
 the other in the same week, with a commit on each side naming the other.
 
 The site's Index tokens live in **`nodetwo_io/src/styles/site.css`**, on nodetwo_io's

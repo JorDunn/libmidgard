@@ -178,7 +178,8 @@ pub fn tile(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
 /// whose desktop entry names no icon, or names one that does not resolve.
 ///
 /// The glyph inside is [`crate::icon::Icon::LayoutGrid`]; draw it with
-/// [`crate::icon::icon`] tinted `text.primary` (an `Svg`'s tint can't ride
+/// [`crate::icon::icon`] tinted `text.primary`, or
+/// `interaction.on_selection` on a selected tile (an `Svg`'s tint can't ride
 /// a container style). Size the container square at
 /// `sizes.launcher_tile_icon`, so a placeholder takes exactly the space a
 /// real icon would. It uses `fill.default` rather than [`tile`]'s recess so

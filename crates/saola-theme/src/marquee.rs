@@ -20,7 +20,11 @@
 //! [`crate::overflow::truncate`] counts width units, and this widget's window
 //! is a width in pixels, which the layout can narrow further. A cut by units
 //! cannot promise that the `…` lands inside the window, so the widget shapes
-//! candidate strings and keeps the longest head for which "head + `…`" fits.
+//! candidate strings and keeps a long head for which "head + `…`" fits. The
+//! head never exceeds the window, but it is not promised to be the longest one
+//! that would fit: the search takes a longer head to be a wider one, and with
+//! mixed-direction or Devanagari text that does not always hold, so it can stop
+//! up to two cut points short.
 //! As in `truncate`, a space before the `…` is kept. The result is cached: the
 //! text is shaped again only when the content, the format or the window
 //! changes.
@@ -273,12 +277,15 @@ fn cut_points(content: &str) -> Vec<usize> {
     points
 }
 
-/// The longest head of `text.content` for which "head + `…`" is no wider than
+/// A long head of `text.content` for which "head + `…`" is no wider than
 /// `window`, as a shaped paragraph. When even the `…` is too wide, it is
 /// returned alone and `draw` clips it.
 ///
 /// A binary search over [`cut_points`], so a title is shaped a handful of
-/// times. Only a candidate that was measured and fits is ever kept.
+/// times. Only a candidate that was measured and fits is ever kept. The search
+/// assumes that width grows with the head. Where it does not (mixed-direction
+/// or Devanagari text), the result can be up to two cut points short of the
+/// longest head that fits.
 fn longest_cut<P: advanced_text::Paragraph>(
     text: advanced_text::Text<&str, P::Font>,
     window: f32,
