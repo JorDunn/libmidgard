@@ -192,12 +192,13 @@ fn strokes_section(t: &Theme, on: &Ground) -> Element<'static, Message> {
     column(rows).spacing(8).into()
 }
 
-/// The bar and touch hit-target minimums, drawn at actual size.
+/// The hit-target sizes, drawn at actual size.
 fn hit_targets_section(t: &Theme, on: &Ground) -> Element<'static, Message> {
     let s = t.sizes;
-    let entries: [(&str, f32); 2] = [
+    let entries: [(&str, f32); 3] = [
         ("hit_target_bar", s.hit_target_bar),
         ("hit_target_touch", s.hit_target_touch),
+        ("bare_icon_target", s.bare_icon_target),
     ];
     let tiles: Vec<Element<'static, Message>> = entries
         .into_iter()

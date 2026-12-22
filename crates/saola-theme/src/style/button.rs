@@ -456,9 +456,24 @@ pub fn breadcrumb(
 /// tint, because an `Svg`'s color is fixed at build time;
 /// [`crate::widget::bare_icon_item`] computes it from
 /// [`crate::widget::role`]/[`crate::widget::Emphasis`].
-pub fn bare_icon(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + Clone {
+///
+/// iced buttons have no focus status, so pass `focused` from your own focus
+/// tracking. Where `stroke.ring_offset` is not above zero it draws the focus
+/// ring inside the target, at `radius.tile`. Above zero it draws nothing,
+/// because the ring goes outside; [`crate::widget::bare_icon_item`] draws
+/// that one.
+pub fn bare_icon(
+    t: &Theme,
+    cx: Chrome,
+    focused: bool,
+) -> impl Fn(&iced::Theme, Status) -> Style + Clone {
     let label = t.ground(cx).text.primary.into_iced();
-    move |_, _status| pill(None, label, 0.0)
+    let border = if focused && t.geometry.stroke.ring_offset <= 0.0 {
+        super::focus_border(t, cx, t.geometry.radius.tile)
+    } else {
+        super::border_none(0.0)
+    };
+    move |_, _status| styled(None, label, border)
 }
 
 #[cfg(test)]
@@ -546,6 +561,31 @@ mod tests {
                     background(&press),
                     Some(g.interaction.active_pressed.into_iced())
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn bare_icon_rings_inside_only_when_the_offset_is_not_positive() {
+        for t in all_themes() {
+            for cx in [Chrome::Shell, Chrome::Window] {
+                let off = super::bare_icon(&t, cx, false);
+                let on = super::bare_icon(&t, cx, true);
+                for status in [Status::Active, Status::Hovered, Status::Pressed] {
+                    let rest = off(&iced::Theme::Dark, status);
+                    let focused = on(&iced::Theme::Dark, status);
+                    assert_eq!(background(&focused), None);
+                    assert_eq!(focused.text_color, rest.text_color);
+                    assert_eq!(rest.border.width, 0.0);
+                    if t.geometry.stroke.ring_offset > 0.0 {
+                        assert_eq!(focused.border.width, 0.0);
+                    } else {
+                        assert_eq!(
+                            focused.border,
+                            super::super::focus_border(&t, cx, t.geometry.radius.tile)
+                        );
+                    }
+                }
             }
         }
     }

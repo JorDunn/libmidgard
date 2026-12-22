@@ -441,10 +441,21 @@ pub fn focus_frame_padding(t: &Theme) -> f32 {
 /// widget, drawn by its own style through [`super::focus_border`]).
 /// Pair with [`focus_frame_padding`]; [`crate::widget::focus_frame`] does.
 pub fn focus_frame(t: &Theme, cx: Chrome, focused: bool) -> impl Fn(&iced::Theme) -> Style + Clone {
+    focus_frame_round(t, cx, focused, t.geometry.radius.control)
+}
+
+/// [`focus_frame`] for content whose own corner radius is not
+/// `radius.control`.
+pub(crate) fn focus_frame_round(
+    t: &Theme,
+    cx: Chrome,
+    focused: bool,
+    content_radius: f32,
+) -> impl Fn(&iced::Theme) -> Style + Clone {
     let stroke = t.geometry.stroke;
     let color = t.ground(cx).interaction.focus.into_iced();
-    // Round the ring outward from the control radius by the space it adds.
-    let radius = t.geometry.radius.control + focus_frame_padding(t);
+    // Round the ring outward from the content radius by the space it adds.
+    let radius = content_radius + focus_frame_padding(t);
     let border = if focused && stroke.ring_offset > 0.0 {
         Border {
             color,

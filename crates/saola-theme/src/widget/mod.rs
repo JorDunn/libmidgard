@@ -42,7 +42,7 @@ pub mod text;
 
 use iced::widget::scrollable::{Anchor, Direction, Scrollbar};
 use iced::widget::text as text_widget;
-use iced::widget::text::IntoFragment;
+use iced::widget::text::{IntoFragment, Wrapping};
 use iced::widget::{
     button, column, container, progress_bar, row, rule, scrollable, stack, text_input, Column,
     Container, ProgressBar, Row, Rule, Space,
@@ -339,6 +339,8 @@ fn section_mark_text(t: &Theme, number: Option<u32>) -> Option<String> {
 /// not `focused` is set, so focus never shifts the layout. When
 /// `stroke.ring_offset` is not positive (Classic) the ring is inset and the
 /// control's own style draws it; the frame then adds nothing.
+///
+/// [`bare_icon_item`] draws its own ring in every theme; do not wrap it.
 pub fn focus_frame<'a, M: 'a>(
     t: &Theme,
     cx: Chrome,
@@ -810,27 +812,33 @@ where
 /// Below the glyph sits a `sizes.grid_tile_label`-tall reserved block —
 /// borrowing the "label band under a square item" token
 /// [`crate::style::button::selection_tile`]'s grid-tile geometry already
-/// uses — holding the label only when `hovered`, empty otherwise. Every
-/// item reserves the *same* height regardless of its own hover state, which
-/// is the point: the row's height never shifts as different items hover in
-/// and out.
+/// uses — holding the label only when `hovered`, empty otherwise.
 ///
-/// Style guide §8 also asks for a target of 84 px around each icon. This
-/// constructor does not do that yet. It also draws no keyboard-focus ring:
-/// wrap it in [`focus_frame`], which draws one only where
-/// `stroke.ring_offset` is above zero.
+/// The pressable target is a `sizes.bare_icon_target` square, with the glyph
+/// and the label block centred in it. Its size is fixed, so neither hover
+/// nor a long label moves anything: the label wraps inside the target and is
+/// clipped to the label block.
 ///
-/// The outer button paints nothing at any state
-/// ([`style::button::bare_icon`]) — "icons directly on the surface" means
-/// no pill, no fill, ever; the glyph and its label carry the whole hover
-/// signal. These menus live on the shell (style guide §7), so callers
-/// pass [`Chrome::Shell`].
+/// iced buttons have no focus status, so pass `focused` from your own focus
+/// tracking. The item draws the focus ring itself at `radius.tile`, so do
+/// not wrap it in [`focus_frame`]. Where `stroke.ring_offset` is not above
+/// zero the ring sits inside the target ([`style::button::bare_icon`]).
+/// Above zero it sits outside, and the item reserves
+/// [`style::container::focus_frame_padding`] on every side whether or not it
+/// has focus, so it is that much larger than the target. Focus does not
+/// change the tint or show the label.
+///
+/// The outer button has no fill in any state — "icons directly on the
+/// surface" means no pill, no fill, ever; the glyph and its label carry the
+/// whole hover signal. These menus live on the shell (style guide §7), so
+/// callers pass [`Chrome::Shell`].
 pub fn bare_icon_item<'a, M: Clone + 'a>(
     t: &Theme,
     cx: Chrome,
     kind: Icon,
     label: &'a str,
     hovered: bool,
+    focused: bool,
     on_press: Option<M>,
 ) -> Element<'a, M> {
     let tint = if hovered {
@@ -843,6 +851,9 @@ pub fn bare_icon_item<'a, M: Clone + 'a>(
             .font(ui_font_regular(t))
             .size(t.typography.role(TypeRole::Secondary).size)
             .color(tint)
+            .width(Fill)
+            .align_x(Center)
+            .wrapping(Wrapping::WordOrGlyph)
             .into()
     } else {
         Space::new().into()
@@ -855,13 +866,30 @@ pub fn bare_icon_item<'a, M: Clone + 'a>(
             container(caption)
                 .width(Fill)
                 .height(t.sizes.grid_tile_label)
-                .align_x(Center)
-                .align_y(Center),
+                .align_y(Center)
+                .clip(true),
         );
-    button(content)
-        .style(style::button::bare_icon(t, cx))
-        .on_press_maybe(on_press)
-        .into()
+    // A button does not center its content, so a container does. The
+    // horizontal padding keeps the label off the inside ring.
+    let target = button(container(content).height(Fill).align_y(Center))
+        .width(t.sizes.bare_icon_target)
+        .height(t.sizes.bare_icon_target)
+        .padding([0.0, t.sizes.gap_tight])
+        .style(style::button::bare_icon(t, cx, focused))
+        .on_press_maybe(on_press);
+    if t.geometry.stroke.ring_offset > 0.0 {
+        container(target)
+            .padding(style::container::focus_frame_padding(t))
+            .style(style::container::focus_frame_round(
+                t,
+                cx,
+                focused,
+                t.geometry.radius.tile,
+            ))
+            .into()
+    } else {
+        target.into()
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1494,8 +1522,8 @@ mod tests {
             iced::Length::Fixed(240.0),
         );
         let _: Element<'_, ()> = breadcrumb(&t, s, [("Home", Some(())), ("src", None)], Fill);
-        let _: Element<'_, ()> = bare_icon_item(&t, cx, Icon::Lock, "Lock", false, Some(()));
-        let _: Element<'_, ()> = bare_icon_item(&t, cx, Icon::Lock, "Lock", true, Some(()));
+        let _: Element<'_, ()> = bare_icon_item(&t, cx, Icon::Lock, "Lock", false, false, Some(()));
+        let _: Element<'_, ()> = bare_icon_item(&t, cx, Icon::Lock, "Lock", true, true, Some(()));
         let _: Element<'_, ()> = group_header(&t, cx, "Files", 3, true, Some(()));
         let _: Element<'_, ()> = group_header(&t, cx, "Files", 3, false, Some(()));
         let _: Element<'_, ()> = group_header(&t, cx, "Settings", 0, true, None);
@@ -1702,6 +1730,151 @@ mod tests {
         for (t, cx) in crate::style::every_theme_and_chrome() {
             let _: Element<'_, ()> = section_heading(&t, cx, Some(1), "Display");
             let _: Element<'_, ()> = focus_frame(&t, cx, true, text_widget("x"));
+        }
+    }
+
+    // -- bare-icon item: target and focus ring ------------------------------
+
+    use iced::advanced::renderer::{self, Headless};
+    use iced::advanced::widget::Tree;
+    use iced::advanced::{layout, mouse, Layout};
+
+    const LONG_LABEL: &str = "Reboot into the firmware setup utility of this computer";
+
+    fn headless() -> iced::Renderer {
+        iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
+            iced::Font::DEFAULT,
+            iced::Pixels(16.0),
+            Some("tiny-skia"),
+        ))
+        .expect("the software renderer needs no display")
+    }
+
+    fn lay_out(element: &mut Element<'_, ()>, renderer: &iced::Renderer) -> (Tree, layout::Node) {
+        let mut tree = Tree::new(element.as_widget());
+        let limits = layout::Limits::new(iced::Size::ZERO, iced::Size::new(800.0, 600.0));
+        let node = element.as_widget_mut().layout(&mut tree, renderer, &limits);
+        (tree, node)
+    }
+
+    /// Every node's bounds except the label's own text, whose size follows
+    /// the label.
+    fn bounds(node: &layout::Node, depth: usize, out: &mut Vec<iced::Rectangle>) {
+        out.push(node.bounds());
+        if depth > 0 {
+            for child in node.children() {
+                bounds(child, depth - 1, out);
+            }
+        }
+    }
+
+    #[test]
+    fn bare_icon_item_is_an_84px_target_that_nothing_moves() {
+        let renderer = headless();
+        for t in themes() {
+            let frame = style::container::focus_frame_padding(&t);
+            // Frame (outset themes only), button, centring box, column,
+            // then the icon and the label block.
+            let depth = if frame > 0.0 { 4 } else { 3 };
+            let mut first = None;
+            for (label, hovered, focused) in [
+                ("Lock", false, false),
+                ("Lock", true, false),
+                ("Lock", false, true),
+                ("Lock", true, true),
+                (LONG_LABEL, true, false),
+            ] {
+                let mut item = bare_icon_item(
+                    &t,
+                    Chrome::Shell,
+                    Icon::Lock,
+                    label,
+                    hovered,
+                    focused,
+                    Some(()),
+                );
+                let (_, node) = lay_out(&mut item, &renderer);
+                let target = t.sizes.bare_icon_target;
+                assert_eq!(
+                    node.size(),
+                    iced::Size::new(target + 2.0 * frame, target + 2.0 * frame)
+                );
+                let button = if frame > 0.0 {
+                    &node.children()[0]
+                } else {
+                    &node
+                };
+                assert_eq!(button.size(), iced::Size::new(target, target));
+
+                // Icon over label block, centred in the target.
+                let centring = &button.children()[0];
+                let column = &centring.children()[0];
+                let offset = centring.bounds().position() - iced::Point::ORIGIN;
+                let column_box = column.bounds() + offset;
+                assert_eq!(column_box.center(), iced::Point::new(42.0, 42.0));
+                let icon = column.children()[0].bounds();
+                assert_eq!(icon.width, t.sizes.icon_bare);
+                assert_eq!(icon.center_x(), column.size().width / 2.0);
+
+                let mut all = Vec::new();
+                bounds(&node, depth, &mut all);
+                assert_eq!(
+                    first.get_or_insert_with(|| all.clone()),
+                    &all,
+                    "layout moved for {label:?} {hovered} {focused}"
+                );
+            }
+        }
+    }
+
+    /// Draws the item on a black ground and returns the pixel at `(x, y)`.
+    fn pixel(t: &Theme, focused: bool, x: u32, y: u32) -> [u8; 4] {
+        let mut renderer = headless();
+        let mut item = bare_icon_item(
+            t,
+            Chrome::Shell,
+            Icon::Lock,
+            "Lock",
+            false,
+            focused,
+            Some(()),
+        );
+        let (tree, node) = lay_out(&mut item, &renderer);
+        let size = node.size();
+        item.as_widget().draw(
+            &tree,
+            &mut renderer,
+            &iced::Theme::Dark,
+            &renderer::Style {
+                text_color: iced::Color::WHITE,
+            },
+            Layout::new(&node),
+            mouse::Cursor::Unavailable,
+            &iced::Rectangle::with_size(size),
+        );
+        let size = iced::Size::new(size.width as u32, size.height as u32);
+        let rgba = renderer.screenshot(size, 1.0, iced::Color::BLACK);
+        let at = ((y * size.width + x) * 4) as usize;
+        rgba[at..at + 4].try_into().expect("four channels")
+    }
+
+    #[test]
+    fn bare_icon_item_shows_exactly_one_ring_when_focused() {
+        const GROUND: [u8; 4] = [0, 0, 0, 255];
+        for t in themes() {
+            let ring = t.ground(Chrome::Shell).interaction.focus.into_iced();
+            let ring = ring.into_rgba8();
+            let frame = style::container::focus_frame_padding(&t) as u32;
+            let middle = t.sizes.bare_icon_target as u32 / 2 + frame;
+            // The top edge of the item, and the top edge of the target.
+            let outer = pixel(&t, true, middle, 0);
+            let inner = pixel(&t, true, middle, frame);
+            assert_eq!(outer, ring, "{t:?}");
+            if frame > 0 {
+                assert_eq!(inner, GROUND, "a second ring inside the target");
+            }
+            assert_eq!(pixel(&t, false, middle, 0), GROUND);
+            assert_eq!(pixel(&t, false, middle, frame), GROUND);
         }
     }
 }
