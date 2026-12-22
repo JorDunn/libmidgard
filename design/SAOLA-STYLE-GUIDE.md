@@ -197,7 +197,7 @@ Geometry is themeable. Use the token that names your element, and never a fixed 
 | `stroke.window_border` | The niri focus border |
 | `stroke.control_border` | Outline of a control at rest; 0 means none |
 | `stroke.checkbox_border` | Checkbox and radio ring |
-| `stroke.icon` | Lucide stroke width |
+| `stroke.icon` | Lucide stroke width, in units of the icon's 24 by 24 view box |
 
 Elevation has three levels, each a shadow and an outline, either of which may be absent:
 `popover` (popovers and menus, tooltips), `overlay` (dialogs, launcher, notification
@@ -758,8 +758,11 @@ holds the title and the do-not-disturb toggle in a `widget::bar_row_container`.
 Icons are [Lucide](https://lucide.dev), from `saola_theme::icon`. No filled icons except
 play, next, record and stop. Tint a glyph with a role. The glyph is drawn at the role's
 alpha, so a see-through role such as Classic's `text.disabled` gives a weaker glyph, as
-it does weaker text. A file type changes the glyph's shape, never its color. Icons are drawn at the theme's `stroke.icon`. `saola-theme` does not do this yet: each
-bundled asset has one stroke width drawn in, and the theme's value is not applied.
+it does weaker text. A file type changes the glyph's shape, never its color.
+
+Icons are drawn at the theme's `stroke.icon`. The width is in the units of the icon's 24
+by 24 view box, so it scales with the icon: 1.5 is 1.5 px in a 24 px icon and 1 px in a
+16 px one. Solid icons and the solid parts of an icon look the same in every theme.
 
 ### 9. niri and the mark
 
@@ -964,8 +967,7 @@ inverted text. In Index, color only ever means a status or a category, so terrac
 Only the `overlay` level (dialogs, launcher, notification cards) adds a small shadow.
 Saola windows have neither.
 
-**Icons** are meant to be thin, at `stroke.icon` 1.5. `saola-theme` does not do this yet:
-the bundled icons have 2.75 drawn in.
+**Icons** are thin, at `stroke.icon` 1.5.
 
 **Motifs.** `section_mark = "§"`, so a numbered section heading reads "§2 Display", with
 the mark in `text.tertiary`. Section labels are Plex Mono, as written (`label_case =

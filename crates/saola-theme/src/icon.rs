@@ -1,6 +1,6 @@
-//! SVG icon infrastructure: Lucide icons at stroke-width 2.75
-//! (`stroke.icon` in a theme's geometry), embedded at compile time and
-//! tinted at *view* time from theme colors.
+//! SVG icon infrastructure: Lucide icons drawn at the theme's
+//! `stroke.icon`, embedded at compile time and tinted at *view* time from
+//! theme colors.
 //!
 //! This module is the shared home of what used to be two hand-synced copies
 //! (saola-panel's `src/icons.rs` and saola-files' copy of it, with a third
@@ -12,12 +12,12 @@
 //!
 //! The style guide (§8 "Icons") asks for [Lucide](https://lucide.dev)
 //! icons, drawn at the theme's `stroke.icon` — never a size- or
-//! state-dependent stroke. This crate does not do all of that yet: each
-//! `.svg` asset has stroke-width 2.75, Classic's value, drawn in at
-//! authoring time (see `assets/icons/*.svg`), and the theme's value is not
-//! applied, so Index's thinner 1.5 is not drawn. The test module below
-//! asserts the assets match Classic's `geometry.stroke.icon`. Size and color
-//! always come from the theme.
+//! state-dependent stroke. The width is in the units of the icon's 24 by 24
+//! view box, as Lucide's own `stroke-width` is, so it scales with the icon:
+//! 1.5 is 1.5 px at 24 px and 1 px at 16 px. Each asset is authored at
+//! 2.75, Classic's value, and [`icon`] draws a copy at the theme's width.
+//! Solid icons and solid parts do not take the theme's width and stay as
+//! they are. Size and color always come from the theme too.
 //!
 //! Teaching note (`include_bytes!` and static handles): `include_bytes!`
 //! runs at *compile* time — it reads the file at the given path (relative
@@ -25,9 +25,11 @@
 //! binary as a `&'static [u8]`. There is no filesystem access whatsoever at
 //! runtime, and a missing or renamed asset is a compile error, not something
 //! that can fail while a consumer is running. Each `Icon` variant maps to
-//! exactly one embedded byte string; `Icon::handle` wraps those bytes in
-//! an [`iced::widget::svg::Handle`] (`Handle::from_memory`), which the
-//! renderer parses and rasterizes lazily, the first time it's actually drawn.
+//! exactly one embedded byte string. An [`iced::widget::svg::Handle`]
+//! wraps those bytes, or the copy at the theme's stroke width, and the
+//! renderer parses and rasterizes it lazily, the first time it's actually
+//! drawn. `HandleCache` keeps the handles, so drawing an icon again neither
+//! copies nor hashes its SVG.
 //!
 //! Teaching note (tinting mechanics — where the color actually comes from):
 //! every asset's own `stroke="currentColor"` is cosmetic and never what
@@ -71,20 +73,27 @@
 //! directory row tints `FileImage` with the same theme role a plain `File`
 //! glyph gets — never a per-mimetype color.
 
+use std::borrow::Cow;
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use iced::widget::svg::{Handle, Style};
 use iced::widget::{svg, Svg};
 use iced::Color;
+
+use crate::Theme;
 
 /// One embedded icon asset. Each variant is one 24×24 Lucide SVG (or, for
 /// the two `Mark*` variants, the Saola mark from style guide §9) living
 /// under `assets/icons/`.
 ///
 /// Adding an icon: drop the `.svg` file in `assets/icons/` with
-/// `stroke-width="2.75"` baked in, add a variant here, add its `bytes()`
+/// `stroke-width="2.75"` on its root element, give any solid part
+/// `stroke="none"` (or its own stroke width), add a variant here, add its `bytes()`
 /// arm, and add it to `tests::ALL` so the asset tests cover it automatically.
 /// (A deliberately solid asset — rare; see [`Icon::Play`] — also goes in
 /// `tests::SOLID`.)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
     // ── Volume ladder ────────────────────────────────────────────────────
     Volume2,
@@ -102,9 +111,8 @@ pub enum Icon {
     Pause,
     SkipBack,
     /// "Next". Its Lucide glyph is a filled triangle *plus* a genuinely
-    /// unfillable straight-line bar — that bar keeps a real
-    /// `stroke-width="2.75"` stroke, so the asset satisfies the stroke
-    /// invariant even though the triangle is solid.
+    /// unfillable straight-line bar — that bar is a real stroke at the
+    /// theme's width, while the triangle is solid and never changes.
     SkipForward,
 
     // ── Wi-Fi strength ladder ────────────────────────────────────────────
@@ -421,20 +429,102 @@ impl Icon {
         }
     }
 
-    /// An SVG handle for this icon.
+    /// This icon's SVG with `stroke` as its stroke width. An icon with no
+    /// stroke, or already at `stroke`, is the embedded asset itself.
     ///
-    /// `Handle::from_memory` hashes the bytes it's given to build the
-    /// handle's id (see `iced_core::svg::Handle::from_data`), and that id is
-    /// what the renderer's rasterization cache keys on — so calling this
-    /// repeatedly for the same variant (once per `view`, say) is cheap: the
-    /// same static bytes hash the same way every time, and the renderer
-    /// recognizes the cache hit instead of re-parsing the SVG each frame.
-    fn handle(self) -> Handle {
-        Handle::from_memory(self.bytes())
+    /// Only the width on the root element is replaced, which is the first in
+    /// the file, and every outline inherits it. A solid part has
+    /// `stroke="none"` or a stroke width of its own, so it keeps its size.
+    fn with_stroke(self, stroke: f32) -> Cow<'static, [u8]> {
+        let asset = self.bytes();
+        if stroke == ASSET_STROKE {
+            return asset.into();
+        }
+        let parts = std::str::from_utf8(asset)
+            .ok()
+            .and_then(|source| source.split_once(ASSET_STROKE_ATTRIBUTE));
+        match parts {
+            // `f32`'s `Display` never writes an exponent, so any width that
+            // `drawable_stroke` returns is a valid SVG number.
+            Some((before, after)) => format!("{before}stroke-width=\"{stroke}\"{after}")
+                .into_bytes()
+                .into(),
+            None => asset.into(),
+        }
     }
 }
 
-/// Builds a sized, tinted [`Svg`] widget for `icon`.
+/// The stroke width every stroked asset is authored at.
+const ASSET_STROKE: f32 = 2.75;
+
+/// How an asset's root element spells [`ASSET_STROKE`].
+const ASSET_STROKE_ATTRIBUTE: &str = "stroke-width=\"2.75\"";
+
+/// The side of the assets' view box. A stroke this wide covers the icon.
+const VIEW_BOX: f32 = 24.0;
+
+/// `stroke` as a width an SVG can have. A theme file may hold any TOML
+/// float: a width that is not finite falls back to the asset's own, a
+/// negative one is no stroke, and a huge one stops at [`VIEW_BOX`].
+fn drawable_stroke(stroke: f32) -> f32 {
+    if !stroke.is_finite() {
+        ASSET_STROKE
+    } else if stroke <= 0.0 {
+        0.0
+    } else {
+        stroke.min(VIEW_BOX)
+    }
+}
+
+/// How many stroke widths [`HandleCache`] keeps. Enough for several themes
+/// on screen at once; more than that still draws correctly, but builds
+/// handles again.
+const MAX_STROKES: usize = 8;
+
+/// The handles built so far, by stroke width, most recently used first.
+///
+/// Building a handle writes a new SVG and hashes it, so `icon` must not do
+/// it in every `view`. Editing a theme's stroke live passes through many
+/// widths, so the least recently used one is dropped past [`MAX_STROKES`].
+/// A handle's id is the hash of its bytes, so a rebuilt handle still hits
+/// the renderer's cache, and the renderer drops the rasters of a width that
+/// is no longer drawn.
+#[derive(Default)]
+struct HandleCache {
+    sets: Vec<(f32, HashMap<Icon, Handle>)>,
+}
+
+impl HandleCache {
+    fn handle(&mut self, kind: Icon, stroke: f32) -> Handle {
+        let stroke = drawable_stroke(stroke);
+        match self.sets.iter().position(|(width, _)| *width == stroke) {
+            Some(found) => self.sets[..=found].rotate_right(1),
+            None => {
+                self.sets.truncate(MAX_STROKES - 1);
+                self.sets.insert(0, (stroke, HashMap::new()));
+            }
+        }
+        self.sets[0]
+            .1
+            .entry(kind)
+            .or_insert_with(|| Handle::from_memory(kind.with_stroke(stroke)))
+            .clone()
+    }
+}
+
+thread_local! {
+    /// Per thread, because iced builds every view on one thread: no lock is
+    /// needed, and the handles are freed with the thread.
+    static HANDLES: RefCell<HandleCache> = RefCell::default();
+}
+
+/// The handle of `kind` at `stroke`, built on first use.
+fn handle(kind: Icon, stroke: f32) -> Handle {
+    HANDLES.with_borrow_mut(|cache| cache.handle(kind, stroke))
+}
+
+/// Builds a sized, tinted [`Svg`] widget for `kind`, drawn at the icon
+/// stroke width of `t` (`geometry.stroke.icon`).
 ///
 /// `size` is a theme size token, in logical pixels — e.g.
 /// `theme.sizes.icon_bar` for a panel bar, `theme.sizes.icon_row` for a
@@ -448,11 +538,11 @@ impl Icon {
 /// See the module doc comment for exactly how `color` ends up as the pixels
 /// on screen (it is not the SVG's own stroke color), including how its alpha
 /// is applied.
-pub fn icon<'a>(kind: Icon, size: f32, color: Color) -> Svg<'a> {
+pub fn icon<'a>(t: &Theme, kind: Icon, size: f32, color: Color) -> Svg<'a> {
     // The alpha goes to `opacity` alone. The filter gets an opaque color, so
     // a renderer that starts to honor filter alpha cannot apply it twice.
     let filter = Color { a: 1.0, ..color };
-    svg(kind.handle())
+    svg(handle(kind, t.geometry.stroke.icon))
         .width(size)
         .height(size)
         .opacity(color.a)
@@ -560,33 +650,39 @@ mod tests {
     use iced::advanced::renderer::{self, Headless};
     use iced::advanced::widget::Tree;
     use iced::advanced::{layout, Layout};
+    use saola_tokens::Mode;
+
     use iced::{mouse, Font, Pixels, Rectangle, Size};
 
     /// The side of the test icon, in pixels at scale factor 1.
     const SIDE: u32 = 24;
 
-    /// Draws [`Icon::Play`] in `color` over black with the software renderer
-    /// (no display) and returns the RGB of the middle pixel. The glyph is
-    /// solid there, so no anti-aliasing is mixed into the value.
-    fn middle_pixel(color: Color) -> [u8; 3] {
-        let mut renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
+    /// The software renderer, which needs no display. It loads the system
+    /// fonts for its first SVG, so a test that draws many icons shares one.
+    fn software_renderer() -> iced::Renderer {
+        iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
             Font::DEFAULT,
             Pixels(16.0),
             Some("tiny-skia"),
         ))
-        .expect("the software renderer needs no display");
+        .expect("the software renderer needs no display")
+    }
 
-        let mut widget: iced::Element<'_, ()> = icon(Icon::Play, SIDE as f32, color).into();
+    /// Draws `svg` over black, `SIDE` pixels square, and returns the RGBA
+    /// bytes.
+    fn draw(renderer: &mut iced::Renderer, svg: Svg<'_>) -> Vec<u8> {
+        let mut widget: iced::Element<'_, ()> = svg.into();
         let mut tree = Tree::new(&widget);
         let size = Size::new(SIDE as f32, SIDE as f32);
         let node = widget.as_widget_mut().layout(
             &mut tree,
-            &renderer,
+            renderer,
             &layout::Limits::new(Size::ZERO, size),
         );
+        iced::advanced::Renderer::reset(renderer, Rectangle::with_size(size));
         widget.as_widget().draw(
             &tree,
-            &mut renderer,
+            renderer,
             &iced::Theme::Dark,
             &renderer::Style {
                 text_color: Color::WHITE,
@@ -595,10 +691,126 @@ mod tests {
             mouse::Cursor::Unavailable,
             &Rectangle::with_size(size),
         );
+        renderer.screenshot(Size::new(SIDE, SIDE), 1.0, Color::BLACK)
+    }
 
-        let rgba = renderer.screenshot(Size::new(SIDE, SIDE), 1.0, Color::BLACK);
+    /// Draws [`Icon::Play`] in `color` and returns the RGB of the middle
+    /// pixel. The glyph is solid there, so no anti-aliasing is mixed into
+    /// the value.
+    fn middle_pixel(color: Color) -> [u8; 3] {
+        let play = icon(&classic(), Icon::Play, SIDE as f32, color);
+        let rgba = draw(&mut software_renderer(), play);
         let middle = ((SIDE / 2 * SIDE + SIDE / 2) * 4) as usize;
         [rgba[middle], rgba[middle + 1], rgba[middle + 2]]
+    }
+
+    fn classic() -> Theme {
+        Theme::classic(Mode::Light)
+    }
+
+    /// A user theme: Classic with its own icon stroke.
+    fn with_stroke(stroke: f32) -> Theme {
+        let mut theme = classic();
+        theme.geometry.stroke.icon = stroke;
+        theme
+    }
+
+    /// How much of the square `kind` covers in white under `t`: the sum of
+    /// the red bytes.
+    fn ink(renderer: &mut iced::Renderer, t: &Theme, kind: Icon) -> u64 {
+        draw(renderer, icon(t, kind, SIDE as f32, Color::WHITE))
+            .into_iter()
+            .step_by(4)
+            .map(u64::from)
+            .sum()
+    }
+
+    #[test]
+    fn every_stroked_icon_is_drawn_at_the_theme_stroke() {
+        let index = Theme::index(Mode::Light);
+        assert_eq!(index.geometry.stroke.icon, 1.5);
+        assert_eq!(classic().geometry.stroke.icon, 2.75);
+        let custom = with_stroke(3.5);
+
+        let mut renderer = software_renderer();
+        for kind in stroke_only() {
+            let [thin, asset, thick] =
+                [&index, &classic(), &custom].map(|t| ink(&mut renderer, t, kind));
+            assert!(
+                0 < thin && thin < asset && asset < thick,
+                "{kind:?} covers {thin} at 1.5, {asset} at 2.75 and {thick} at 3.5"
+            );
+        }
+    }
+
+    #[test]
+    fn solid_icons_and_solid_parts_ignore_the_stroke() {
+        let mut renderer = software_renderer();
+        for kind in SOLID {
+            let white = |t: &Theme| icon(t, kind, SIDE as f32, Color::WHITE);
+            let asset = draw(&mut renderer, white(&classic()));
+            assert_eq!(draw(&mut renderer, white(&with_stroke(1.5))), asset);
+            assert_eq!(draw(&mut renderer, white(&with_stroke(3.5))), asset);
+        }
+        // With no stroke at all, only the solid parts are left.
+        let none = with_stroke(0.0);
+        for kind in ALL {
+            let solid_part = SOLID.contains(&kind) || SOLID_PARTS.contains(&kind);
+            assert_eq!(ink(&mut renderer, &none, kind) > 0, solid_part, "{kind:?}");
+        }
+    }
+
+    /// A stroke comes from a user's TOML, which accepts `nan` and `inf`.
+    #[test]
+    fn a_stroke_that_is_no_width_still_draws_a_valid_icon() {
+        let mut renderer = software_renderer();
+        let mut check = |kind: Icon| {
+            let mut at = |stroke| ink(&mut renderer, &with_stroke(stroke), kind);
+            let asset = at(2.75);
+            for stroke in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+                assert_eq!(at(stroke), asset, "{kind:?} at {stroke}");
+            }
+            let none = at(0.0);
+            for stroke in [-0.0, -1.0, f32::MIN] {
+                assert_eq!(at(stroke), none, "{kind:?} at {stroke}");
+            }
+            let widest = at(24.0);
+            assert!(widest > asset);
+            assert_eq!(at(f32::MAX), widest, "{kind:?} at f32::MAX");
+            assert!(at(f32::MIN_POSITIVE) < asset);
+        };
+        check(Icon::House);
+        check(Icon::Tag);
+    }
+
+    /// Whether two handles are the same allocation, so the second was
+    /// neither built nor hashed again.
+    fn is_shared(a: &Handle, b: &Handle) -> bool {
+        std::ptr::eq(a.data(), b.data())
+    }
+
+    #[test]
+    fn drawing_an_icon_again_reuses_its_handle() {
+        let strokes = [1.5, 2.75, 3.5];
+        for kind in ALL {
+            let first = strokes.map(|stroke| handle(kind, stroke));
+            let again = strokes.map(|stroke| handle(kind, stroke));
+            for (first, again) in first.iter().zip(&again) {
+                assert!(is_shared(first, again), "{kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn editing_the_stroke_does_not_grow_the_cache() {
+        let mut cache = HandleCache::default();
+        let kept = cache.handle(Icon::House, 1.5);
+        for step in 0..1000 {
+            cache.handle(Icon::House, 2.0 + step as f32 / 100.0);
+            // A theme still on screen keeps its handles during the edit.
+            assert!(is_shared(&kept, &cache.handle(Icon::House, 1.5)));
+            assert!(cache.sets.len() <= MAX_STROKES);
+        }
     }
 
     /// `actual` is `expected`, give or take the renderer's rounding.
@@ -759,9 +971,8 @@ mod tests {
     /// solid here: a filled triangle has no stroke to bake a width into.
     /// `SkipForward` ("next") also went solid, but its glyph is a filled
     /// triangle *plus* a genuinely unfillable straight-line bar — that bar
-    /// keeps a real `stroke-width="2.75"` stroke and the asset keeps its
-    /// root-level `fill="none"`, so it satisfies both invariants and stays
-    /// out of this list. `MarkNotch`'s dot, and the small
+    /// keeps a real stroke and the asset keeps its root-level `fill="none"`,
+    /// so it satisfies both invariants and stays out of this list. `MarkNotch`'s dot, and the small
     /// `fill="currentColor"` dot in Lucide's `Tag` and `Tags`, are filled
     /// sub-elements inside otherwise stroked, `fill="none"`-rooted assets, so
     /// they too stay out.
@@ -770,6 +981,9 @@ mod tests {
     /// that reports on that product.)
     const SOLID: [Icon; 1] = [Icon::Play];
 
+    /// The stroked assets that also have a solid part, a shape with a fill.
+    const SOLID_PARTS: [Icon; 4] = [Icon::SkipForward, Icon::MarkNotch, Icon::Tag, Icon::Tags];
+
     /// `ALL` minus [`SOLID`] — every asset that carries a real stroke,
     /// derived by filtering rather than hand-maintained so the two lists
     /// can't fall out of sync.
@@ -777,27 +991,40 @@ mod tests {
         ALL.into_iter().filter(|icon| !SOLID.contains(icon))
     }
 
-    /// Every embedded *stroke-based* asset must have Classic's stroke width
-    /// (style guide §13) baked in at authoring time —
-    /// nothing at the call site enforces that, so this test is what actually
-    /// guards the invariant. The needle is built from
-    /// Classic's `geometry.stroke.icon` itself, so the
-    /// token and the assets can't drift apart without this failing. The [`SOLID`] assets
-    /// have no stroke at all and are deliberately not walked here.
+    /// [`Icon::with_stroke`] replaces the first stroke width in the file, so
+    /// it must be the one on the root, and it must read [`ASSET_STROKE`].
     #[test]
-    fn every_asset_bakes_in_the_theme_stroke_width() {
-        let stroke = crate::Theme::classic(saola_tokens::Mode::Light)
-            .geometry
-            .stroke
-            .icon;
-        let needle = format!("stroke-width=\"{stroke}\"");
+    fn every_stroked_asset_sets_its_stroke_width_on_the_root() {
+        assert_eq!(
+            ASSET_STROKE_ATTRIBUTE,
+            format!("stroke-width=\"{ASSET_STROKE}\"")
+        );
         for icon in stroke_only() {
             let source = std::str::from_utf8(icon.bytes())
                 .unwrap_or_else(|_| panic!("{icon:?}'s asset is not valid UTF-8"));
-            assert!(
-                source.contains(&needle),
-                "{icon:?}'s asset is missing {needle}"
-            );
+            let (_, root) = source.split_once("<svg").expect("an svg element");
+            let (root, shapes) = root.split_once('>').expect("a closed root tag");
+            assert!(root.contains(ASSET_STROKE_ATTRIBUTE), "{icon:?}");
+
+            // A shape is solid or takes the root's width, never a third way.
+            let mut solid_parts = 0;
+            for shape in shapes.split('<').filter(|shape| !shape.starts_with('!')) {
+                let own_stroke =
+                    shape.contains("stroke=\"none\"") || shape.contains("stroke-width");
+                let filled = shape.contains("fill=\"currentColor\"");
+                assert_eq!(filled, own_stroke, "{icon:?}: <{shape}");
+                solid_parts += usize::from(filled);
+            }
+            assert_eq!(solid_parts > 0, SOLID_PARTS.contains(&icon), "{icon:?}");
+        }
+    }
+
+    /// Classic draws the assets as they are.
+    #[test]
+    fn classic_draws_the_untouched_assets() {
+        let stroke = classic().geometry.stroke.icon;
+        for icon in ALL {
+            assert_eq!(handle(icon, stroke), Handle::from_memory(icon.bytes()));
         }
     }
 

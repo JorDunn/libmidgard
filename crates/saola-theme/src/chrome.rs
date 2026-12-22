@@ -318,6 +318,7 @@ pub fn window_header<'a, M: Clone + 'a>(
     on_maximize: Option<M>,
 ) -> Element<'a, M> {
     let close = button(icon::icon(
+        t,
         Icon::X,
         t.sizes.icon_row,
         t.ground(cx).text.primary.into_iced(),
