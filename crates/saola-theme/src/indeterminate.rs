@@ -21,20 +21,22 @@
 //!
 //! # The sweep: ping-pong, no dwell
 //!
-//! The plan left two shapes open: a segment that **wraps** (reaches the far
-//! edge, vanishes, reappears at the near edge) or one that **ping-pongs**
-//! (reaches the far edge, reverses). This picks ping-pong, to match style
-//! guide §6's marquee feel ([`crate::marquee`]) — the only other sweeping
-//! motion in Saola — rather than introduce a second sweep grammar the
-//! design language doesn't otherwise have.
+//! The segment crosses the track to the far edge, then comes back the same
+//! way, like the ping-pong of [`crate::marquee`], the other sweeping motion
+//! in Saola.
 //!
 //! Unlike the marquee, there is **no dwell** at either end: the marquee's
 //! dwell exists to give a reader time to *start* a line of text before it
 //! moves; a content-free loading rule has no line to start, and reads as
-//! "still working" most convincingly in continuous motion. The reversal
-//! itself is a triangle wave built directly from [`crate::motion::fraction`]
-//! — see `ping_pong`, the whole animation in one pure function, unit
-//! tested below without a renderer.
+//! "still working" most convincingly in continuous motion.
+//!
+//! One pass, edge to edge, takes the theme's duration, and the way back
+//! takes as long again: with the built-in 1800 ms (style guide §6) a full
+//! cycle is 3600 ms. Each pass is eased on its own by the theme's easing
+//! ([`crate::motion::ease`]), so ease-in-out starts and stops at both edges.
+//! The position is a share of the travel, so a wide track and a narrow one
+//! are at the same point at the same time. See `ping_pong`, the whole
+//! animation in one pure function.
 //!
 //! # Tokens
 //!
@@ -45,10 +47,10 @@
 //! - `radius.control` — both the track's and the segment's corner radius, the
 //!   same pairing [`crate::style::progress::bar`] uses for the determinate
 //!   bar.
-//! - `BEHAVIOUR.marquee_speed` — the segment's travel rate in px/s, the
-//!   marquee's. Style guide §6 gives this rule its own timing instead
-//!   (1800 ms ease-in-out, `BEHAVIOUR.boot_rule`). This module does not do
-//!   that yet: the sweep is linear, and its period grows with the track.
+//! - `motion.indeterminate` — `Sweep` carries the duration and easing of one
+//!   pass (`BEHAVIOUR.boot_rule`, 1800 ms ease-in-out, in the built-in
+//!   themes). `Static`, the reduced-motion answer, holds the segment still
+//!   in the centre.
 //! - the segment's own length, `SEGMENT_FRACTION` (30% of the track), is
 //!   a plain constant, not a token — nothing sources a ratio for it either;
 //!   picked to read clearly as "a moving piece" rather than a near-full or
@@ -72,7 +74,7 @@ use iced::widget::canvas;
 use iced::widget::Canvas;
 use iced::{mouse, Fill, Point, Rectangle, Size};
 use saola_tokens::Chrome;
-use saola_tokens::{Indeterminate, Theme, BEHAVIOUR};
+use saola_tokens::{Indeterminate, Theme, Timing};
 
 use crate::convert::ColorExt;
 use crate::motion;
@@ -84,7 +86,8 @@ const SEGMENT_FRACTION: f32 = 0.3;
 /// Builds the indeterminate rule: a `sizes.progress_girth`-thick canvas
 /// that fills the available width, sweeping a segment
 /// (`SEGMENT_FRACTION` of the track, `interaction.active`) back and forth
-/// along a `fill.track` background. Under reduced motion the resolver makes
+/// along a `fill.track` background on the timing of
+/// `motion.indeterminate`. Under reduced motion the resolver makes
 /// the rule static, and the segment sits still in the centre (spec section
 /// 3.5). See the module docs for the sweep and token
 /// choices, and for the `elapsed` contract.
@@ -113,13 +116,14 @@ pub fn indeterminate_rule<Message>(
 /// `program` field private.
 fn program(t: &Theme, cx: Chrome, elapsed: Duration) -> IndeterminateRule {
     let g = t.ground(cx);
-    let still = matches!(t.motion.indeterminate, Indeterminate::Static);
     IndeterminateRule {
         track: g.fill.track.into_iced(),
         accent: g.interaction.active.into_iced(),
         radius: t.geometry.radius.control,
-        speed: if still { 0.0 } else { BEHAVIOUR.marquee_speed },
-        still,
+        sweep: match t.motion.indeterminate {
+            Indeterminate::Sweep(timing) => Some(timing),
+            Indeterminate::Static => None,
+        },
         elapsed,
     }
 }
@@ -137,12 +141,27 @@ pub struct IndeterminateRule {
     /// Corner radius of both the track and the segment (`radius.control`,
     /// auto-clamped by `Path::rounded_rectangle` to half the girth).
     radius: f32,
-    /// The segment's travel rate in px/s (`BEHAVIOUR.marquee_speed`).
-    speed: f32,
-    /// Reduced motion: the segment sits still in the centre.
-    still: bool,
+    /// The timing of one pass (`motion.indeterminate`), or `None` under
+    /// reduced motion: the segment sits still in the centre.
+    sweep: Option<Timing>,
     /// How long the current run has been going.
     elapsed: Duration,
+}
+
+impl IndeterminateRule {
+    /// The moving segment's rectangle on a track of `size`, in the frame's
+    /// own coordinates.
+    fn segment(&self, size: Size) -> Rectangle {
+        let width = (size.width * SEGMENT_FRACTION).min(size.width);
+        let travel = (size.width - width).max(0.0);
+        let position = self
+            .sweep
+            .map_or(0.5, |timing| ping_pong(self.elapsed, timing));
+        Rectangle::new(
+            Point::new(position * travel, 0.0),
+            Size::new(width, size.height),
+        )
+    }
 }
 
 impl<Message> canvas::Program<Message> for IndeterminateRule {
@@ -164,20 +183,10 @@ impl<Message> canvas::Program<Message> for IndeterminateRule {
         let track = canvas::Path::rounded_rectangle(Point::ORIGIN, size, self.radius.into());
         frame.fill(&track, self.track);
 
-        let segment_width = (size.width * SEGMENT_FRACTION).min(size.width);
-        let travel = (size.width - segment_width).max(0.0);
-        let position = if self.still {
-            0.5
-        } else {
-            ping_pong(self.elapsed, travel, self.speed)
-        };
-        let x = position * travel;
+        let drawn = self.segment(size);
 
-        let segment = canvas::Path::rounded_rectangle(
-            Point::new(x, 0.0),
-            Size::new(segment_width, size.height),
-            self.radius.into(),
-        );
+        let segment =
+            canvas::Path::rounded_rectangle(drawn.position(), drawn.size(), self.radius.into());
         frame.fill(&segment, self.accent);
 
         vec![frame.into_geometry()]
@@ -185,122 +194,150 @@ impl<Message> canvas::Program<Message> for IndeterminateRule {
 }
 
 /// The ping-pong position of the sweep at `elapsed`: `0.0` at the near end
-/// of `travel_px`, `1.0` at the far end, linear in between, reversing at
-/// each end — a triangle wave built from two mirrored calls to
-/// [`crate::motion::fraction`] (one per half of the cycle), rather than a
-/// dwelling state machine like [`crate::marquee`]'s `phase_at` (see the
-/// module docs for why the shapes differ).
+/// of the travel, `1.0` at the far end. A pass takes `timing.duration` and
+/// is eased by `timing.easing`; the pass back is the same curve run from the
+/// far end.
 ///
-/// Degenerate inputs (no travel, a non-finite or non-positive speed) return
-/// `0.0` — parked at the near end — rather than dividing by zero or
-/// propagating a NaN, the same "nothing to sweep" answer
-/// [`crate::marquee`]'s `phase_at` gives for its own degenerate cases.
-fn ping_pong(elapsed: Duration, travel_px: f32, speed: f32) -> f32 {
-    if !travel_px.is_finite() || travel_px <= 0.0 || !speed.is_finite() || speed <= 0.0 {
+/// A zero duration returns `0.0` — parked at the near end — rather than
+/// dividing by zero.
+fn ping_pong(elapsed: Duration, timing: Timing) -> f32 {
+    if timing.duration == 0 {
         return 0.0;
     }
+    let pass_ms = u128::from(timing.duration);
 
-    // One-way sweep time, in whole milliseconds — `motion::fraction` takes
-    // its duration as `u32` ms, so the rate-to-duration conversion happens
-    // once here rather than inside the hot loop.
-    let half_cycle_secs = f64::from(travel_px) / f64::from(speed);
-    let half_cycle_ms = ((half_cycle_secs * 1000.0).round() as u64).clamp(1, u64::from(u32::MAX));
-    let half_cycle_ms = half_cycle_ms as u32;
-    let half_cycle = Duration::from_millis(u64::from(half_cycle_ms));
-    let cycle_ms = u128::from(half_cycle_ms) * 2;
+    // Whole milliseconds in `u128` before any float, so a long run is as
+    // precise as a new one and the longest `Duration` is not truncated.
+    let cycle_ms = elapsed.as_millis() % (pass_ms * 2);
+    let back = cycle_ms >= pass_ms;
+    let pass_elapsed = Duration::from_millis((cycle_ms % pass_ms) as u64);
 
-    let wrapped_ms = elapsed.as_millis() % cycle_ms;
-    let wrapped = Duration::from_millis(wrapped_ms as u64);
-
-    if wrapped < half_cycle {
-        motion::fraction(wrapped, half_cycle_ms)
+    let eased = motion::ease(
+        timing.easing,
+        motion::fraction(pass_elapsed, timing.duration),
+    );
+    if back {
+        1.0 - eased
     } else {
-        1.0 - motion::fraction(wrapped - half_cycle, half_cycle_ms)
+        eased
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use saola_tokens::schema::Easing;
+    use saola_tokens::BEHAVIOUR;
 
-    const TRAVEL: f32 = 100.0;
-    const SPEED: f32 = 24.0;
+    /// One pass of the built-in sweep, edge to edge, in milliseconds.
+    const PASS: u64 = 1800;
 
-    /// One-way sweep time for [`TRAVEL`] at [`SPEED`] — every timeline in
-    /// this test module is stated in terms of it.
-    fn half_cycle_ms() -> u64 {
-        ((f64::from(TRAVEL) / f64::from(SPEED)) * 1000.0).round() as u64
+    /// Two track widths: the timing must not tell them apart.
+    const WIDTHS: [f32; 2] = [160.0, 1000.0];
+
+    fn theme() -> Theme {
+        Theme::classic(saola_tokens::Mode::Light)
     }
 
-    #[test]
-    fn parks_at_the_near_edge_at_the_start() {
-        assert_eq!(ping_pong(Duration::ZERO, TRAVEL, SPEED), 0.0);
+    /// How far along its travel the drawn segment is, `ms` into a run on a
+    /// track `width` px wide: 0 at the near edge, 1 at the far edge.
+    fn drawn_at(t: &Theme, width: f32, ms: u64) -> f32 {
+        let segment =
+            program(t, Chrome::Shell, Duration::from_millis(ms)).segment(Size::new(width, 4.0));
+        segment.x / (width - segment.width)
     }
 
-    #[test]
-    fn reaches_the_far_edge_at_one_half_cycle() {
-        let value = ping_pong(Duration::from_millis(half_cycle_ms()), TRAVEL, SPEED);
-        assert!((value - 1.0).abs() < 1e-3, "{value}");
-    }
-
-    #[test]
-    fn returns_to_the_near_edge_at_a_full_cycle() {
-        let value = ping_pong(Duration::from_millis(half_cycle_ms() * 2), TRAVEL, SPEED);
-        assert!(value.abs() < 1e-3, "{value}");
-    }
-
-    #[test]
-    fn the_sweep_is_linear_within_each_leg() {
-        let a = ping_pong(Duration::from_millis(half_cycle_ms() / 4), TRAVEL, SPEED);
-        let b = ping_pong(Duration::from_millis(half_cycle_ms() / 2), TRAVEL, SPEED);
-        let c = ping_pong(
-            Duration::from_millis(half_cycle_ms() * 3 / 4),
-            TRAVEL,
-            SPEED,
-        );
-        assert!((a - 0.25).abs() < 1e-2, "{a}");
-        assert!((b - 0.5).abs() < 1e-2, "{b}");
-        assert!((c - 0.75).abs() < 1e-2, "{c}");
-    }
-
-    #[test]
-    fn the_reversal_at_the_far_edge_is_symmetric() {
-        let half = half_cycle_ms();
-        let before = ping_pong(Duration::from_millis(half - 5), TRAVEL, SPEED);
-        let after = ping_pong(Duration::from_millis(half + 5), TRAVEL, SPEED);
-        assert!((before - after).abs() < 0.02, "{before} vs {after}");
-    }
-
-    #[test]
-    fn the_cycle_repeats_indefinitely() {
-        let half = half_cycle_ms();
-        let sample_at = half / 3;
-        let one = ping_pong(Duration::from_millis(sample_at), TRAVEL, SPEED);
-        // Many cycles later, at the same phase within a cycle.
-        let later = ping_pong(
-            Duration::from_millis(sample_at + half * 2 * 5000),
-            TRAVEL,
-            SPEED,
-        );
-        assert!((one - later).abs() < 1e-3, "{one} vs {later}");
-    }
-
-    #[test]
-    fn degenerate_input_parks_rather_than_dividing_by_it() {
-        for (travel, speed) in [
-            (0.0, SPEED),
-            (-10.0, SPEED),
-            (f32::NAN, SPEED),
-            (TRAVEL, 0.0),
-            (TRAVEL, -1.0),
-            (TRAVEL, f32::NAN),
-        ] {
-            assert_eq!(
-                ping_pong(Duration::from_secs(3), travel, speed),
-                0.0,
-                "travel={travel} speed={speed}"
+    #[track_caller]
+    fn assert_drawn(t: &Theme, ms: u64, expected: f32) {
+        for width in WIDTHS {
+            let at = drawn_at(t, width, ms);
+            assert!(
+                (at - expected).abs() < 1e-5,
+                "{ms} ms on {width} px: {at}, not {expected}"
             );
         }
+    }
+
+    #[test]
+    fn the_segment_is_three_tenths_of_the_track_and_fills_its_girth() {
+        for width in WIDTHS {
+            let segment =
+                program(&theme(), Chrome::Shell, Duration::ZERO).segment(Size::new(width, 4.0));
+            assert_eq!(segment.width, width * SEGMENT_FRACTION);
+            assert_eq!((segment.y, segment.height), (0.0, 4.0));
+        }
+    }
+
+    #[test]
+    fn one_pass_takes_1800_ms_whatever_the_width() {
+        let t = theme();
+        assert_drawn(&t, 0, 0.0);
+        assert_drawn(&t, PASS / 2, 0.5);
+        assert_drawn(&t, PASS, 1.0);
+        assert_drawn(&t, PASS * 3 / 2, 0.5);
+        assert_drawn(&t, PASS * 2, 0.0);
+    }
+
+    #[test]
+    fn each_leg_eases_in_and_out() {
+        let t = theme();
+        // Ease-in-out has covered 1/16 of the way at a quarter of the time.
+        // The way back is the same curve, starting from the far edge.
+        assert_drawn(&t, PASS / 4, 0.0625);
+        assert_drawn(&t, PASS * 3 / 4, 0.9375);
+        assert_drawn(&t, PASS * 5 / 4, 0.9375);
+        assert_drawn(&t, PASS * 7 / 4, 0.0625);
+    }
+
+    #[test]
+    fn the_duration_and_easing_are_those_of_the_theme() {
+        let mut t = theme();
+        t.motion.indeterminate = Indeterminate::Sweep(Timing {
+            duration: 400,
+            easing: Easing::EaseIn,
+        });
+        // An eighth of the way at half the time, on both legs.
+        assert_drawn(&t, 200, 0.125);
+        assert_drawn(&t, 400, 1.0);
+        assert_drawn(&t, 600, 0.875);
+        assert_drawn(&t, 800, 0.0);
+    }
+
+    #[test]
+    fn the_reversal_at_the_far_edge_does_not_jump() {
+        let t = theme();
+        let before = drawn_at(&t, 1000.0, PASS - 5);
+        let after = drawn_at(&t, 1000.0, PASS + 5);
+        assert!((before - after).abs() < 1e-5, "{before} vs {after}");
+        assert!(before > 0.999, "{before}");
+    }
+
+    #[test]
+    fn the_loop_stays_exact_over_very_long_runs() {
+        let t = theme();
+        let timing = BEHAVIOUR.boot_rule;
+        // A million cycles later, to the millisecond.
+        assert_eq!(
+            drawn_at(&t, 1000.0, 450),
+            drawn_at(&t, 1000.0, 450 + PASS * 2 * 1_000_000)
+        );
+        // No narrowing before the modulo: the longest `Duration` lands where
+        // its remainder says.
+        let remainder = (Duration::MAX.as_millis() % u128::from(PASS * 2)) as u64;
+        assert_eq!(
+            ping_pong(Duration::MAX, timing),
+            ping_pong(Duration::from_millis(remainder), timing)
+        );
+    }
+
+    #[test]
+    fn a_zero_duration_parks_at_the_near_edge() {
+        let mut t = theme();
+        t.motion.indeterminate = Indeterminate::Sweep(Timing {
+            duration: 0,
+            easing: Easing::EaseInOut,
+        });
+        assert_drawn(&t, 3000, 0.0);
     }
 
     #[test]
@@ -312,8 +349,7 @@ mod tests {
             assert_eq!(rule.track, g.fill.track.into_iced());
             assert_eq!(rule.accent, g.interaction.active.into_iced());
             assert_eq!(rule.radius, t.geometry.radius.control);
-            assert_eq!(rule.speed, BEHAVIOUR.marquee_speed);
-            assert!(!rule.still);
+            assert_eq!(rule.sweep, Some(BEHAVIOUR.boot_rule));
             assert_eq!(rule.elapsed, Duration::from_millis(500));
         }
     }
@@ -330,9 +366,9 @@ mod tests {
             },
         )
         .expect("Index resolves");
-        let rule = program(&t, Chrome::Shell, Duration::from_millis(500));
-        assert!(rule.still);
-        assert_eq!(rule.speed, 0.0);
+        for ms in [0, 500, PASS, 5000] {
+            assert_drawn(&t, ms, 0.5);
+        }
     }
 
     /// A smoke test that the generics line up: [`indeterminate_rule`]

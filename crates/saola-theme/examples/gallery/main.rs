@@ -983,16 +983,13 @@ impl Gallery {
         let t = &self.theme;
         let caption = t.ground(s).text.tertiary.into_iced();
 
-        // The Stage 15 indeterminate rule, beside the determinate one: the
-        // gallery is a static catalog with no animation clock (same device
-        // as `marquee_column`'s sweep and `notification_column`'s toast),
-        // so three fixed-elapsed-time frames stand in for the ping-pong —
-        // parked at the near edge, mid-sweep, and reversing at the far
-        // edge. At this column's 160 px width and `SEGMENT_FRACTION`
-        // (30%), the travel is 112 px; at `motion.marquee_speed` (24 px/s,
-        // reused — see the module docs on `saola_theme::indeterminate`)
-        // that's a 4667 ms one-way sweep, so 0 / 2333 / 4667 ms land
-        // exactly on "parked" / "half" / "far edge".
+        // The indeterminate rule, beside the determinate one: the gallery
+        // is a static catalog with no animation clock (same device as
+        // `marquee_column`'s sweep and `notification_column`'s toast), so
+        // three fixed-elapsed-time frames stand in for the ping-pong. One
+        // pass takes 1800 ms with ease-in-out at any width: 0 ms is the
+        // near edge, 600 ms (a third of the time) is only 4/27 of the way,
+        // and 1800 ms is the far edge, where it turns back.
         let indeterminate_frame = |label: &'static str, ms: u64| {
             column![
                 indeterminate_rule(t, s, Duration::from_millis(ms)).width(160),
@@ -1048,8 +1045,8 @@ impl Gallery {
                         .color(caption),
                     row![
                         indeterminate_frame("0 ms — near edge", 0),
-                        indeterminate_frame("2333 ms — mid-sweep", 2333),
-                        indeterminate_frame("4667 ms — far edge, reversing", 4667),
+                        indeterminate_frame("600 ms — 15% across", 600),
+                        indeterminate_frame("1800 ms — far edge, reversing", 1800),
                     ]
                     .spacing(12),
                 ]

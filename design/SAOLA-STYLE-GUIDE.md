@@ -437,7 +437,7 @@ animate:
 | Notification popup | `motion.toast_in`, rest, `motion.toast_out` | Theme and Saola |
 | Flash | `motion.flash` | Theme |
 | Countdown or progress tick | 1000 ms linear | Saola |
-| Indeterminate boot rule | 1800 ms ease-in-out, looping | Saola |
+| Indeterminate boot rule | A segment crosses the track in 1800 ms ease-in-out and comes back the same way: a 3600 ms loop | Saola |
 | Session status breath | [below](#the-session-status-breath) | Saola |
 | Window-title marquee | [below](#the-window-title-marquee) | Saola, opt-in |
 
@@ -461,7 +461,7 @@ The fixed timings are in `BEHAVIOUR`:
 | `breathe_reduced` | 4800 ms cycle, floor 0.70 |
 | `marquee_speed`, `marquee_dwell` | 24 px per second, 2000 ms |
 | `progress` | 1000 ms linear |
-| `boot_rule` | 1800 ms ease-in-out |
+| `boot_rule` | 1800 ms ease-in-out for one pass, edge to edge |
 
 #### The session status breath
 
