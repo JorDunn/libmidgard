@@ -1229,7 +1229,7 @@ impl Gallery {
                     .size(t.typography.role(TypeRole::Section).size),
                 text("6% remaining — plug in now")
                     .size(t.typography.role(TypeRole::Secondary).size)
-                    .color(convert::ColorExt::into_iced(t.window.text.secondary)),
+                    .color(convert::ColorExt::into_iced(t.ground(s).text.secondary)),
             ]
             .spacing(6),
         )
@@ -1465,7 +1465,7 @@ impl Gallery {
 
         let title = widget::text::role(
             t,
-            Chrome::Window,
+            Chrome::Shell,
             TypeRole::DialogTitle,
             widget::text::TextTier::Primary,
             "Discard changes?",
@@ -1473,19 +1473,19 @@ impl Gallery {
 
         let body = text("This file has unsaved edits. Discarding them can't be undone.")
             .size(size)
-            .color(convert::ColorExt::into_iced(t.window.text.secondary));
+            .color(convert::ColorExt::into_iced(t.shell.text.secondary));
 
         let footer = widget::footer_strip(
             t,
-            Chrome::Window,
+            Chrome::Shell,
             row![
                 button(text("Cancel").size(size))
-                    .style(style::button::rest(t, Chrome::Window))
+                    .style(style::button::rest(t, Chrome::Shell))
                     .padding(PADDINGS.dialog_button)
                     .on_press(Message::DemoPressed),
                 Space::new().width(Fill),
                 button(text("Discard").size(size))
-                    .style(style::button::active(t, Chrome::Window))
+                    .style(style::button::active(t, Chrome::Shell))
                     .padding(PADDINGS.dialog_button)
                     .on_press(Message::DemoPressed),
             ]
@@ -1524,9 +1524,9 @@ impl Gallery {
     /// theme's default `motion.toast_idle` of 5000 ms) at that same 1500 ms
     /// elapsed mark — still idle, but already well into its drain. The
     /// urgent variant sits beside the filmstrip as two more, static frames:
-    /// `card_urgent` (the existing paper card floating over ink) and its
-    /// ink-toast twin `notification_card_urgent` — both get the ring,
-    /// neither gets the rule (10b: "a terracotta ring and no life rule").
+    /// `card_urgent` (the shell's raised card) and its toast twin
+    /// `notification_card_urgent` — both get the ring, neither gets the
+    /// rule (10b: "a terracotta ring and no life rule").
     fn notification_column(&self) -> Element<'_, Message> {
         let t = &self.theme;
         let caption = convert::ColorExt::into_iced(t.shell.text.tertiary);
@@ -1638,10 +1638,10 @@ impl Gallery {
                 text("Battery critical")
                     .font(convert::display_font(t))
                     .size(t.typography.role(TypeRole::Section).size)
-                    .color(convert::ColorExt::into_iced(t.window.text.primary)),
+                    .color(convert::ColorExt::into_iced(t.shell.text.primary)),
                 text("6% remaining — plug in now")
                     .size(t.typography.role(TypeRole::Secondary).size)
-                    .color(convert::ColorExt::into_iced(t.window.text.secondary)),
+                    .color(convert::ColorExt::into_iced(t.shell.text.secondary)),
             ]
             .spacing(6),
         )
@@ -2186,15 +2186,15 @@ impl Gallery {
 
         // `footer_strip`: the fixed-height card band a window docks its
         // transient chrome into (a progress readout, an undo toast). The
-        // card is paper-coloured on ink and a paper inset on paper, so its
-        // content is always built for `Chrome::Window`, not the page's `s`.
+        // card is the `surface.raised` of the ground `s` names, so its
+        // content is built for `s` too.
         let footer = widget::footer_strip(
             t,
             s,
             row![
-                widget::text::secondary(t, Chrome::Window, "Moving 3 items…"),
+                widget::text::secondary(t, s, "Moving 3 items…"),
                 Space::new().width(Fill),
-                widget::pill_button(t, Chrome::Window, "Undo", Some(Message::DemoPressed), false),
+                widget::pill_button(t, s, "Undo", Some(Message::DemoPressed), false),
             ]
             .spacing(12)
             .align_y(iced::Center),
