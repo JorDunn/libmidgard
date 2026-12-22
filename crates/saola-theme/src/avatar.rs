@@ -236,7 +236,7 @@ pub fn initials_from(display_name: &str) -> String {
 /// no way to clip a raster image to a rounded rect — a container's border
 /// radius does not clip its children — so a photo avatar renders *square*
 /// while the initials fallback is a true disc
-/// ([`style::container::disc`], ink surface).
+/// ([`style::container::disc`]).
 ///
 /// The initials are set in the UI face at the `date` type role's size (v1's
 /// `avatar_initials`, spec section 3.2), in the ground's `text.primary` —

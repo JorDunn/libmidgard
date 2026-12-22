@@ -52,8 +52,8 @@ Typography, Spacing and Matrix. Matrix shows Index and Classic, light and dark, 
 shell and window side by side.
 
 The sidebar picks the theme and the mode, and toggles between shell and window. Picking
-a theme or mode is real: it saves your `theme.toml`, and a mode pick also sets the system
-color scheme. The gallery restyles when the file or the system setting changes.
+a theme or mode is real: it saves your `theme.toml`, and a light or dark pick also sets
+the system color scheme. The gallery restyles when the file or the system setting changes.
 
 ## What's inside
 
