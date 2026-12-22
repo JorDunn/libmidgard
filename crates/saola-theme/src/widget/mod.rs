@@ -815,9 +815,8 @@ where
 /// is the point: the row's height never shifts as different items hover in
 /// and out.
 ///
-/// Style guide §8 differs in three ways, and this constructor does not do
-/// them yet: a hovered icon should be `interaction.active`, one shared label
-/// should sit below the row, and each target should be 84 px.
+/// Style guide §8 also asks for a target of 84 px around each icon. This
+/// constructor does not do that yet.
 ///
 /// The outer button paints nothing at any state
 /// ([`style::button::bare_icon`]) — "icons directly on the surface" means

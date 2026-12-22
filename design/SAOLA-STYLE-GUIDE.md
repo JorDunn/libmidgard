@@ -114,7 +114,7 @@ roles looks right in every theme and mode.
 | `interaction.on_selection` | Text and glyphs on `selection` |
 | `interaction.text_highlight` | Selected text in fields and editors |
 | `interaction.on_text_highlight` | The color of that selected text |
-| `interaction.accent_text` | Hint copy, prompt highlights and links |
+| `interaction.accent_text` | Hint copy, prompt highlights, links and a hovered [bare icon](#bare-icon-menu) |
 
 #### Status, category and scrim
 
@@ -212,8 +212,8 @@ never cast one. A theme may use outlines instead of shadows.
 | State | How it is drawn |
 |---|---|
 | Rest | `control.rest` with `control.rest_text`. Content that is not a control, such as a list row, has no fill |
-| Hover | `control.rest_hover` on a control; `fill.subtle` on a bare element |
-| Pressed | `control.rest_pressed` on a control; `fill.default` on a bare element |
+| Hover | `control.rest_hover` on a control; `fill.subtle` on a bare element. A [bare icon](#bare-icon-menu) changes its tint instead |
+| Pressed | `control.rest_pressed` on a control; `fill.default` on a bare element. A bare icon takes no fill |
 | On, live, primary action | `interaction.active` with `interaction.on_active`; hover and press use `active_hover` and `active_pressed` |
 | Selected | `interaction.selection` with `interaction.on_selection` |
 | Focused | A ring in `interaction.focus`, `stroke.ring` wide |
@@ -494,20 +494,18 @@ at the head of the title and clips it without the `…`. Until it does, draw
 2. It rests for `toast_idle`.
 3. It fades out over `motion.toast_out` **without moving**. It leaves in place.
 
-A life rule under the card drains from full to empty over the same span as the card's
-whole life. Hover pauses the card and the rule. An urgent notification has no life rule and never dismisses
+A life rule under the card shows the rest time that is left. It stays full while the card
+arrives, drains from full to empty while the card rests, and is empty while the card
+fades out. Hover pauses the card and the rule. An urgent notification has no life rule and never dismisses
 itself. At most three popups show; a fourth replaces the oldest. A second notification
 from an app already on screen replaces its card and restarts its time.
 
 `motion::toast_alpha` gives the card's opacity, `motion::life_fraction` the rule's
 value and `motion::toast_total` the whole life. The slide itself is the app's to draw.
 
-The rule and the easing above are not all in the code yet:
-
-- The rule drains over the whole life. `saola-theme` does not do this yet: `motion::life_fraction` stays full
-  during arrival, drains during the rest only and is empty during the fade.
-- Arrival and exit use the easing of `motion.toast_in` and `motion.toast_out`. `saola-theme` does not do this yet:
-  `motion::toast_alpha` always eases out on arrival and fades linearly.
+Arrival and exit use the easing of `motion.toast_in` and `motion.toast_out`.
+`saola-theme` does not do this yet: `motion::toast_alpha` always eases out on arrival and
+fades linearly.
 
 #### Popovers
 
@@ -536,8 +534,8 @@ module's source, because "which of these costs me battery" is the question it an
 | Notification centre | Shell | Right side. Grouped, collapsible, do-not-disturb toggle, media footer |
 | Quick settings | Shell | Right side. Power profile selector, battery and Wi-Fi readouts, volume slider, media. Buttons follow [section 2](#2-state-rules) |
 | Lock | Shell | Wallpaper with clock, date and temperature centred, nothing else. A click shows avatar, name and password |
-| Greeter | Shell | The lock screen without temperature. User tiles below the field, with a "Not listed?" tile always present. Battery readout and power cluster top right: shutdown, reboot and suspend as bare icons, one shared label, two-step confirm. Session choices only when configured and more than one session is installed |
-| Power menu | Shell | Centred. Bare icons, one shared label |
+| Greeter | Shell | The lock screen without temperature. User tiles below the field, with a "Not listed?" tile always present. Battery readout and power cluster top right: shutdown, reboot and suspend as [bare icons](#bare-icon-menu), two-step confirm. Session choices only when configured and more than one session is installed |
+| Power menu | Shell | Centred. [Bare icons](#bare-icon-menu) |
 | Boot menu | Shell | Bare icons and text, the chosen entry as in the [bare-icon menu](#bare-icon-menu), a progress rule as the countdown. The wallpaper is optional, under the boot scrim |
 | Boot and shutdown splash | Shell | The mark and one indeterminate rule. Shutdown shows nothing in `active` |
 | Settings | Window | Sidebar and pages. Every module row names its D-Bus source |
@@ -627,24 +625,26 @@ inside a fading card, use `button::rest_faded` or `button::emphasis_faded`.
 
 #### Bare-icon menu
 
-The power menu and boot menu. Icons sit directly on the surface with no fill:
-`text.tertiary` at rest, `interaction.active` when hovered or selected. Each icon is
-`icon_bare` in a target of 84; no token holds the target size. A single shared label sits
-below the row, in a block of fixed height, so nothing moves with the pointer. Use
-`widget::bare_icon_item`.
+The power menu and boot menu. Icons sit directly on the surface, with no fill in any
+state. An icon is `text.tertiary` at rest and `interaction.accent_text` when hovered. A
+menu draws its keyboard or chosen entry the same way. The hovered icon's label appears
+below that icon, in the same tint and in `Secondary` type. Every icon reserves a block of
+`grid_tile_label` height for its label, so the height of the row never changes.
 
-`saola-theme` does not do this yet: `bare_icon_item` sets no target size, tints a hovered
-icon with `interaction.accent_text`, and draws a label below each icon.
+Each icon is `icon_bare` in a target of 84; no token holds the target size. Use
+`widget::bare_icon_item`. `saola-theme` does not do this yet for the target:
+`bare_icon_item` sets no target size.
 
 #### Toggle, checkbox and radio
 
-A toggle that is off has a faint neutral track (`fill.track`) and its knob in
-`control.rest_text`, unless a theme's own rules give the knob another color
-([Classic](#13-classic) does). A checkbox or radio that is off is transparent with a ring.
+Off is a control at rest. A toggle that is off has its track filled `control.rest` and its
+knob in `control.rest_text`. A checkbox or radio that is off is filled `control.rest`,
+inside a `control.border` ring `stroke.checkbox_border` wide. A theme may leave
+`control.rest` transparent, and then only the boundary shows.
+
 On is filled `active`: a toggle shows its knob in `on_active`, a checkbox shows a tick in
-`on_active`, and a radio shows a 4 px inset ring in the surface color. The ring is
-`control.border`, `stroke.checkbox_border` wide. A toggle's track is `radius.control` and
-its knob `radius.knob`; a checkbox is `radius.checkbox`.
+`on_active`, and a selected radio shows a dot in `on_active`. A toggle's track is
+`radius.control` and its knob `radius.knob`; a checkbox is `radius.checkbox`.
 Helpers: `toggles::toggler`, `toggles::checkbox`, `radio::radio`.
 
 A toggle's boundary is `control.border`, drawn `stroke.control_border` wide. Where a theme
@@ -653,26 +653,21 @@ sets that to 0, as Classic does, the track has no boundary.
 No size token exists for these yet. A toggle track is 48 by 28 with a 22 knob. A checkbox
 or radio is 20.
 
-The helpers differ from this recipe in four places. `saola-theme` does not do these yet:
-
-- an off toggle track is filled `control.rest`, not `fill.track`;
-- an off checkbox or radio is filled `control.rest`;
-- a selected radio draws a dot in `on_active`, not an inset ring;
-- `radius.knob` is not read: the toggle knob takes `radius.control`, and the slider
-  handle is a circle of radius 8.
+`saola-theme` does not do this yet for the knob: `radius.knob` is not read. The toggle
+knob takes `radius.control`, and the slider handle is a circle of radius 8.
 
 #### Text fields
 
-Height 38, `radius.control`, a subtle fill (`fill.subtle`). No token holds the 38 of a
-form field; the search field uses `list_row`, and the password field on the lock screen
-and greeter `field_lock`. The boundary is `control.border`, drawn `stroke.control_border`
+Height 38, `radius.control`. A form field is a control at rest: it is filled
+`control.rest`, and its value is `control.rest_text`. A field on a scrim, such as the
+password prompt, and the search field have a subtle fill (`fill.subtle`). No token holds
+the 38 of a form field; the search field uses `list_row`, and the password field on the
+lock screen and greeter `field_lock`. The boundary is `control.border`, drawn `stroke.control_border`
 wide, so a theme with 0, as Classic, shows none at rest. Focus is the ring, and never a
-platform default ring. A field in a form is `text_input::rest`; a field on a scrim, such
-as the password prompt, is `text_input::prompt`. `text_input::rejected` and
+platform default ring. A form field is `text_input::rest`; a field on a scrim is
+`text_input::prompt`. `text_input::rejected` and
 `prompt_rejected` ring it in `status.danger`. The search field is `widget::search_field`.
 The caret takes the text color.
-
-`saola-theme` does not do this yet: `text_input::rest` fills the field with `control.rest`, not `fill.subtle`.
 
 #### Lists, menus and grids
 
@@ -1064,8 +1059,8 @@ behind text and not a label fill.
   panel headings, dialog titles and workspace numerals. The serif appears at most twice
   per screen, never in the panel bar, and never mixed with sans inside one bar, pill or
   row.
-- The toggle knob is ivory in both states. `saola-theme` does not do this yet: the off knob takes
-  `control.rest_text`, which is ink in the shell and in light windows.
+- An off toggle knob takes the label color of a control at rest: ink in the shell and in
+  light windows, ivory in an ink window. An on knob is ivory.
 - Icons are drawn at stroke 2.75, at every size.
 - Keyboard focus is a 2 px terracotta ring inside the control.
 - Section labels are upper case (`label_case = "upper"`) and there is no section mark.
@@ -1262,3 +1257,4 @@ with toolchain, duration and time flushed right. Colors are ANSI slots.
 | 2026-12-19 | Contrast rules are advisory for every theme, built-ins included |
 | 2026-12-19 | Control hover and press are the fill step laid over the rest fill |
 | 2026-12-22 | Only true overlays cast shadows: popovers and menus, dialogs, the launcher, notification cards and Saola-drawn windows. A theme may use outlines instead |
+| 2026-12-22 | The v2 look of controls is the rule: an off toggle, checkbox or radio is a control at rest in both themes (Classic's knob is no longer ivory in both states), a selected radio shows a dot, a form field is filled as a control at rest, a hovered bare icon takes the accent text color with its own label below it, and the toast life rule counts down the rest time only |
