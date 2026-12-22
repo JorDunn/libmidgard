@@ -663,8 +663,8 @@ or radio is 20.
 `border_radius` for the track and the knob, so both take `radius.control`.
 
 A slider handle is 16 across and takes `radius.knob`. A radius of 8 or more draws a
-circle. A smaller one draws a square that is as tall as the slider, which is 16 at
-iced's default height. Helper: `slider::rest`.
+circle. A smaller one draws a handle that is as tall as a slider, or as wide as a
+vertical slider. It is square at 16, iced's default for both. Helper: `slider::rest`.
 
 #### Text fields
 

@@ -4,7 +4,7 @@
 //! exists in iced 0.14 (a slider with no `on_change` still reports one of
 //! these three). The rail is two backgrounds side by side: the filled
 //! portion (how far the value has traveled, in `interaction.active`) and
-//! the unfilled portion, in `fill.track`. The handle is a small disc in
+//! the unfilled portion, in `fill.track`. The handle is drawn in
 //! `interaction.on_active` with an `active` ring, so it reads clearly on
 //! either fill. The handle takes `radius.knob` (style guide §8): a circle
 //! where that rounds it fully, else a square with that corner radius.
