@@ -265,8 +265,8 @@ fn scrims_section(t: &Theme) -> Element<'static, Message> {
 
 /// The 16 terminal ANSI colors: the 8 `normal` colors, then the 8 `bright`
 /// variants — pure data feeding future terminal-config exporters, but worth
-/// seeing alongside the rest of the palette since they're derived from the
-/// same three-color identity.
+/// seeing alongside the color roles. Each theme and mode picks its own
+/// terminal palette.
 fn terminal_section(t: &Theme) -> Element<'static, Message> {
     let term = t.terminal;
     let normal = [

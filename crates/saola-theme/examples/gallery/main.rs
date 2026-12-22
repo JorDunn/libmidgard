@@ -110,7 +110,7 @@ enum Message {
     /// refocuses the surface's own field via its `Id`.
     SearchChanged(String),
     SearchCleared(Chrome),
-    /// The Stage 17 text-editor specimen: every edit arrives as a
+    /// The text-editor specimen: every edit arrives as a
     /// `text_editor::Action` the update loop replays onto the shared
     /// `Content` (the widget owns no text of its own).
     EditorAction(text_editor::Action),
@@ -118,11 +118,11 @@ enum Message {
     TogglerToggled(bool),
     SliderChanged(f32),
     PickListSelected(&'static str),
-    /// The Stage 16 combo box specimen — shares `PICK_LIST_OPTIONS` with
+    /// The combo box specimen — shares `PICK_LIST_OPTIONS` with
     /// the pick list demo above it, since both are "closed-set chooser"
     /// specimens and don't need distinct option lists to make their point.
     ComboBoxSelected(&'static str),
-    /// The Stage 8 kit's own text-input specimens share one value field
+    /// The kit's own text-input specimens share one value field
     /// (the demo is about the border/ring treatment, not distinct content).
     KitTextInputChanged(String),
     /// `true` = Ascending, `false` = Descending — the radio group's choice.
@@ -176,17 +176,17 @@ struct Gallery {
     segment_selected: usize,
     /// The icon view-switcher's selection (list vs grid).
     view_selected: usize,
-    /// The Stage 16 combo box's search/filter state — owned here (not
+    /// The combo box's search/filter state — owned here (not
     /// rebuilt per `view()`) because `combo_box::State` carries a `RefCell`
     /// the widget mutates as the user types, the same reason every other
     /// stateful specimen above (`text_input_value`, `pick_list_selected`…)
     /// lives on `Gallery` rather than being constructed fresh each frame.
     combo_box_state: combo_box::State<&'static str>,
     combo_box_selected: Option<&'static str>,
-    /// The Stage 17 text editor's buffer — owned here for the same reason
+    /// The text editor's buffer — owned here for the same reason
     /// as `combo_box_state` above: `text_editor::Content` is the widget's
     /// stateful backing store (text, cursor, undo), so rebuilding it per
-    /// `view()` would discard the user's edits every frame. Both surface
+    /// `view()` would discard the user's edits every frame. Both chrome
     /// specimens borrow this one buffer, exactly as the two text-input
     /// specimens share `text_input_value`.
     editor_content: text_editor::Content,
@@ -356,7 +356,7 @@ impl Gallery {
         let nav = |label, page: Page| {
             let btn = button(text(label).size(t.typography.role(TypeRole::Body).size));
             if self.page == page {
-                // The current page is "selected" — terracotta.
+                // The current page is "selected", so it takes `interaction.active`.
                 btn.style(style::button::active(t, Chrome::Shell))
                     .on_press(Message::PageSelected(page))
             } else {
@@ -435,8 +435,8 @@ impl Gallery {
         .into()
     }
 
-    /// `(self.surface, the other one)` — used to order the paired ink/paper
-    /// sections on the Widgets page so the surface currently selected in
+    /// `(self.surface, the other one)` — used to order the paired shell/window
+    /// sections on the Widgets page so the chrome currently selected in
     /// the sidebar toggle is always the one shown first. Flipping the
     /// toggle visibly reorders this page, the same way it reorders the
     /// Colors page's role-step sections.
@@ -467,9 +467,9 @@ impl Gallery {
                 text("Containers").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.containers_row(primary)),
                 self.labeled_surface_row(secondary, self.containers_row(secondary)),
-                // The T1 application-window chrome. Ink-only as a section
+                // The application-window chrome. A shell-chrome section only
                 // (see `window_chrome_row`): a window floats on the shell,
-                // and both surfaces are already inside the one specimen.
+                // and both grounds are already inside the one specimen.
                 text("Window chrome").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(Chrome::Shell, self.window_chrome_row()),
                 text("Rows, tiles & menus").size(t.typography.role(TypeRole::Section).size),
@@ -478,17 +478,16 @@ impl Gallery {
                 text("Bar row").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.bar_row_specimen(primary)),
                 self.labeled_surface_row(secondary, self.bar_row_specimen(secondary)),
-                // The Stage 17 table specimen (the future saola-files
-                // detailed list view): an app-window widget like the rows
-                // above it, so it gets the paired ink/paper treatment.
+                // The table specimen (the future saola-files detailed list
+                // view): an app-window widget like the rows above it, so it
+                // gets the paired shell/window treatment.
                 text("Table").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.table_column(primary)),
                 self.labeled_surface_row(secondary, self.table_column(secondary)),
-                // The file-picker breadcrumb trail (Stage 14, style guide
-                // §8): unlike the shell-chrome sections below, a breadcrumb
-                // renders in an app window on either surface, so it gets
-                // its own paired ink/paper section here rather than joining
-                // the ink-only run.
+                // The file-picker breadcrumb trail (style guide §8): unlike
+                // the shell-only sections below, a breadcrumb renders in an
+                // app window, so it gets its own paired shell/window section
+                // here rather than joining the shell-only run.
                 text("Breadcrumb").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.breadcrumb_row(primary)),
                 self.labeled_surface_row(secondary, self.breadcrumb_row(secondary)),
@@ -507,7 +506,7 @@ impl Gallery {
                 // The remaining sections are shell chrome — scrims dim the
                 // wallpaper, the marquee and avatar are lock/panel pieces,
                 // and the selection chrome dims a capture surface — so like
-                // the Panel section they exist only on ink.
+                // the Panel section they exist only in shell chrome.
                 text("Scrims").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(Chrome::Shell, self.scrims_column()),
                 text("Marquee").size(t.typography.role(TypeRole::Section).size),
@@ -516,32 +515,30 @@ impl Gallery {
                 self.labeled_surface_row(Chrome::Shell, self.avatar_row()),
                 text("Selection chrome").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(Chrome::Shell, self.selection_chrome_pane()),
-                // The modal dialog kit (Stage 12): a dialog only ever floats
-                // over its scrim, which is always ink-tinted, so — like
-                // Scrims/Marquee/Avatar/Selection chrome above — this
-                // specimen exists only on ink.
+                // The modal dialog kit: a dialog only ever floats over its
+                // scrim, so — like Scrims/Marquee/Avatar/Selection chrome
+                // above — this specimen exists only in shell chrome.
                 text("Dialog").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(Chrome::Shell, self.dialog_column()),
-                // The Stage 13 toast internals: like Dialog above, a toast
-                // only ever floats on the shell layer, so this section is
-                // ink-only too.
+                // The toast internals: like Dialog above, a toast only ever
+                // floats on the shell layer, so this section is
+                // shell-only too.
                 text("Notification toast").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(Chrome::Shell, self.notification_column()),
-                // The power/boot menu's bare-icon row (Stage 14, style
-                // guide §8): like the toast above, it only ever floats on
-                // the shell scrim, so this section is ink-only too.
+                // The power/boot menu's bare-icon row (style guide §8): like
+                // the toast above, it only ever floats on the shell scrim,
+                // so this section is shell-only too.
                 text("Bare-icon menu").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(Chrome::Shell, self.bare_icon_menu_row()),
-                // The Stage 16 notification-centre mock: like the toast and
-                // bare-icon menu above, the centre is shell chrome that
-                // never renders on a paper window, so this section is
-                // ink-only too.
+                // The notification-centre mock: like the toast and bare-icon
+                // menu above, the centre is shell chrome that never renders
+                // in a window, so this section is shell-only too.
                 text("Notification centre").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(Chrome::Shell, self.notification_centre_column()),
-                // The launcher's grid layout (style guide §7): shell chrome
-                // on opaque ink, so — like the toast's icon tiles — the
-                // `icon_placeholder` composite is ink-only. `app_tile` on
-                // both surfaces is in "Rows, tiles & menus" above.
+                // The launcher's grid layout (style guide §7): opaque shell
+                // chrome, so — like the toast's icon tiles — the
+                // `icon_placeholder` composite is shell-only. `app_tile` on
+                // both chromes is in "Rows, tiles & menus" above.
                 text("Launcher grid").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(Chrome::Shell, self.launcher_grid_row()),
             ]
@@ -554,7 +551,7 @@ impl Gallery {
 
     /// The panel treatments: the columns minimap (stubs at each end, rests,
     /// one focused dash) inside an island pill, and the popover surface.
-    /// Both are shell chrome, so this section only exists on ink.
+    /// Both are shell chrome, so this section only exists there.
     fn panel_column(&self) -> Element<'_, Message> {
         let t = &self.theme;
         let dash = |state: DashState, width: f32| {
@@ -632,7 +629,7 @@ impl Gallery {
 
         // The islands trigger shape: `widget::hover_pill` owns the
         // paint-order workaround (the hover-carrying bare button lives
-        // *inside* the ink pill, so its fill lands above the ink) — hover
+        // *inside* the bar pill, so its fill lands above the pill's) — hover
         // this pill to see the whole thing tint.
         let island = widget::hover_pill(
             t,
@@ -658,15 +655,15 @@ impl Gallery {
     /// The session-status semaphore: the five Claude Code session states as
     /// dots, plus the breathing range the two "still running" states sweep.
     ///
-    /// This is the design system's one documented exception to "three
-    /// colors, never a fourth" (see `style::container::status_dot`), so the
-    /// specimen states it in words as well as showing it. Ink-only, like
-    /// the rest of the panel section: these dots only ever sit on the bar.
+    /// Each state takes its own role (see `style::container::status_dot`), so
+    /// the specimen states it in words as well as showing it. Shell chrome
+    /// only, like the rest of the panel section: these dots only ever sit on
+    /// the bar.
     ///
     /// The gallery is a static catalog — it doesn't run an animation clock
     /// — so the breath is shown as a filmstrip: the same dot at three
     /// points of its cycle, which is also the clearest way to check the dim
-    /// end is still legible on ink.
+    /// end is still legible on the shell's `surface.base`.
     fn session_status_column(&self) -> Element<'_, Message> {
         let t = &self.theme;
         let caption_color = convert::ColorExt::into_iced(t.shell.text.tertiary);
@@ -739,9 +736,9 @@ impl Gallery {
 
     /// The Matrix page: Index and Classic (rows), light and dark (columns),
     /// each cell drawn from that combination's own tokens (not the
-    /// sidebar's) with shell and window side by side. T12's helpers
-    /// (`indicator`, `section_heading`, `focus_frame`, `text::role`) live
-    /// here, plus the semaphore under the reduced-motion breathing curve.
+    /// sidebar's) with shell and window side by side. The `indicator`,
+    /// `section_heading`, `focus_frame` and `text::role` helpers live here,
+    /// plus the semaphore under the reduced-motion breathing curve.
     fn matrix_page(&self) -> Element<'_, Message> {
         let t = &self.theme;
         let mut grid = column![].spacing(16);
@@ -976,9 +973,9 @@ impl Gallery {
         column![helpers, emphasis_row].spacing(12).into()
     }
 
-    /// One column of every Stage 5 style helper (text input, checkbox,
+    /// One column of the control style helpers (text input, checkbox,
     /// toggler, slider, progress bar, pick list, rule, scrollable) in the
-    /// given surface context.
+    /// given chrome.
     fn controls_column(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
         let caption = t.ground(s).text.tertiary.into_iced();
@@ -1045,7 +1042,7 @@ impl Gallery {
                         .color(caption),
                     row![
                         indeterminate_frame("0 ms — near edge", 0),
-                        indeterminate_frame("600 ms — 15% across", 600),
+                        indeterminate_frame("600 ms — 15% of the way", 600),
                         indeterminate_frame("1800 ms — far edge, reversing", 1800),
                     ]
                     .spacing(12),
@@ -1061,12 +1058,12 @@ impl Gallery {
             )
             .style(style::pick_list::field(t, s))
             .menu_style(style::pick_list::menu(t, s)),
-            // The Stage 16 combo box: `combo_box::Catalog` forwards
+            // The combo box: `combo_box::Catalog` forwards
             // straight to `text_input::Catalog` + `menu::Catalog` with no
             // fields of its own (see `style::combo_box`'s module docs), so
             // its field and dropdown reuse `style::text_input::rest` and
             // `style::pick_list::menu` verbatim — `style::combo_box::field`/
-            // `menu` below are thin, surface-aware names over exactly
+            // `menu` below are thin, chrome-aware names over exactly
             // those two helpers. Only the closed field renders here: the
             // dropdown is an overlay iced opens on focus, the same reason
             // `pick_list` above never shows its own menu open in this
@@ -1079,11 +1076,11 @@ impl Gallery {
             )
             .input_style(style::combo_box::field(t, s))
             .menu_style(style::combo_box::menu(t, s)),
-            // The Stage 17 multi-line editor: `text_input::rest`'s look at
+            // The multi-line editor: `text_input::rest`'s look at
             // the over-rounded-rectangle radius (`radius.inset`) instead of
             // the pill — see `style::text_editor`'s module docs for the two
-            // deliberate deviations. Click in for the 2 px accent focus
-            // ring; drag-select for the accent selection.
+            // deliberate deviations. Click in for the focus ring;
+            // drag-select for the text highlight.
             text_editor(&self.editor_content)
                 .placeholder("Notes…")
                 .style(style::text_editor::rest(t, s))
@@ -1112,15 +1109,15 @@ impl Gallery {
         .into()
     }
 
-    /// The Stage 8 kit: text-input `rest`/focused/`rejected` side by side,
+    /// The kit: text-input `rest`/focused/`rejected` side by side,
     /// a radio group, a segmented control, the urgent card, and the
-    /// keycap/badge chips — in the given surface context.
+    /// keycap/badge chips — in the given chrome.
     fn kit_column(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
 
         // Rest / focused / rejected: three fields sharing one style pattern
         // apart from the border. Click into the middle one to see the
-        // ordinary 2px accent focus ring `rest` draws only on
+        // ordinary focus ring `rest` draws only on
         // `Status::Focused`; the third field's tinted ring is always on,
         // which is the whole point of `rejected` — legible as a distinct
         // third state even before it's touched.
@@ -1217,8 +1214,8 @@ impl Gallery {
             .style(style::segmented::track(t, s))
             .padding(t.sizes.segment_inset);
 
-        // The urgent notification card (10b): `card` plus a 2px accent
-        // ring, no other change — "no life rule".
+        // The urgent card: `card` plus the accent ring, no other change —
+        // "no life rule".
         let urgent_card = container(
             column![
                 text("Battery critical")
@@ -1234,11 +1231,11 @@ impl Gallery {
         .padding(18)
         .width(300);
 
-        // The §8 notification card: opaque ink with every color alpha-scaled
-        // by its `alpha` parameter, which exists for toast fades
+        // The §8 notification card: `surface.raised` with every color
+        // alpha-scaled by its `alpha` parameter, which exists for toast fades
         // (`motion::toast_alpha` drives it) — a static catalog shows it at
-        // 1.0. Its content colors are named explicitly (the shell text roles, not
-        // `on(s)`): the card is ink on both surfaces.
+        // 1.0. It is drawn from the shell ground on both chromes, so its
+        // secondary text is named from that ground, not from `s`.
         let toast_card = container(
             column![
                 text("Screenshot saved")
@@ -1316,7 +1313,7 @@ impl Gallery {
 
     /// Three container helpers that shipped without a gallery specimen
     /// (CLAUDE.md's "new style helpers get a specimen" rule): `card`, `tile`,
-    /// and `tooltip` — in the given surface context.
+    /// and `tooltip` — in the given chrome.
     fn containers_row(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
 
@@ -1347,8 +1344,8 @@ impl Gallery {
         // `tooltip` is exercised through the real `iced::widget::tooltip` —
         // it styles via `container::Catalog`, same as `card`/`tile` above,
         // so `style::container::tooltip` slots straight into `.style(...)`.
-        // The bubble is always ink (readable on either surface, per its
-        // doc), so only the trigger button below varies with `s`.
+        // The bubble takes the shell ground on both chromes, so only the
+        // trigger button below varies with `s`.
         let tooltip_demo = tooltip(
             button(text("Hover me").size(t.typography.role(TypeRole::Body).size))
                 .style(style::button::rest(t, s))
@@ -1369,21 +1366,16 @@ impl Gallery {
     }
 
     /// The application-window chrome (`chrome::window_frame` +
-    /// `chrome::window_header` over `style::container::window`) at both
-    /// surfaces, side by side: the ivory window the style guide ships as the
-    /// default, and the ink one it offers as a user preference.
+    /// `chrome::window_header` over `style::container::window`) drawn from
+    /// both grounds, side by side: the window ground that apps use, and the
+    /// shell ground for comparison.
     ///
-    /// Ink-only as a *section* — a window always floats on the shell, so
-    /// showing these on a paper card would be a window inside a window. Both
-    /// surfaces already appear inside the one specimen, which is the point:
-    /// against the ink shell you can see that the ink window's
-    /// `rule.hairline` border still draws an edge, where a `surface.base`
-    /// border would vanish.
+    /// A shell-chrome *section* only — a window always floats on the shell,
+    /// so showing these on a window card would be a window inside a window.
+    /// Both grounds already appear inside the one specimen.
     ///
-    /// Each frame also carries a small `Chrome::Window` control strip, which
-    /// is where that context is meant to be read: compare the ink window's
-    /// "Cancel" pill here against the full-opacity ivory one the Buttons
-    /// section shows in `Chrome::Shell`.
+    /// Each frame also carries a small control strip in the frame's own
+    /// chrome.
     fn window_chrome_row(&self) -> Element<'_, Message> {
         let t = &self.theme;
 
@@ -1402,12 +1394,10 @@ impl Gallery {
                 // the same call saola-capture makes for its fixed window.
                 None,
             );
-            // Window content is `Chrome::Window`: the un-emphasized pill and
-            // the unlit segments recede into the fill ladder instead of
-            // painting a full-opacity ivory pill, so the terracotta control
-            // beside them stays the loudest thing in the window. On paper
-            // this is byte-identical to `Chrome::Shell`; on ink it is the
-            // whole point of the context.
+            // The strip takes the frame's chrome: the un-emphasized pill is a
+            // control at rest and the unlit segments stay quiet, so the
+            // `interaction.active` control beside them is the loudest thing
+            // in the window.
             let strip = row![
                 widget::pill_button(t, s, "Save", Some(Message::DemoPressed), true),
                 widget::pill_button(t, s, "Cancel", Some(Message::DemoPressed), false),
@@ -1447,15 +1437,15 @@ impl Gallery {
         .into()
     }
 
-    /// The Stage 12 modal dialog kit's full assembly recipe, as one static
+    /// The modal dialog kit's full assembly recipe, as one static
     /// specimen: a `ScrimKind::Modal` backdrop (`style::container::scrim`)
     /// filling the swatch region, with a `style::dialog::surface` card
     /// (`sizes.dialog_width`) centered on top of it — title at
     /// `size.dialog_title` in the display face, body text, and a
     /// `widget::footer_strip` holding `button::rest` (Cancel) /
-    /// `button::active` (Discard) actions. Ink-only: a dialog only ever
-    /// floats over its (always ink-tinted) scrim, so unlike most Widgets
-    /// sections there is no "on paper" twin.
+    /// `button::active` (Discard) actions. Shell chrome only: a dialog only
+    /// ever floats over its scrim, so unlike most Widgets sections there is
+    /// no window-chrome twin.
     fn dialog_column(&self) -> Element<'_, Message> {
         let t = &self.theme;
         let size = t.typography.role(TypeRole::Body).size;
@@ -1507,7 +1497,7 @@ impl Gallery {
             .into()
     }
 
-    /// The Stage 13 notification toast internals: `notification_card` +
+    /// The notification toast internals: `notification_card` +
     /// `notification::icon_tile` + `notification::life_rule`, as a
     /// fixed-elapsed-times filmstrip — the gallery has no animation clock
     /// (same device as [`Self::marquee_column`]'s sweep and
@@ -1523,11 +1513,10 @@ impl Gallery {
     /// urgent variant sits beside the filmstrip as two more, static frames:
     /// `card_urgent` (the shell's raised card) and its toast twin
     /// `notification_card_urgent` — both get the ring, neither gets the
-    /// rule (10b: "a terracotta ring and no life rule").
+    /// rule ("a ring and no life rule").
     fn notification_column(&self) -> Element<'_, Message> {
         let t = &self.theme;
         let caption = convert::ColorExt::into_iced(t.shell.text.tertiary);
-        let icon_tint = widget::role(t, Chrome::Shell, Emphasis::Rest);
 
         // `swatch` swaps the recessed glyph tile for `icon_tile_colored`:
         // the capture colour-picker's toast, where the tile *is* the payload.
@@ -1536,6 +1525,9 @@ impl Gallery {
             let alpha = motion::toast_alpha_over(t, rest_ms, elapsed);
             let life = motion::life_fraction_over(t, rest_ms, elapsed);
 
+            // iced has no subtree opacity: the icon fades by its own color,
+            // like the text beside it.
+            let icon_tint = t.shell.text.primary.with_opacity(alpha);
             let tile = container(icon(t, Icon::Image, t.sizes.icon_menu, icon_tint))
                 .width(t.sizes.icon_tile)
                 .height(t.sizes.icon_tile)
@@ -1676,7 +1668,7 @@ impl Gallery {
             .color(caption),
             row![
                 column![
-                    text("card_urgent — card with the active ring, no life rule (10b)")
+                    text("card_urgent — card with the active ring, no life rule")
                         .size(t.typography.role(TypeRole::Label).size)
                         .color(caption),
                     urgent,
@@ -1696,7 +1688,7 @@ impl Gallery {
         .into()
     }
 
-    /// The power/boot menu's bare-icon row (Stage 14, style guide §8):
+    /// The power/boot menu's bare-icon row (style guide §8):
     /// `widget::bare_icon_item` for a handful of items, one forced into
     /// `hovered = true` so the contrast between `text.tertiary` at rest and
     /// `interaction.accent_text` hovered is visible without a live cursor,
@@ -1738,7 +1730,7 @@ impl Gallery {
         .into()
     }
 
-    /// A mini notification-centre mock (Stage 16, style guide §8): the
+    /// A mini notification-centre mock (style guide §8): the
     /// centre itself is `sizes.notification_centre_width` (460 px) wide,
     /// grouped by app with collapsible groups. `widget::group_header` only
     /// ever shows one disclosure state at a time, so this specimen stacks
@@ -1751,9 +1743,9 @@ impl Gallery {
     /// `sizes.notification_centre_group_gap`, and the DND row itself
     /// carries `sizes.notification_centre_row` — the same canonical centre
     /// rhythm a second consumer (a panel indicator popover, a settings
-    /// preview) should reuse rather than re-deriving. Ink-only, like the
-    /// toast and bare-icon menu sections above: the notification centre is
-    /// shell chrome, never drawn on a paper window.
+    /// preview) should reuse rather than re-deriving. Shell chrome only, like
+    /// the toast and bare-icon menu sections above: the notification centre
+    /// is never drawn in a window.
     fn notification_centre_column(&self) -> Element<'_, Message> {
         let t = &self.theme;
         let s = Chrome::Shell;
@@ -1805,7 +1797,7 @@ impl Gallery {
     /// (the sidebar/toolbar shape — `tile`'s recipe at `radius.inset`), the
     /// grid-view `selection_tile` twins, the `menu_row` treatment (styled
     /// and bundled), and the `widget::hairline`/`vertical_hairline`
-    /// constructors — in the given surface context.
+    /// constructors — in the given chrome.
     fn rows_column(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
         let size = t.typography.role(TypeRole::Body).size;
@@ -1820,7 +1812,7 @@ impl Gallery {
         // Rest, selected, and focused side by side, at their natural width.
         // `focused` is the keyboard cursor: iced buttons have no
         // `Status::Focused`, so the consumer tracks it and the row draws the
-        // 2 px accent ring in place of its transparent border.
+        // focus ring in place of its transparent border.
         let rows = row![
             list_row("Rest row", false, false),
             list_row("Selected row", true, false),
@@ -1866,8 +1858,8 @@ impl Gallery {
 
         // `app_tile`: the launcher grid cell, at the `launcher_tile`
         // geometry. Same rest/hover/selected/focused as `selection_tile`,
-        // but an unselected tile goes terracotta while pressed — press and
-        // hold one to see it. The icon-bearing composite is the ink-only
+        // but an unselected tile takes the selection while pressed — press
+        // and hold one to see it. The icon-bearing composite is the shell-only
         // "Launcher grid" section further down.
         let app_tile = |label: &'static str, selected: bool, focused: bool| {
             button(
@@ -1890,7 +1882,7 @@ impl Gallery {
         .spacing(t.sizes.launcher_tile_gap);
 
         // `menu_row`, both ways: the raw style helper (quiet at rest, full
-        // terracotta on hover — hover is the selection preview) and the
+        // `interaction.selection` on hover — hover is the selection preview) and the
         // bundled `widget::menu_row`, whose leading glyph takes its tint
         // from `widget::role` because an `Svg`'s tint can't ride the button
         // status. `menu_width` is the menu-scale width token.
@@ -1989,7 +1981,7 @@ impl Gallery {
         .into()
     }
 
-    /// The Stage 17 `iced::widget::table` specimen: a 3-column, 4-row
+    /// The `iced::widget::table` specimen: a 3-column, 4-row
     /// detailed list (the saola-files columns view's shape). What Saola
     /// *can* own here is the cell content and the geometry — header cells
     /// in the `text::label` role per `section_label` conventions, body
@@ -2039,11 +2031,12 @@ impl Gallery {
         .into()
     }
 
-    /// `widget::breadcrumb` (Stage 14, style guide §8): a short trail
+    /// `widget::breadcrumb` (style guide §8): a short trail
     /// ending on the current folder, and a longer one so the
     /// `Icon::ChevronRight` separator chain reads across more than one hop.
     /// The current crumb (last segment, `on_press: None`) draws
-    /// emphasized — `style::button::breadcrumb`'s terracotta "on" look —
+    /// emphasized — `style::button::breadcrumb`'s `interaction.active` "on"
+    /// look —
     /// while every other crumb is quiet until hovered.
     ///
     /// Both of those pass `Length::Shrink`, the width budget that reproduces
@@ -2107,7 +2100,7 @@ impl Gallery {
     /// `segmented_row` (sharing the Kit section's selection state — same
     /// control, one constructor call), and the small envelopes
     /// (`section_label`, `quiet_row`, `separator`, `empty_state`,
-    /// `empty_state_row`, `footer_strip`) — in the given surface context.
+    /// `empty_state_row`, `footer_strip`) — in the given chrome.
     fn composites_column(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
 
@@ -2233,7 +2226,7 @@ impl Gallery {
     }
 
     /// The five text roles from `widget::text` — pre-sized, pre-fonted,
-    /// pre-colored constructors, one per named role — in the given surface
+    /// pre-colored constructors, one per named role — in the given chrome
     /// context.
     fn text_roles_column(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
@@ -2448,9 +2441,10 @@ impl Gallery {
         .into()
     }
 
-    /// Every `ScrimKind` as a small labeled tile, drawn on a paper card —
-    /// paper stands in for the wallpaper each translucent ink scrim dims
-    /// (on the ink shell they'd all vanish into the background).
+    /// Every `ScrimKind` as a small labeled tile, drawn on a window card —
+    /// the card stands in for the wallpaper each translucent scrim dims
+    /// (on the shell's own `surface.base` they'd vanish into the
+    /// background, because the scrims are tinted to match it).
     /// `lock_rest` paints its real three-stop gradient, the reason the
     /// specimen exists as a *styled container* rather than the Colors
     /// page's flat token swatches.
@@ -2556,9 +2550,14 @@ impl Gallery {
     fn launcher_grid_row(&self) -> Element<'_, Message> {
         let t = &self.theme;
         let caption = convert::ColorExt::into_iced(t.shell.text.tertiary);
-        let glyph_tint = convert::ColorExt::into_iced(t.shell.text.primary);
 
         let cell = |label: &'static str, selected: bool, focused: bool| {
+            // Text on a selection takes `on_selection`, and so does the glyph.
+            let glyph_tint = convert::ColorExt::into_iced(if selected {
+                t.shell.interaction.on_selection
+            } else {
+                t.shell.text.primary
+            });
             let placeholder = container(icon(t, Icon::LayoutGrid, t.sizes.icon_menu, glyph_tint))
                 .width(t.sizes.launcher_tile_icon)
                 .height(t.sizes.launcher_tile_icon)
@@ -2647,8 +2646,8 @@ impl Gallery {
 
     /// The canvas-side token bridge: a small fixed scene painted by
     /// `SelectionChrome` (capture scrim bands around a hole, the dashed
-    /// accent edge, the eight handles). Paper again stands in for the
-    /// content being captured, for the same reason as the scrim tiles.
+    /// accent edge, the eight handles). The window ground again stands in for
+    /// the content being captured, for the same reason as the scrim tiles.
     fn selection_chrome_pane(&self) -> Element<'_, Message> {
         let t = &self.theme;
         canvas(SelectionDemo {

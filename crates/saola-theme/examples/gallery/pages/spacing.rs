@@ -180,9 +180,15 @@ fn strokes_section(t: &Theme, on: &Ground) -> Element<'static, Message> {
                         background: Some(Background::Color(color)),
                         ..Default::default()
                     }),
-                text(format!("{name} · {width:.2}px"))
-                    .size(t.typography.role(TypeRole::Label).size)
-                    .color(on.text.secondary.into_iced()),
+                // The icon stroke is in the units of the icon's view box, so it
+                // scales with the icon. Every other stroke is in px.
+                text(if name == "icon" {
+                    format!("{name} · {width:.2} in a 24 by 24 view box")
+                } else {
+                    format!("{name} · {width:.2}px")
+                })
+                .size(t.typography.role(TypeRole::Label).size)
+                .color(on.text.secondary.into_iced()),
             ]
             .spacing(12)
             .align_y(Center)
