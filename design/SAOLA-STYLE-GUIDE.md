@@ -756,8 +756,9 @@ holds the title and the do-not-disturb toggle in a `widget::bar_row_container`.
 #### Icons
 
 Icons are [Lucide](https://lucide.dev), from `saola_theme::icon`. No filled icons except
-play, next, record and stop. Tint a glyph with a role. A file type changes the glyph's
-shape, never its color. Icons are drawn at the theme's `stroke.icon`. `saola-theme` does not do this yet: each
+play, next, record and stop. Tint a glyph with a role. The glyph is drawn at the role's
+alpha, so a see-through role such as Classic's `text.disabled` gives a weaker glyph, as
+it does weaker text. A file type changes the glyph's shape, never its color. Icons are drawn at the theme's `stroke.icon`. `saola-theme` does not do this yet: each
 bundled asset has one stroke width drawn in, and the theme's value is not applied.
 
 ### 9. niri and the mark
