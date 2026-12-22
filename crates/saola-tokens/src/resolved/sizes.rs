@@ -1,8 +1,8 @@
 //! Saola-fixed layout sizes (spec section 3.3).
 //!
 //! Layout sizes are not theme values: every theme gets the same panel
-//! heights, gaps, hit targets and row heights. The field names and values
-//! are the v1 `Sizes` ones minus the four that moved into a theme's
+//! heights, gaps, hit targets and row heights. Apart from later additions,
+//! the field names and values are the v1 `Sizes` ones minus the four that moved into a theme's
 //! geometry (`hairline` → `stroke.hairline`, `ring` → `stroke.ring`,
 //! `window_border` → `stroke.window_border`, `icon_stroke` →
 //! `stroke.icon`). The three scrim blurs stay here: blur is a compositor
@@ -118,6 +118,10 @@ pub struct Sizes {
     pub icon_row: f32,
     pub icon_menu: f32,
     pub icon_bare: f32,
+    /// Width and height of the pressable target round one
+    /// [`Sizes::icon_bare`] glyph and its label in a bare-icon menu (style
+    /// guide, "Bare-icon menu": the power and boot menus).
+    pub bare_icon_target: f32,
     pub window_header: f32,
     /// Standard width of an app window's navigation sidebar (e.g. the file
     /// manager's places sidebar).
@@ -293,6 +297,7 @@ pub const SIZES: Sizes = Sizes {
     icon_row: 16.0,
     icon_menu: 19.0,
     icon_bare: 32.0,
+    bare_icon_target: 84.0,
     window_header: 46.0,
     window_sidebar: 200.0,
     panel_pill_clock: 32.0,

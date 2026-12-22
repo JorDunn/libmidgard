@@ -37,7 +37,9 @@ saola-appearance = { path = "../saola-appearance", version = "2.0.0", optional =
 unicode-width = "0.2"
 
 [dev-dependencies]
-iced = { version = "0.14", features = ["debug"] }
+# `fira-sans` embeds a face in iced, so layout tests that measure text do not
+# depend on the fonts of the machine.
+iced = { version = "0.14", features = ["debug", "fira-sans"] }
 # The gallery's mode picker calls `saola_appearance::system` and its "follow
 # system" watcher uses `saola_appearance::watch`, with or without the `live`
 # feature. A workspace crate named in the v2 spec (section 5.1), not a new

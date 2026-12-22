@@ -1702,9 +1702,10 @@ impl Gallery {
     /// The power/boot menu's bare-icon row (Stage 14, style guide §8):
     /// `widget::bare_icon_item` for a handful of items, one forced into
     /// `hovered = true` so the contrast between `text.tertiary` at rest and
-    /// `interaction.accent_text` hovered is visible without a live cursor —
-    /// the same fixed-snapshot device the toast filmstrip above uses for
-    /// motion it can't otherwise show statically.
+    /// `interaction.accent_text` hovered is visible without a live cursor,
+    /// and another into `focused = true` to show the focus ring — the same
+    /// fixed-snapshot device the toast filmstrip above uses for motion it
+    /// can't otherwise show statically.
     fn bare_icon_menu_row(&self) -> Element<'_, Message> {
         let t = &self.theme;
         row![
@@ -1714,6 +1715,7 @@ impl Gallery {
                 Icon::Lock,
                 "Lock",
                 false,
+                false,
                 Some(Message::DemoPressed)
             ),
             widget::bare_icon_item(
@@ -1722,6 +1724,7 @@ impl Gallery {
                 Icon::RotateCw,
                 "Restart",
                 true,
+                false,
                 Some(Message::DemoPressed)
             ),
             widget::bare_icon_item(
@@ -1730,6 +1733,7 @@ impl Gallery {
                 Icon::X,
                 "Cancel",
                 false,
+                true,
                 Some(Message::DemoPressed)
             ),
         ]

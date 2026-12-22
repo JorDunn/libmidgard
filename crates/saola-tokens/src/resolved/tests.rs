@@ -940,7 +940,11 @@ fn sizes_are_the_fixed_constant_with_v1_values() {
         scrim_blur_launcher,
         scrim_blur_overview,
         scrim_blur_modal,
+        bare_icon_target,
     } = SIZES;
+    // Added since v1, so not in the v1 list above (style guide, "Bare-icon
+    // menu").
+    assert_eq!(bare_icon_target, 84.0);
     let now = [
         panel_pill,
         panel_bar,

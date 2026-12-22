@@ -254,7 +254,7 @@ mod tests {
                 reusable(button::emphasis(&t, cx, true));
                 reusable(button::emphasis_faded(&t, cx, false, 0.5));
                 reusable(button::breadcrumb(&t, cx, false));
-                reusable(button::bare_icon(&t, cx));
+                reusable(button::bare_icon(&t, cx, true));
 
                 reusable(combo_box::field(&t, cx));
                 reusable(combo_box::menu(&t, cx));

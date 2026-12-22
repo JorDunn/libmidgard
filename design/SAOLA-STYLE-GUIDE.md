@@ -297,7 +297,8 @@ theme.
 #### Focus
 
 Keyboard focus is always visible: a ring in `interaction.focus`, at least 2 px wide.
-Never use a platform default ring. Text fields and pick lists draw their own ring. For
+Never use a platform default ring. Text fields, pick lists and the
+[bare icon](#bare-icon-menu) draw their own ring. For
 other widgets, track focus yourself and use `style::focus_border` (inside the widget) or
 `widget::focus_frame`. The frame draws an outside ring when `stroke.ring_offset` is
 above zero, and reserves its space whether or not the control has focus.
@@ -375,6 +376,7 @@ numbers into an app. All values are logical pixels.
 | Launcher | `launcher_tile_gap` | 16 | Between cells |
 | Targets | `hit_target_bar` | 40 | Bar controls, header bands, buttons |
 | Targets | `hit_target_touch` | 44 | Touch, lock and greeter |
+| Targets | `bare_icon_target` | 84 | Item in a bare-icon menu |
 | Rows | `list_row` | 38 | Menu and list row |
 | Rows | `list_row_touch` | 48 | Row on a touch layout |
 | Icons | `icon_bar` | 16 | In the bar |
@@ -631,14 +633,18 @@ menu draws its chosen entry the same way. The hovered icon's label appears below
 icon, in the same tint and in `Secondary` type. Every icon reserves a block of
 `grid_tile_label` height for its label, so the height of the row never changes.
 
-Keyboard focus also shows the [ring](#focus), as on every control. Wrap the item in
-`widget::focus_frame`. `saola-theme` does not do this yet for a theme whose
-`stroke.ring_offset` is not above zero, such as Classic: the frame draws nothing there,
-and `bare_icon_item` draws no ring of its own.
+Each icon is `icon_bare` in a square target of `bare_icon_target` (84). Use
+`widget::bare_icon_item`. The target has a fixed size. The label takes at most two
+lines of about 11 narrow characters each, and what does not fit ends in `…`. A menu
+whose names differ only at the end must show the full name elsewhere.
 
-Each icon is `icon_bare` in a target of 84; no token holds the target size. Use
-`widget::bare_icon_item`. `saola-theme` does not do this yet for the target:
-`bare_icon_item` sets no target size.
+Keyboard focus also shows the [ring](#focus), as on every control, at `radius.tile`.
+Track focus yourself and pass it as the `focused` argument of `bare_icon_item`. The item
+draws the ring itself, so do not wrap it in `widget::focus_frame`. When
+`stroke.ring_offset` is above zero the ring is outside the target, and the item reserves
+its space with or without focus. Otherwise the ring is inside the target. Focus does not
+change the tint. Focus alone shows no label,
+so a keyboard-driven menu also passes `hovered` for its chosen entry.
 
 #### Toggle, checkbox and radio
 

@@ -42,7 +42,7 @@ pub mod text;
 
 use iced::widget::scrollable::{Anchor, Direction, Scrollbar};
 use iced::widget::text as text_widget;
-use iced::widget::text::IntoFragment;
+use iced::widget::text::{IntoFragment, Wrapping};
 use iced::widget::{
     button, column, container, progress_bar, row, rule, scrollable, stack, text_input, Column,
     Container, ProgressBar, Row, Rule, Space,
@@ -54,6 +54,7 @@ use saola_tokens::{Theme, TypeRole, PADDINGS};
 
 use crate::convert::{ui_font, ui_font_regular, ColorExt};
 use crate::icon::{icon, Icon};
+use crate::overflow::{truncate, unit_budget};
 use crate::style;
 
 // ---------------------------------------------------------------------------
@@ -339,6 +340,8 @@ fn section_mark_text(t: &Theme, number: Option<u32>) -> Option<String> {
 /// not `focused` is set, so focus never shifts the layout. When
 /// `stroke.ring_offset` is not positive (Classic) the ring is inset and the
 /// control's own style draws it; the frame then adds nothing.
+///
+/// [`bare_icon_item`] draws its own ring in every theme; do not wrap it.
 pub fn focus_frame<'a, M: 'a>(
     t: &Theme,
     cx: Chrome,
@@ -796,41 +799,89 @@ where
 // Bare-icon menu (power / boot menu)
 // ---------------------------------------------------------------------------
 
+/// The bare-icon label as it is drawn: at most two lines, each within the
+/// unit budget of the width inside the target, joined by a newline. The first
+/// line ends at the last space that fits, or inside a word too long for it.
+/// The second ends in `…` when the rest does not fit.
+///
+/// The break is made here rather than left to the renderer's wrapping, which
+/// could push the `…` onto a third line that the label block clips.
+fn bare_icon_caption(t: &Theme, label: &str) -> String {
+    let inner = t.sizes.bare_icon_target - 2.0 * t.geometry.stroke.ring;
+    let budget = unit_budget(inner, t.typography.role(TypeRole::Secondary).size);
+    let fits = |s: &str| truncate(s, budget) == s;
+    let label = label.trim();
+    if fits(label) {
+        return label.to_owned();
+    }
+    let space = label
+        .char_indices()
+        .filter(|(_, c)| c.is_whitespace())
+        .map(|(i, _)| i)
+        .take_while(|&i| fits(label[..i].trim_end()))
+        .last();
+    let end = space.unwrap_or_else(|| {
+        label
+            .char_indices()
+            .map(|(i, c)| i + c.len_utf8())
+            .take_while(|&end| fits(&label[..end]))
+            .last()
+            .unwrap_or(0)
+    });
+    let (first, rest) = label.split_at(end);
+    format!(
+        "{}\n{}",
+        first.trim_end(),
+        truncate(rest.trim_start(), budget)
+    )
+}
+
 /// One item in a bare-icon menu — the power/boot menu's shape (style guide
 /// §8): the glyph at `sizes.icon_bare`,
 /// tinted `text.tertiary` at rest and [`Emphasis::Live`]'s
 /// `interaction.accent_text` (the same tint every other "on/selected"
-/// status glyph in this crate uses) when `hovered`. Reusing [`role`]/[`Emphasis`] here — rather than a new tint
-/// enum — is deliberate: the plan asked for it, and it is the same iced
-/// 0.14 workaround #3 every icon-bearing constructor in this module already
-/// documents (an `Svg`'s color is fixed at build time, so a button's live
-/// `Status` can't drive it — the caller has to pick the tint up front,
-/// which is exactly what `hovered` does here).
+/// status glyph in this crate uses) when `hovered`. Reusing
+/// [`role`]/[`Emphasis`] here — rather than a new tint enum — is deliberate:
+/// it is the same iced 0.14 workaround #3 every icon-bearing constructor in
+/// this module already documents (an `Svg`'s color is fixed at build time, so
+/// a button's live `Status` can't drive it — the caller has to pick the tint
+/// up front, which is exactly what `hovered` does here).
 ///
 /// Below the glyph sits a `sizes.grid_tile_label`-tall reserved block —
 /// borrowing the "label band under a square item" token
 /// [`crate::style::button::selection_tile`]'s grid-tile geometry already
-/// uses — holding the label only when `hovered`, empty otherwise. Every
-/// item reserves the *same* height regardless of its own hover state, which
-/// is the point: the row's height never shifts as different items hover in
-/// and out.
+/// uses — holding the label only when `hovered`, empty otherwise.
 ///
-/// Style guide §8 also asks for a target of 84 px around each icon. This
-/// constructor does not do that yet. It also draws no keyboard-focus ring:
-/// wrap it in [`focus_frame`], which draws one only where
-/// `stroke.ring_offset` is above zero.
+/// The label takes at most two lines of about 11 narrow characters each
+/// ([`unit_budget`]), and what does not fit ends in `…`. A menu whose names
+/// differ only at the end must show the full name elsewhere. Focus alone
+/// shows no label, so a keyboard-driven menu also passes `hovered` for its
+/// chosen entry.
 ///
-/// The outer button paints nothing at any state
-/// ([`style::button::bare_icon`]) — "icons directly on the surface" means
-/// no pill, no fill, ever; the glyph and its label carry the whole hover
-/// signal. These menus live on the shell (style guide §7), so callers
-/// pass [`Chrome::Shell`].
+/// The pressable target is a `sizes.bare_icon_target` square, with the glyph
+/// and the label block centred in it. Its size is fixed, so neither hover
+/// nor a long label moves anything.
+///
+/// iced buttons have no focus status, so pass `focused` from your own focus
+/// tracking. The item draws the focus ring itself at `radius.tile`, so do
+/// not wrap it in [`focus_frame`]. Where `stroke.ring_offset` is not above
+/// zero the ring sits inside the target ([`style::button::bare_icon`]).
+/// Above zero it sits outside, and the item reserves
+/// [`style::container::focus_frame_padding`] on every side whether or not it
+/// has focus, so it is that much larger than the target. Focus does not
+/// change the tint or show the label.
+///
+/// The outer button has no fill in any state — "icons directly on the
+/// surface" means no pill, no fill, ever; the glyph and its label carry the
+/// whole hover signal. These menus live on the shell (style guide §7), so
+/// callers pass [`Chrome::Shell`].
 pub fn bare_icon_item<'a, M: Clone + 'a>(
     t: &Theme,
     cx: Chrome,
     kind: Icon,
     label: &'a str,
     hovered: bool,
+    focused: bool,
     on_press: Option<M>,
 ) -> Element<'a, M> {
     let tint = if hovered {
@@ -839,10 +890,13 @@ pub fn bare_icon_item<'a, M: Clone + 'a>(
         t.ground(cx).text.tertiary.into_iced()
     };
     let caption: Element<'a, M> = if hovered {
-        text_widget(label)
+        text_widget(bare_icon_caption(t, label))
             .font(ui_font_regular(t))
             .size(t.typography.role(TypeRole::Secondary).size)
             .color(tint)
+            .width(Fill)
+            .align_x(Center)
+            .wrapping(Wrapping::None)
             .into()
     } else {
         Space::new().into()
@@ -855,13 +909,31 @@ pub fn bare_icon_item<'a, M: Clone + 'a>(
             container(caption)
                 .width(Fill)
                 .height(t.sizes.grid_tile_label)
-                .align_x(Center)
-                .align_y(Center),
+                .align_y(Center)
+                .clip(true),
         );
-    button(content)
-        .style(style::button::bare_icon(t, cx))
-        .on_press_maybe(on_press)
-        .into()
+    // A button does not center its content, so a container does. The
+    // horizontal padding is the ring's width, so the label clears an inside
+    // ring and still has room for a full line.
+    let target = button(container(content).height(Fill).align_y(Center))
+        .width(t.sizes.bare_icon_target)
+        .height(t.sizes.bare_icon_target)
+        .padding([0.0, t.geometry.stroke.ring])
+        .style(style::button::bare_icon(t, cx, focused))
+        .on_press_maybe(on_press);
+    if t.geometry.stroke.ring_offset > 0.0 {
+        container(target)
+            .padding(style::container::focus_frame_padding(t))
+            .style(style::container::focus_frame_round(
+                t,
+                cx,
+                focused,
+                t.geometry.radius.tile,
+            ))
+            .into()
+    } else {
+        target.into()
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1494,8 +1566,8 @@ mod tests {
             iced::Length::Fixed(240.0),
         );
         let _: Element<'_, ()> = breadcrumb(&t, s, [("Home", Some(())), ("src", None)], Fill);
-        let _: Element<'_, ()> = bare_icon_item(&t, cx, Icon::Lock, "Lock", false, Some(()));
-        let _: Element<'_, ()> = bare_icon_item(&t, cx, Icon::Lock, "Lock", true, Some(()));
+        let _: Element<'_, ()> = bare_icon_item(&t, cx, Icon::Lock, "Lock", false, false, Some(()));
+        let _: Element<'_, ()> = bare_icon_item(&t, cx, Icon::Lock, "Lock", true, true, Some(()));
         let _: Element<'_, ()> = group_header(&t, cx, "Files", 3, true, Some(()));
         let _: Element<'_, ()> = group_header(&t, cx, "Files", 3, false, Some(()));
         let _: Element<'_, ()> = group_header(&t, cx, "Settings", 0, true, None);
@@ -1702,6 +1774,232 @@ mod tests {
         for (t, cx) in crate::style::every_theme_and_chrome() {
             let _: Element<'_, ()> = section_heading(&t, cx, Some(1), "Display");
             let _: Element<'_, ()> = focus_frame(&t, cx, true, text_widget("x"));
+        }
+    }
+
+    // -- bare-icon item: target and focus ring ------------------------------
+
+    use iced::advanced::renderer::{self, Headless};
+    use iced::advanced::widget::Tree;
+    use iced::advanced::{layout, mouse, Layout};
+
+    const LONG_LABEL: &str = "Reboot into the firmware setup utility of this computer";
+
+    /// Names the shapes of boot entries: short, long with spaces, and one
+    /// word too long for a line.
+    const BOOT_LABELS: [&str; 4] = [
+        "Restart",
+        "Windows Boot Manager",
+        "Arch Linux (fallback initramfs)",
+        "Supercalifragilisticexpialidocious",
+    ];
+
+    /// The width of `line` set on one line, in the label's font and size.
+    fn line_width(t: &Theme, renderer: &iced::Renderer, line: &str) -> f32 {
+        let mut element: Element<'_, ()> = text_widget(line)
+            .font(ui_font_regular(t))
+            .size(t.typography.role(TypeRole::Secondary).size)
+            .wrapping(Wrapping::None)
+            .into();
+        lay_out(&mut element, renderer).1.size().width
+    }
+
+    #[test]
+    fn bare_icon_label_is_cut_with_a_visible_ellipsis() {
+        let renderer = headless();
+        for mut t in themes() {
+            // iced's embedded face (the `fira-sans` dev feature), so the
+            // widths do not depend on the fonts of the machine.
+            t.typography.families.ui = "Fira Sans".to_owned();
+            let inner = t.sizes.bare_icon_target - 2.0 * t.geometry.stroke.ring;
+            for label in BOOT_LABELS {
+                let caption = bare_icon_caption(&t, label);
+                let lines: Vec<&str> = caption.split('\n').collect();
+                assert!(lines.len() <= 2, "{caption:?}");
+                for line in &lines {
+                    let width = line_width(&t, &renderer, line);
+                    assert!(width > 0.0 && width <= inner, "{line:?} is {width}");
+                }
+                let shown: String = caption.chars().filter(|c| !c.is_whitespace()).collect();
+                let whole: String = label.chars().filter(|c| !c.is_whitespace()).collect();
+                if shown != whole {
+                    assert!(caption.ends_with('…'), "{label:?} became {caption:?}");
+                }
+
+                let mut item =
+                    bare_icon_item(&t, Chrome::Shell, Icon::Lock, label, true, false, Some(()));
+                let (_, node) = lay_out(&mut item, &renderer);
+                let frame = style::container::focus_frame_padding(&t);
+                let button = if frame > 0.0 {
+                    &node.children()[0]
+                } else {
+                    &node
+                };
+                let block = &button.children()[0].children()[0].children()[1];
+                let text = block.children()[0].size();
+                let size = t.typography.role(TypeRole::Secondary).size;
+                let line = iced::widget::text::LineHeight::default()
+                    .to_absolute(iced::Pixels(size))
+                    .0;
+                assert_eq!(text.height, line * lines.len() as f32, "{caption:?}");
+                assert!(text.height <= block.size().height);
+                assert!(text.width <= inner);
+            }
+        }
+    }
+
+    #[test]
+    fn bare_icon_label_keeps_as_much_as_two_lines_hold() {
+        let t = Theme::default();
+        for (label, want) in [
+            ("Restart", "Restart"),
+            ("Shut down", "Shut down"),
+            ("Windows Boot Manager", "Windows\nBoot Manag…"),
+            ("Arch Linux (fallback initramfs)", "Arch Linux\n(fallback …"),
+            (
+                "Supercalifragilisticexpialidocious",
+                "Supercalifr\nagilistice…",
+            ),
+            ("", ""),
+        ] {
+            assert_eq!(bare_icon_caption(&t, label), want);
+        }
+    }
+
+    fn headless() -> iced::Renderer {
+        iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
+            iced::Font::DEFAULT,
+            iced::Pixels(16.0),
+            Some("tiny-skia"),
+        ))
+        .expect("the software renderer needs no display")
+    }
+
+    fn lay_out(element: &mut Element<'_, ()>, renderer: &iced::Renderer) -> (Tree, layout::Node) {
+        let mut tree = Tree::new(element.as_widget());
+        let limits = layout::Limits::new(iced::Size::ZERO, iced::Size::new(800.0, 600.0));
+        let node = element.as_widget_mut().layout(&mut tree, renderer, &limits);
+        (tree, node)
+    }
+
+    /// Every node's bounds except the label's own text, whose size follows
+    /// the label.
+    fn bounds(node: &layout::Node, depth: usize, out: &mut Vec<iced::Rectangle>) {
+        out.push(node.bounds());
+        if depth > 0 {
+            for child in node.children() {
+                bounds(child, depth - 1, out);
+            }
+        }
+    }
+
+    #[test]
+    fn bare_icon_item_is_an_84px_target_that_nothing_moves() {
+        let renderer = headless();
+        for t in themes() {
+            let frame = style::container::focus_frame_padding(&t);
+            // Frame (outset themes only), button, centring box, column,
+            // then the icon and the label block.
+            let depth = if frame > 0.0 { 4 } else { 3 };
+            let mut first = None;
+            for (label, hovered, focused) in [
+                ("Lock", false, false),
+                ("Lock", true, false),
+                ("Lock", false, true),
+                ("Lock", true, true),
+                (LONG_LABEL, true, false),
+            ] {
+                let mut item = bare_icon_item(
+                    &t,
+                    Chrome::Shell,
+                    Icon::Lock,
+                    label,
+                    hovered,
+                    focused,
+                    Some(()),
+                );
+                let (_, node) = lay_out(&mut item, &renderer);
+                let target = t.sizes.bare_icon_target;
+                assert_eq!(
+                    node.size(),
+                    iced::Size::new(target + 2.0 * frame, target + 2.0 * frame)
+                );
+                let button = if frame > 0.0 {
+                    &node.children()[0]
+                } else {
+                    &node
+                };
+                assert_eq!(button.size(), iced::Size::new(target, target));
+
+                // Icon over label block, centred in the target.
+                let centring = &button.children()[0];
+                let column = &centring.children()[0];
+                let offset = centring.bounds().position() - iced::Point::ORIGIN;
+                let column_box = column.bounds() + offset;
+                assert_eq!(column_box.center(), iced::Point::new(42.0, 42.0));
+                let icon = column.children()[0].bounds();
+                assert_eq!(icon.width, t.sizes.icon_bare);
+                assert_eq!(icon.center_x(), column.size().width / 2.0);
+
+                let mut all = Vec::new();
+                bounds(&node, depth, &mut all);
+                assert_eq!(
+                    first.get_or_insert_with(|| all.clone()),
+                    &all,
+                    "layout moved for {label:?} {hovered} {focused}"
+                );
+            }
+        }
+    }
+
+    /// Draws the item on a black ground and returns the pixel at `(x, y)`.
+    fn pixel(t: &Theme, focused: bool, x: u32, y: u32) -> [u8; 4] {
+        let mut renderer = headless();
+        let mut item = bare_icon_item(
+            t,
+            Chrome::Shell,
+            Icon::Lock,
+            "Lock",
+            false,
+            focused,
+            Some(()),
+        );
+        let (tree, node) = lay_out(&mut item, &renderer);
+        let size = node.size();
+        item.as_widget().draw(
+            &tree,
+            &mut renderer,
+            &iced::Theme::Dark,
+            &renderer::Style {
+                text_color: iced::Color::WHITE,
+            },
+            Layout::new(&node),
+            mouse::Cursor::Unavailable,
+            &iced::Rectangle::with_size(size),
+        );
+        let size = iced::Size::new(size.width as u32, size.height as u32);
+        let rgba = renderer.screenshot(size, 1.0, iced::Color::BLACK);
+        let at = ((y * size.width + x) * 4) as usize;
+        rgba[at..at + 4].try_into().expect("four channels")
+    }
+
+    #[test]
+    fn bare_icon_item_shows_exactly_one_ring_when_focused() {
+        const GROUND: [u8; 4] = [0, 0, 0, 255];
+        for t in themes() {
+            let ring = t.ground(Chrome::Shell).interaction.focus.into_iced();
+            let ring = ring.into_rgba8();
+            let frame = style::container::focus_frame_padding(&t) as u32;
+            let middle = t.sizes.bare_icon_target as u32 / 2 + frame;
+            // The top edge of the item, and the top edge of the target.
+            let outer = pixel(&t, true, middle, 0);
+            let inner = pixel(&t, true, middle, frame);
+            assert_eq!(outer, ring, "{t:?}");
+            if frame > 0 {
+                assert_eq!(inner, GROUND, "a second ring inside the target");
+            }
+            assert_eq!(pixel(&t, false, middle, 0), GROUND);
+            assert_eq!(pixel(&t, false, middle, frame), GROUND);
         }
     }
 }
