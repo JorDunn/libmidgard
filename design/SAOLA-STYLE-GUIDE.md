@@ -574,6 +574,10 @@ module needs a timer faster than 1 Hz, it does not belong in the panel. Settings
 each module's source next to it, because "which of these costs me battery" is the
 question that window should answer.
 
+nodetwo.io is not configured from these files. It keeps its own Index tokens in
+`nodetwo_io/src/styles/site.css`, kept in step by hand with the desktop's
+`themes/index.toml`.
+
 ---
 
 ## 11. Checklist for any new surface

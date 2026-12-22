@@ -1202,15 +1202,12 @@ nodetwo.io keeps its own Index tokens and gets no exporter. The site's values an
 values (the eleven palette entries in section 2.3, the two families) is mirrored in
 the other in the same week, with a commit on each side naming the other.
 
-The site's Index tokens live in **`nodetwo_io/src/styles/site.css`** (not under
-`src/styles/tokens/`, which is generated from saola-design-system and must not be
-hand-edited). Today that file holds the Index tokens only on nodetwo_io's
-`feat/index-restyle` branch, not on its `main`; until the restyle lands there, the
-mockup (`nodetwo_io/docs/design/2026-12-restyle/05-index-v2/index.html`, `:root` and
-`.dark`) is the other reference. Where the two differ, the shipped CSS wins: light
-terracotta is `#AD5438` (`--code`), not the mockup's `#B5583A` (owner decision,
-2026-12-19). Task T15 records the path formally once the restyle is on nodetwo_io's
-`main`.
+The site's Index tokens live in **`nodetwo_io/src/styles/site.css`**, on nodetwo_io's
+`main` branch: the `:root` block is light mode and the `.dark` block is dark mode. The
+file is hand-edited. The restyle started from the mockup
+(`nodetwo_io/docs/design/2026-12-restyle/05-index-v2/index.html`, `:root` and `.dark`).
+Where the two differ, the shipped CSS wins: light terracotta is `#AD5438` (`--code`),
+not the mockup's `#B5583A` (owner decision, 2026-12-19).
 
 ---
 
