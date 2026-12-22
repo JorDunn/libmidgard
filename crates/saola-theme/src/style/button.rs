@@ -26,7 +26,8 @@
 //!   grid-view tiles.
 //! - [`app_tile`] — a launcher grid cell: [`selection_tile`]'s shape and
 //!   rest/hover, but the selection on press too, because tapping a tile
-//!   launches the app — the press *is* the selection.
+//!   launches the app — the press *is* the selection (Index keeps a neutral
+//!   press).
 //! - [`menu_row`] — a menu option: quiet at rest, the selection the moment
 //!   it is hovered ("hover is the selection preview").
 //! - [`breadcrumb`] — a file-picker path segment (style guide §8): quiet
@@ -234,6 +235,11 @@ pub fn selection_tile(
 /// fill on press too, because tapping a tile launches the app — the press
 /// *is* the selection. Pair it with the `sizes.launcher_tile*` sizes.
 ///
+/// Where the selection is the color of `text.primary` (Index), an
+/// unselected tile presses with `fill.default` instead: content drawn in
+/// `text.primary`, such as the missing-icon glyph, cannot follow the press
+/// and would disappear on the selection.
+///
 /// - selected hover: `on_selection` at 0.07 over `selection` (the ground's
 ///   `active_hover` when the selection is the active color);
 /// - selected press: `on_selection` at 0.12 over `selection` (the ground's
@@ -253,6 +259,8 @@ pub fn app_tile(
 
 /// The shared body of [`list_row`], [`selection_tile`] and [`app_tile`]:
 /// one recipe, two radiuses, and `press_selects` for the launcher tile.
+/// The press keeps the neutral fill where the selection would hide
+/// `text.primary` content (see [`app_tile`]).
 fn selectable(
     t: &Theme,
     cx: Chrome,
@@ -266,6 +274,7 @@ fn selectable(
     let on_selection = g.interaction.on_selection;
     let (subtle, default) = (g.fill.subtle, g.fill.default);
     let label = g.text.primary;
+    let press_selects = press_selects && selection != label;
     let (selected_hover, selected_press) = super::selected_states(g);
     let border = if focused {
         super::focus_border(t, cx, radius)
@@ -603,13 +612,37 @@ mod tests {
 
                 let hover = style(&iced::Theme::Dark, Status::Hovered);
                 assert_eq!(background(&hover), Some(g.fill.subtle.into_iced()));
-
+            }
+        }
+        // Classic's selection is a color `text.primary` reads on.
+        for mode in [Mode::Light, Mode::Dark] {
+            let t = Theme::classic(mode);
+            for cx in [Chrome::Shell, Chrome::Window] {
+                let g = t.ground(cx);
+                let style = super::app_tile(&t, cx, false, false);
                 let press = style(&iced::Theme::Dark, Status::Pressed);
                 assert_eq!(
                     background(&press),
                     Some(g.interaction.selection.into_iced())
                 );
                 assert_eq!(press.text_color, g.interaction.on_selection.into_iced());
+            }
+        }
+    }
+
+    /// Index selects in the text color. A missing-icon glyph is drawn in
+    /// `text.primary` and cannot follow the press, so an unselected tile
+    /// takes the neutral press fill there.
+    #[test]
+    fn app_tile_press_never_hides_text_primary_content() {
+        for mode in [Mode::Light, Mode::Dark] {
+            let t = Theme::index(mode);
+            for cx in [Chrome::Shell, Chrome::Window] {
+                let g = t.ground(cx);
+                let style = super::app_tile(&t, cx, false, false);
+                let press = style(&iced::Theme::Dark, Status::Pressed);
+                assert_eq!(background(&press), Some(g.fill.default.into_iced()));
+                assert_eq!(press.text_color, g.text.primary.into_iced());
             }
         }
     }

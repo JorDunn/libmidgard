@@ -36,7 +36,7 @@ pub struct Behaviour {
     /// The semaphore's running states breathe on this curve.
     pub breathe: Breathe,
     /// ... and on this gentler one under reduced motion. They never stop:
-    /// the breathing is what tells "running" from "settled" (Q4).
+    /// the breathing is what tells "running" from "settled".
     pub breathe_reduced: Breathe,
     /// Marquee scroll speed, logical px per second.
     pub marquee_speed: f32,
@@ -50,8 +50,8 @@ pub struct Behaviour {
 
 /// The fixed behaviour constants (spec section 3.5).
 ///
-/// `breathe_reduced` (4800 ms, floor 0.70) is marked "(proposed)" in the
-/// spec body and was approved with the Q11 values (spec section 10).
+/// `breathe_reduced` (4800 ms, floor 0.70) has no v1 design source. The v2
+/// spec proposed it, and the maintainer approved it.
 pub const BEHAVIOUR: Behaviour = Behaviour {
     frame: 32,
     toast_idle: 5000,

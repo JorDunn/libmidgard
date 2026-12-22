@@ -486,7 +486,8 @@ within its limit never moves, and the loop stops when the title fits or focus is
 `marquee::marquee` draws it.
 
 Under reduced motion the title truncates with `…`. The marquee widget does this itself: it stands still in the
-same window and keeps as much of the title as fits with the `…` by measured width, not by character count.
+same window and keeps a long head of the title that fits with the `…` by measured width, not by character
+count. The head is not promised to be the longest that would fit.
 
 #### Notification popups
 
@@ -600,7 +601,9 @@ The touch layout, full screen and opaque. The search field is on top, then a ver
 scrolling grid of `button::app_tile` cells. Columns are the width divided by
 `launcher_tile` plus `launcher_tile_gap`. Ranked rows use `list_row_touch`. A missing app
 icon is `container::icon_placeholder` with `Icon::LayoutGrid`. Its glyph is
-`text.primary`, and `interaction.on_selection` on a selected cell. It opens and dismisses on
+`text.primary`, and `interaction.on_selection` on a selected cell. A pressed cell takes the
+selection fill, except where `selection` is the color of `text.primary` (Index): there an
+unselected cell takes `fill.default`, so the glyph stays visible. It opens and dismisses on
 `motion.popover`. The edge swipe that opens it is in [TOUCH.md](TOUCH.md).
 
 ### 8. Components

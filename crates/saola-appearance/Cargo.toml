@@ -1,7 +1,7 @@
 [package]
 name = "saola-appearance"
 # A new crate starts at 2.0.0, aligned with saola-tokens and saola-theme
-# 2.0.0 (spec section 5.1, Q10). Its first tag is this hand-set version;
+# 2.0.0 (spec section 5.1). Its first tag is this hand-set version;
 # release-plz owns every bump after it.
 version = "2.0.0"
 edition = "2021"

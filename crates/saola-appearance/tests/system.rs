@@ -276,8 +276,8 @@ fn auto_sends_nothing() {
 
 #[test]
 fn every_scheme_writes_only_the_color_scheme_key() {
-    // Q7: no contrast setting is ever written, and nothing but
-    // `color-scheme` is.
+    // No theme ships a high-contrast mode, so no contrast setting is ever
+    // written, and nothing but `color-scheme` is.
     let _env = lock();
     let tmp = Tmp::new("only-color-scheme");
     let bus = Bus::start(&tmp.0, Reply::Tag);
