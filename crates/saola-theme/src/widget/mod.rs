@@ -799,17 +799,6 @@ where
 // Bare-icon menu (power / boot menu)
 // ---------------------------------------------------------------------------
 
-/// One item in a bare-icon menu — the power/boot menu's shape (style guide
-/// §8): the glyph at `sizes.icon_bare`,
-/// tinted `text.tertiary` at rest and [`Emphasis::Live`]'s
-/// `interaction.accent_text` (the same tint every other "on/selected"
-/// status glyph in this crate uses) when `hovered`. Reusing [`role`]/[`Emphasis`] here — rather than a new tint
-/// enum — is deliberate: the plan asked for it, and it is the same iced
-/// 0.14 workaround #3 every icon-bearing constructor in this module already
-/// documents (an `Svg`'s color is fixed at build time, so a button's live
-/// `Status` can't drive it — the caller has to pick the tint up front,
-/// which is exactly what `hovered` does here).
-///
 /// The bare-icon label as it is drawn: at most two lines, each within the
 /// unit budget of the width inside the target, joined by a newline. The first
 /// line ends at the last space that fits, or inside a word too long for it.
@@ -847,6 +836,17 @@ fn bare_icon_caption(t: &Theme, label: &str) -> String {
     )
 }
 
+/// One item in a bare-icon menu — the power/boot menu's shape (style guide
+/// §8): the glyph at `sizes.icon_bare`,
+/// tinted `text.tertiary` at rest and [`Emphasis::Live`]'s
+/// `interaction.accent_text` (the same tint every other "on/selected"
+/// status glyph in this crate uses) when `hovered`. Reusing
+/// [`role`]/[`Emphasis`] here — rather than a new tint enum — is deliberate:
+/// it is the same iced 0.14 workaround #3 every icon-bearing constructor in
+/// this module already documents (an `Svg`'s color is fixed at build time, so
+/// a button's live `Status` can't drive it — the caller has to pick the tint
+/// up front, which is exactly what `hovered` does here).
+///
 /// Below the glyph sits a `sizes.grid_tile_label`-tall reserved block —
 /// borrowing the "label band under a square item" token
 /// [`crate::style::button::selection_tile`]'s grid-tile geometry already
