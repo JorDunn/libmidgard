@@ -1860,10 +1860,12 @@ impl Gallery {
         .spacing(t.sizes.grid_tile_gap);
 
         // `app_tile`: the launcher grid cell, at the `launcher_tile`
-        // geometry. Same rest/hover/selected/focused as `selection_tile`,
-        // but an unselected tile takes the selection while pressed — press
-        // and hold one to see it. The icon-bearing composite is the shell-only
-        // "Launcher grid" section further down.
+        // geometry. Same rest/hover/selected/focused as `selection_tile`; the
+        // press differs. Press and hold an unselected tile to see it: where
+        // `selection` is the color of `text.primary` (Index) it takes the
+        // neutral `fill.default`, and otherwise it takes the selection. The
+        // icon-bearing composite is the shell-only "Launcher grid" section
+        // further down.
         let app_tile = |label: &'static str, selected: bool, focused: bool| {
             button(
                 container(text(label).size(t.typography.role(TypeRole::Secondary).size))
