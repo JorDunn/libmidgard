@@ -129,9 +129,9 @@ impl Color {
     /// renderers call "over"). `self` is the translucent color on top;
     /// `base` is what's underneath.
     ///
-    /// Why this exists: Saola's on-surface roles (e.g. `on_ink.secondary`)
-    /// are translucent by design — they're `paper` or `ink` stepped down
-    /// with alpha, so a single set of roles works on any tinted background.
+    /// Why this exists: many of Saola's color roles (e.g. `text.secondary`
+    /// in Classic) are translucent by design — one color stepped down with
+    /// alpha, so it works on any tinted background.
     /// But you can't measure the contrast of a *translucent* color against
     /// anything meaningful; contrast (`relative_luminance`) only makes
     /// sense for solid colors. `over` answers "what solid color does this

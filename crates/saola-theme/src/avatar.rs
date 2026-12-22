@@ -4,8 +4,8 @@
 //! `Avatar::resolve`, `avatar_candidates`, `initials_from`, and the avatar
 //! arm of `Reveal::view`), because nothing in it is lockscreen-specific: the
 //! greeter shows one of these per listed account, and both surfaces must
-//! resolve and draw it identically (style guide §7 — config `avatar` path,
-//! else `~/.face`, else an initials disc).
+//! resolve and draw it identically: the config `avatar` path, else
+//! `~/.face`, else an initials disc.
 //!
 //! # Decoding stays with the consumer
 //!
@@ -56,7 +56,7 @@ use crate::convert::{ui_font, ColorExt};
 use crate::icon::{icon, Icon};
 use crate::style;
 
-/// §7's avatar, resolved once at boot (ported from saola-lockscreen's
+/// The user's avatar, resolved once at boot (ported from saola-lockscreen's
 /// `reveal::Avatar`).
 pub enum Avatar {
     /// A decoded image: the config `avatar` path, else `~/.face`.
@@ -89,7 +89,7 @@ impl Avatar {
     /// any real avatar file.
     pub const MAX_BYTES_DEFAULT: u64 = 16 * 1024 * 1024;
 
-    /// Resolve the avatar per §7's order: config override, then
+    /// Resolve the avatar in this order: config override, then
     /// `$HOME/.face`, then an initials disc. Called once, at boot — the
     /// lockscreen calls its original from `Lockscreen::boot`; the greeter
     /// calls this once per listed account.
@@ -99,7 +99,7 @@ impl Avatar {
     ///
     /// `home` is a parameter rather than an environment read (pass
     /// `std::env::var_os("HOME")`'s result; `None` when it is unset) so the
-    /// precedence stays unit-testable — see [`avatar_candidates`].
+    /// precedence stays unit-testable — see `avatar_candidates`.
     ///
     /// `max_bytes` bounds every candidate read (see the module's "Bounded
     /// read" section) — [`Avatar::MAX_BYTES_DEFAULT`] is the recommended
@@ -190,7 +190,7 @@ fn read_bounded(path: &Path, max_bytes: u64) -> Option<Vec<u8>> {
 }
 
 /// The ordered avatar candidates. Pure function of its inputs (`$HOME` is a
-/// parameter, not an environment read) so the §7 precedence is unit-testable
+/// parameter, not an environment read) so the precedence is unit-testable
 /// without touching the filesystem — the same discipline the lockscreen's
 /// `config_dir_from` uses, and its `avatar_candidates` before it.
 fn avatar_candidates(configured: Option<&Path>, home: Option<&Path>) -> Vec<PathBuf> {
@@ -207,7 +207,7 @@ fn avatar_candidates(configured: Option<&Path>, home: Option<&Path>) -> Vec<Path
 /// Up to two initials from a display name, uppercased.
 ///
 /// `"Jordan Dunn"` → `"JD"`; `"jordan"` → `"J"`; an empty or symbol-only
-/// name → `"?"`, because §7 wants a disc with *something* in it and a blank
+/// name → `"?"`, because the disc needs *something* in it and a blank
 /// disc reads as a rendering bug. Pure, and unit-tested below. (Ported
 /// verbatim from saola-lockscreen's `reveal::initials_from`.)
 pub fn initials_from(display_name: &str) -> String {
@@ -236,7 +236,7 @@ pub fn initials_from(display_name: &str) -> String {
 /// no way to clip a raster image to a rounded rect — a container's border
 /// radius does not clip its children — so a photo avatar renders *square*
 /// while the initials fallback is a true disc
-/// ([`style::container::disc`], ink surface).
+/// ([`style::container::disc`]).
 ///
 /// The initials are set in the UI face at the `date` type role's size (v1's
 /// `avatar_initials`, spec section 3.2), in the ground's `text.primary` —

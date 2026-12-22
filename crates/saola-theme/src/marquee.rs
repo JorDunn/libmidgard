@@ -1,4 +1,4 @@
-//! The ping-pong text marquee — style guide §5's opt-in overflow sweep.
+//! The ping-pong text marquee — style guide §6's opt-in overflow sweep.
 //!
 //! Ported from saola-panel's `modules/window_title.rs` (its `Marquee` widget
 //! plus the pure `phase_at` / `offset_at` / `window_width` helpers), which
@@ -8,7 +8,7 @@
 //! [`marquee`] reads them from [`Theme`] instead of the panel's local
 //! constants.
 //!
-//! §5's motion: dwell at the head, sweep left at the token rate until the
+//! §6's motion: dwell at the head, sweep left at the token rate until the
 //! tail is fully visible, dwell, sweep back, repeat. Translation only — no
 //! fade, no scale, no colour change, and the text never wraps.
 //!
@@ -21,14 +21,14 @@
 //!
 //! # The animation is split in two
 //!
-//! - [`phase_at`] / [`offset_at`] are pure functions of elapsed time, the
+//! - `phase_at` / `offset_at` are pure functions of elapsed time, the
 //!   overflow distance in pixels, and the two motion tokens — the whole
 //!   `DwellHead → SweepLeft → DwellTail → SweepRight → repeat` state
 //!   machine, unit-tested below without a compositor, a renderer, or a
 //!   running iced app.
 //! - [`Marquee`] measures the text with the renderer's own text stack
 //!   (`Plain<Paragraph>`, the same cache the stock `text` widget keeps),
-//!   draws it translated by [`offset_at`]'s pixels, and clips to its own
+//!   draws it translated by `offset_at`'s pixels, and clips to its own
 //!   bounds. That is what makes the sweep *pixel*-true rather than a
 //!   character-at-a-time slide: the speed token is a pixel rate, and the
 //!   only place pixels for a given string and font exist is the renderer.
@@ -55,7 +55,7 @@
 //! budget that defines "overflows", are consumer knobs (`max-chars` in the
 //! panel's config); this module just takes the budget as [`marquee`]'s
 //! `max_chars`. The other side of that gate is now shared too:
-//! [`crate::overflow::truncate`] is §5's *default* mode — cut at the budget,
+//! [`crate::overflow::truncate`] is §6's *default* mode — cut at the budget,
 //! one `…`, no motion — and this widget is the opt-in second one. Note the
 //! two budgets are not quite the same unit: `truncate` charges a wide (CJK,
 //! emoji) character two, per UAX #11, while this widget's window is a
@@ -80,13 +80,15 @@ use saola_tokens::{Marquee as MarqueeMotion, Theme, BEHAVIOUR};
 /// Matches the panel's call site: the consumer resolves the text's size and
 /// colour from the theme itself (the `bar` type role / `text.secondary`
 /// for the window title), owns the `max_chars` budget, and drives `elapsed`
-/// from its own gated tick subscription (see the module docs). The two §5
+/// from its own gated tick subscription (see the module docs). The two §6
 /// motion values — dwell and sweep rate — come from `t.motion.marquee`,
 /// which is the one reason this constructor takes a [`Theme`] at all.
 ///
 /// Under reduced motion the resolver sets `motion.marquee` to `Truncate`;
 /// the marquee then gets a sweep rate of zero, which parks it at the head
-/// of the text (no movement), clipped to its window.
+/// of the text (no movement), clipped to its window. Style guide §6 asks for
+/// truncation with `…` there, which this widget does not do yet: draw
+/// [`crate::overflow::truncate`] when `theme.reduce_motion` is set.
 ///
 /// Turn the result into an [`Element`] with `.into()`.
 pub fn marquee<'a>(
@@ -113,7 +115,7 @@ pub fn marquee<'a>(
 }
 
 /// Where the ping-pong is, as of `elapsed` into the run — the whole state
-/// machine of style guide §5, and a pure function of its arguments.
+/// machine of style guide §6, and a pure function of its arguments.
 ///
 /// `overflow_px` is how far the text has to travel: the measured width of the
 /// full text minus the width of the window it is being shown through. Zero
@@ -166,7 +168,7 @@ fn phase_at(elapsed: Duration, overflow_px: f32, dwell: Duration, speed: f32) ->
 ///
 /// This is the only number [`Marquee`]'s `draw` takes from the animation,
 /// and the only thing the state machine is *for*: the sweep is a translation
-/// and nothing else (style guide §5 — no fade, no scale, no colour change).
+/// and nothing else (style guide §6 — no fade, no scale, no colour change).
 fn offset_at(elapsed: Duration, overflow_px: f32, dwell: Duration, speed: f32) -> f32 {
     match phase_at(elapsed, overflow_px, dwell, speed) {
         Phase::DwellHead => 0.0,
@@ -176,7 +178,7 @@ fn offset_at(elapsed: Duration, overflow_px: f32, dwell: Duration, speed: f32) -
     }
 }
 
-/// One step of the §5 ping-pong. `progress` runs `0.0..1.0` across a sweep
+/// One step of the §6 ping-pong. `progress` runs `0.0..1.0` across a sweep
 /// (never reaching 1.0 — that instant is the next phase's start), which is
 /// what lets [`offset_at`] be a plain interpolation.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -222,14 +224,14 @@ fn window_width(full_width: f32, chars: usize, max_chars: usize) -> f32 {
 /// out in full and drawn translated. Construct it with [`marquee`].
 ///
 /// Teaching note (why a custom widget rather than composing stock ones):
-/// §5's sweep is specified in pixels per second, so the animation needs the
+/// §6's sweep is specified in pixels per second, so the animation needs the
 /// text's width in pixels — and text has a width only once a renderer has
 /// shaped it with a real font. iced exposes that measurement to widgets and
 /// nowhere else: [`Plain`] is the same paragraph cache the stock `text`
 /// widget keeps in its own tree state, `min_bounds()` is the measurement,
 /// and `fill_paragraph`'s `clip_bounds` is the clipping. Everything this
 /// widget adds on top is two lines — a narrower layout node, and an `x`
-/// shifted by [`offset_at`].
+/// shifted by `offset_at`.
 pub struct Marquee<'a> {
     /// The whole text, uncut — the cap becomes the window's width, not a
     /// slice of the string.
@@ -333,7 +335,7 @@ where
     ///
     /// `clip_bounds` is the mechanism the renderer already uses for scrolled
     /// and overflowing text, so the tail (and, mid-sweep, the head) is simply
-    /// not rasterized outside the window — no fade at the edges, which §5
+    /// not rasterized outside the window — no fade at the edges, which §6
     /// forbids anyway.
     fn draw(
         &self,
@@ -387,7 +389,7 @@ where
 mod tests {
     use super::*;
 
-    /// The §5 values the tests below spell out in whole seconds. Pinned
+    /// The §6 values the tests below spell out in whole seconds. Pinned
     /// against the tokens by [`the_tokens_are_the_section_5_values`], so the
     /// timelines stay readable without silently drifting from the theme.
     const DWELL: Duration = Duration::from_secs(2);
@@ -487,17 +489,17 @@ mod tests {
 
     // -- the state machine -------------------------------------------------
 
-    /// 48 px of travel is exactly 2 s of sweep at the §5 rate, which makes
+    /// 48 px of travel is exactly 2 s of sweep at the §6 rate, which makes
     /// every boundary in the cycle a whole second: dwell 0–2, sweep 2–4,
     /// dwell 4–6, sweep back 6–8.
     const TRAVEL: f32 = 48.0;
 
-    /// [`phase_at`] at the §5 token values.
+    /// [`phase_at`] at the §6 token values.
     fn phase(elapsed: Duration, overflow_px: f32) -> Phase {
         phase_at(elapsed, overflow_px, DWELL, SPEED)
     }
 
-    /// [`offset_at`] at the §5 token values.
+    /// [`offset_at`] at the §6 token values.
     fn offset(elapsed: Duration, overflow_px: f32) -> f32 {
         offset_at(elapsed, overflow_px, DWELL, SPEED)
     }
@@ -558,7 +560,7 @@ mod tests {
     fn the_offset_never_leaves_the_travel_and_the_sweeps_are_linear() {
         // Sampled at the consumer's frame rate across two full cycles: the
         // text is never pulled past either end, and each sweep advances by
-        // the same distance every frame (linear, per §5 — no easing
+        // the same distance every frame (linear, per §6 — no easing
         // anywhere).
         let mut previous = 0.0f32;
         let mut elapsed = Duration::ZERO;

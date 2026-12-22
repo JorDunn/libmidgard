@@ -29,16 +29,21 @@
 //! the pure animation math over the theme's motion (progress
 //! fractions, the toast envelope, the breathing curve) in [`motion`], the
 //! shared Lucide icon set (assets, [`icon::Icon`], the glyph ladders) in
-//! [`icon`], the token bridge for `canvas::Program` drawing (where
+//! [`mod@icon`], the token bridge for `canvas::Program` drawing (where
 //! iced styles can't reach at all) in [`canvas`], the shared window
 //! chrome for ordinary decorationless toplevels (header, frame, resize
-//! grips, the transparent clear color) in [`chrome`], the §7 avatar
+//! grips, the transparent clear color) in [`chrome`], the avatar
 //! composite (photo resolution, initials fallback, the disc view) in
-//! [`avatar`], the §5 ping-pong text marquee in [`marquee`], the §5/§7
+//! [`avatar`], the ping-pong text marquee in [`marquee`], the
 //! default text-overflow mode (the East-Asian-Width-aware cap with a single
-//! `…`) in [`overflow`], and the §7 indeterminate progress rule (a `canvas`-drawn
+//! `…`) in [`overflow`], and the indeterminate progress rule (a `canvas`-drawn
 //! ping-pong sweep, the marquee's sibling for a boot/splash countdown) in
 //! [`indeterminate`].
+//!
+//! The design rules these follow are in `design/SAOLA-STYLE-GUIDE.md`.
+//! With the `live` feature, `saola_theme::live` follows the theme selection
+//! (`theme.toml`) and the system color scheme, so an app restyles without a
+//! restart.
 
 pub mod avatar;
 pub mod canvas;

@@ -35,9 +35,9 @@ pub fn fraction(elapsed: Duration, duration_ms: u32) -> f32 {
 /// Cubic ease-out: `1 - (1 - f)^3`. Input is clamped to `0.0..=1.0` first, so
 /// a caller can feed it a raw [`fraction`] result without a separate clamp.
 ///
-/// Style guide §5 (line ~305) specifies the toast entrance as `ease-out`;
-/// this is that curve, keyed to `design/saola-tokens.json`'s
-/// `notification.slideIn.easing`. It starts fast and settles into place,
+/// Both built-in themes ask for `ease-out` on the toast entrance
+/// (`motion.toast_in`, style guide "Type, geometry and motion of both
+/// themes"); this is that curve. It starts fast and settles into place,
 /// the opposite feel of `ease-in` — appropriate for something arriving on
 /// screen rather than leaving it.
 pub fn ease_out(f: f32) -> f32 {
@@ -45,7 +45,7 @@ pub fn ease_out(f: f32) -> f32 {
     1.0 - (1.0 - f).powi(3)
 }
 
-/// A toast's opacity at `elapsed`: the style guide §5 three-phase envelope —
+/// A toast's opacity at `elapsed`: the style guide §6 three-phase envelope —
 /// fade in over `motion.toast_in`, hold at `1.0` for `BEHAVIOUR.toast_idle`,
 /// fade out over `motion.toast_out`, then stay at `0.0` (the consumer
 /// removes the toast at [`toast_total`]; a straggling frame after that
@@ -66,8 +66,9 @@ pub fn toast_alpha(t: &Theme, elapsed: Duration) -> f32 {
 /// one — a `Notify` call carries its own `expire_timeout`, and that value,
 /// not the theme's default, is the rest span this function should be fed.
 ///
-/// The entrance eases out ([`ease_out`]); the exit stays linear (style
-/// guide §5, line ~307: "fade to 0, linear").
+/// The entrance eases out ([`ease_out`]) and the exit is linear. Style guide
+/// §6 asks for the easing of `motion.toast_in` and `motion.toast_out`; this
+/// function does not read either easing yet.
 pub fn toast_alpha_over(t: &Theme, rest_ms: u32, elapsed: Duration) -> f32 {
     let in_dur = Duration::from_millis(t.motion.toast_in.duration.into());
     let idle_dur = Duration::from_millis(rest_ms.into());
@@ -82,17 +83,19 @@ pub fn toast_alpha_over(t: &Theme, rest_ms: u32, elapsed: Duration) -> f32 {
     }
 }
 
-/// A toast's life-rule fraction at `elapsed`: the style guide §6 lifetime
+/// A toast's life-rule fraction at `elapsed`: the lifetime
 /// countdown, shaped from the same phase boundaries as [`toast_alpha`] but
 /// inverted for "remaining life" instead of "opacity" — `1.0` (full) while
 /// the toast is still arriving (`motion.toast_in`; nothing to count down
 /// yet), draining linearly to `0.0` across `BEHAVIOUR.toast_idle` (the
 /// countdown proper — the fraction of visible time left), then staying at
 /// `0.0` through `motion.toast_out` (the toast is already expired and
-/// fading away, so the rule has nothing left to show — consistent with
-/// [`crate::style::container::card_urgent`]'s "a terracotta ring and no
-/// life rule": a card that never counts down never needs this function
-/// either).
+/// fading away, so the rule has nothing left to show). An urgent card
+/// (style guide §8) has a ring and no life rule, so it never needs this
+/// function.
+///
+/// Style guide §6 asks for the rule to drain over the whole life. This
+/// function does not do that yet: it drains during the rest only.
 ///
 /// Pair the result with [`crate::style::notification::life_rule`] as an
 /// iced `progress_bar`'s `value` (range `0.0..=1.0`): the bar drains from

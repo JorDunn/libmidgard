@@ -19,6 +19,10 @@ pub struct Sizes {
     /// [`Sizes::shell_edge_gap`] instead — the two happen to share a value
     /// today, but `panel_margin_islands` names the panel's margin, not a
     /// generic one, and live consumers already read it under that name.
+    ///
+    /// Style guide §5 ("Panel margins") asks for 20 at the sides and 18 at
+    /// the top in both panel styles. This value is still 26; use
+    /// [`Sizes::panel_margin_ledger`] and `panel_margin_ledger_top`.
     pub panel_margin_islands: f32,
     pub panel_margin_ledger: f32,
     /// Gap between free-standing chrome surfaces: panel islands over the
@@ -33,7 +37,7 @@ pub struct Sizes {
     pub pill_max_width: f32,
     /// Minimap dash geometry: the panel's centre module maps the niri column
     /// strip as one dash per column. A rest dash is a **round dot** (width
-    /// equals `dash_height`, so `radii.pill` closes it into a circle); the
+    /// equals `dash_height`, so `radius.indicator` closes it into a circle); the
     /// focused one keeps that height but is about twice as wide (per concept
     /// listing 2a — corrected from an earlier thin-rule geometry, Jordan's
     /// decision 2026-07-31); off-screen columns are narrower stubs at each
@@ -45,16 +49,16 @@ pub struct Sizes {
     pub dash_gap: f32,
     pub popover_top: f32,
     /// Inset of a shell surface from the screen edge it hugs — popovers,
-    /// toasts and the notification centre (style guide §6, "26px from the
-    /// relevant edge"). See [`Sizes::panel_margin_islands`] for the panel's
-    /// own, differently-named, margin.
+    /// toasts and the notification centre (style guide §5). See
+    /// [`Sizes::panel_margin_islands`] for the panel's own, differently-named,
+    /// margin.
     pub shell_edge_gap: f32,
     pub popover_width: f32,
-    /// Content padding inside a popover panel (spec §6: "20–22px padding").
+    /// Content padding inside a popover panel (style guide §8 "Popovers").
     pub popover_padding: f32,
     pub notification_centre_width: f32,
     /// Outer padding of the notification centre surface — the canonical
-    /// centre rhythm (style guide §6), so a second consumer of the same
+    /// centre rhythm (style guide §8), so a second consumer of the same
     /// shape (a panel indicator popover, a settings preview) composes it
     /// identically instead of reinventing the number.
     pub notification_centre_padding: f32,
@@ -108,7 +112,7 @@ pub struct Sizes {
     pub list_row_touch: f32,
     /// Height of a bar-shaped hit target: the segmented control, and a title
     /// or header band such as the notification centre's header row (style
-    /// guide §6). Two pixels taller than [`Sizes::list_row`], on purpose — it
+    /// guide §5). Two pixels taller than [`Sizes::list_row`], on purpose — it
     /// is a control band, not a list row.
     pub hit_target_bar: f32,
     pub hit_target_touch: f32,
@@ -156,10 +160,10 @@ pub struct Sizes {
     pub dialog_width: f32,
     /// Thickness of a progress bar (saola-files).
     pub progress_girth: f32,
-    /// Icon tile inside a notification card (style guide §6; saola-capture's
+    /// Icon tile inside a notification card (style guide §8; saola-capture's
     /// toast).
     pub icon_tile: f32,
-    /// Notification card lifetime rule thickness (style guide §6;
+    /// Notification card lifetime rule thickness (style guide §8;
     /// saola-capture's toast).
     pub life_rule: f32,
     /// Lock/greeter avatar circle diameter (saola-lockscreen).
@@ -171,12 +175,10 @@ pub struct Sizes {
     /// — it is a theme judgement, not a measurement; correct it here if a
     /// greeter mock lands.
     pub avatar_glyph: f32,
-    /// Lock/greeter password field height. `design/saola-tokens.json` has no
-    /// entry for this token — it was minted from consumer recon, not the
-    /// JSON — so the authoritative value is the style guide's stated range,
-    /// 60–64 px; `62.0` (the midpoint) is what's set below. saola-lockscreen
-    /// shipped a field 68 px tall, overshooting that range; it should adopt
-    /// this token rather than keep its own constant. See
+    /// Lock/greeter password field height (style guide §8 "Text fields").
+    /// `62.0` is the midpoint of the v1 guide's 60–64 px range.
+    /// saola-lockscreen shipped a field 68 px tall; it should adopt this
+    /// token rather than keep its own constant. See
     /// `saola_theme::style::text_input::prompt`'s docs for the intended
     /// pairing.
     pub field_lock: f32,
@@ -221,9 +223,9 @@ pub struct Sizes {
     /// Maximum total travel for a touch on the edge strip to count as a tap
     /// (`design/TOUCH.md`). Must stay below [`Sizes::swipe_threshold`].
     pub tap_tolerance: f32,
-    /// Compositor blur radius behind the launcher scrim (style guide §2:
-    /// "Launcher open | `rgba(12,10,0,0.52)` + 4px blur"), in logical
-    /// pixels. Paired with `color.scrim.launcher` (`Scrim::launcher`).
+    /// Compositor blur radius behind the launcher scrim (style guide §7
+    /// "Scrims over the wallpaper"), in logical pixels. Paired with
+    /// `scrim.launcher` (`Scrim::launcher`).
     ///
     /// iced 0.14 cannot blur content behind a window — there is no
     /// `backdrop-filter` equivalent in `container::Style` — so this is pure
@@ -232,12 +234,11 @@ pub struct Sizes {
     /// [`Sizes::scrim_blur_modal`] for the fullest statement of this note.
     pub scrim_blur_launcher: f32,
     /// Compositor blur radius behind the workspace-overview scrim (style
-    /// guide §2: "Overview | `rgba(12,10,0,0.55)` + 6px blur"). Same
+    /// guide §7). Same
     /// out-of-scope-for-iced note as [`Sizes::scrim_blur_modal`].
     pub scrim_blur_overview: f32,
     /// Compositor blur radius behind a modal dialog's backdrop (style guide
-    /// §2: "Modal dialog backdrop | `rgba(12,10,0,0.62)` + 7px blur").
-    /// Paired with `color.scrim.modal` (`Scrim::modal`) —
+    /// §7). Paired with `scrim.modal` (`Scrim::modal`) —
     /// `saola_theme::style::dialog` documents the full assembly recipe.
     ///
     /// **iced 0.14 cannot blur content behind a window**: there is no

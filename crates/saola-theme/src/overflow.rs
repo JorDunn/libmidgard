@@ -1,10 +1,10 @@
-//! Text overflow — style guide §5/§7's **default** mode, the width cap.
+//! Text overflow — style guide §6 and §7's **default** mode, the width cap.
 //!
 //! The style guide gives text that does not fit exactly two treatments. This
 //! module is the first and the default: [`truncate`] cuts at a width budget
 //! and ends the string in a single `…`, with no motion at all. The second is
 //! the opt-in ping-pong sweep in [`crate::marquee`], enabled only by explicit
-//! configuration (§5, "The window-title marquee — opt-in, exact"). Any
+//! configuration (§6, "The window-title marquee"). Any
 //! surface that has to shorten a label — a panel's focused window title, a
 //! file manager's grid label — reaches for this one unless its consumer asked
 //! for motion.
@@ -12,7 +12,7 @@
 //! [`unit_budget`] is the other half of the pair: it turns the pixels a
 //! surface actually has into the width budget [`truncate`] spends, using the
 //! design language's one calibration for that conversion
-//! ([`AVG_ADVANCE_EM`]). It lives here so grid tiles, list rows and every
+//! (`AVG_ADVANCE_EM`). It lives here so grid tiles, list rows and every
 //! future §7 surface share a single number instead of each re-deriving one.
 //!
 //! Ported from saola-panel's private `truncate` in
@@ -22,11 +22,11 @@
 //!
 //! # The limit is width units, and that is on purpose
 //!
-//! §7: "The limit is measured in characters, not pixels — approximate under
-//! a proportional face, but it is the knob a human can reason about." The
-//! budget here is that same human knob, counted in **width units**: roughly
+//! §7: "The limit counts characters, not pixels, so it is approximate in a
+//! proportional face." A character count is a knob a human can reason
+//! about. The budget here is that knob, counted in **width units**: roughly
 //! N narrow characters, or N/2 wide ones. An `m` and an `l` are still not the
-//! same width, so a 50-unit cap is not a 50-column cap; the guide blesses
+//! same width, so a 50-unit cap is not a 50-column cap; the guide accepts
 //! that approximation rather than making every consumer measure glyphs.
 //! Widgets that genuinely need pixels (the marquee, which sweeps at a pixel
 //! rate) measure with the renderer instead.
@@ -68,7 +68,7 @@
 
 use unicode_width::UnicodeWidthChar;
 
-/// The one glyph the style guide allows for elided text: U+2026, a single
+/// The one glyph the style guide (§6) uses for elided text: U+2026, a single
 /// character, never three periods (which would cost three of the budget and
 /// kern like a typo). It is East-Asian-Width Narrow, so it costs exactly one
 /// unit — the reservation below depends on that.
@@ -88,7 +88,7 @@ fn width_units(ch: char) -> usize {
 
 /// Caps `s` at `max_units` **width units** (see the module docs: a narrow
 /// character costs 1, a wide/fullwidth one 2), ending in a single
-/// [`ELLIPSIS`] when anything was cut.
+/// `ELLIPSIS` when anything was cut.
 ///
 /// Three things are deliberate:
 ///
@@ -179,9 +179,8 @@ pub fn truncate(s: &str, max_units: usize) -> String {
 /// an average narrow advance, so pixels divided by it are units.
 ///
 /// An approximation, deliberately: the face is proportional, so an `m` and
-/// an `l` are nowhere near this same width — but the style guide (§7) asks
-/// for a limit "measured in characters, not pixels … approximate under a
-/// proportional face", and a consumer's `view()` cannot measure a string
+/// an `l` are nowhere near this same width — but the style guide (§7) gives
+/// a limit that "counts characters, not pixels", and a consumer's `view()` cannot measure a string
 /// before layout runs anyway. 0.55 em is the usual ballpark for a humanist
 /// sans at mixed-case text, and it has been checked on screen against the
 /// shipped tokens: e.g. a 96 px box at 12.5 px secondary text yields 13
@@ -201,14 +200,14 @@ pub fn truncate(s: &str, max_units: usize) -> String {
 /// clipped to one line, never wrapped into the next row's height), and the
 /// gap tokens between neighbouring labels, which give an over-average string
 /// somewhere to lean without touching its neighbour. Removing even that
-/// residue would mean measuring with the renderer, which §7 explicitly
-/// declines to ask consumers to do.
+/// residue would mean measuring with the renderer, which a consumer's
+/// `view()` cannot do.
 const AVG_ADVANCE_EM: f32 = 0.55;
 
 /// How many **width units** of text fit in `available_px` at `font_px`, the
 /// canonical pixel → budget conversion for §7 labels.
 ///
-/// A unit is one average narrow advance ([`AVG_ADVANCE_EM`]): one per
+/// A unit is one average narrow advance (`AVG_ADVANCE_EM`): one per
 /// narrow character, two per UAX #11 Wide/Fullwidth one. That is exactly the
 /// currency [`truncate`] spends, so the two pair directly — derive the
 /// budget from tokens here, hand it to `truncate` there, and a token change

@@ -3,10 +3,11 @@
 //! `slider::Status` is `Active | Hovered | Dragged` — no `Disabled` variant
 //! exists in iced 0.14 (a slider with no `on_change` still reports one of
 //! these three). The rail is two backgrounds side by side: the filled
-//! portion (how far the value has traveled — terracotta, "on/selected/live")
-//! and the unfilled portion, which per the design language reads the
-//! surface's `track` role. The handle is a small ivory disc with an accent
-//! ring so it reads clearly on either fill.
+//! portion (how far the value has traveled, in `interaction.active`) and
+//! the unfilled portion, in `fill.track`. The handle is a small disc in
+//! `interaction.on_active` with an `active` ring, so it reads clearly on
+//! either fill. Style guide §8 asks for `radius.knob` on the handle; this
+//! module does not read it yet, and the handle is always a circle.
 
 use iced::widget::slider::{Handle, HandleShape, Rail, Status, Style};
 use iced::{Background, Border, Color};
@@ -15,8 +16,8 @@ use saola_tokens::Theme;
 
 use crate::convert::ColorExt;
 
-/// Styles [`slider`](iced::widget::slider) *and*
-/// [`vertical_slider`](iced::widget::vertical_slider) — `iced_widget`'s
+/// Styles [`slider`](iced::widget::slider()) *and*
+/// [`vertical_slider`](iced::widget::vertical_slider()) — `iced_widget`'s
 /// `vertical_slider` module re-exports the horizontal module's `Catalog`,
 /// `Status`, and `Style` verbatim (`pub use crate::slider::{Catalog,
 /// Handle, HandleShape, Status, Style, StyleFn, default};` in

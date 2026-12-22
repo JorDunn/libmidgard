@@ -1,4 +1,4 @@
-//! Combo-box style: [`field`] for the text input half, [`menu`] for the
+//! Combo-box style: [`field`] for the text input half, [`menu()`] for the
 //! dropdown overlay — `.input_style(...)` and `.menu_style(...)` on the
 //! widget, respectively.
 //!

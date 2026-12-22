@@ -112,6 +112,9 @@ fn border(color: Color, width: f32, radius: f32) -> Border {
 
 /// A text field at rest — the default look a Saola text input has (there is
 /// no "active/selected" text input, unlike buttons and toggles).
+///
+/// It fills with `control.rest`. Style guide §8 asks for a subtle fill
+/// (`fill.subtle`); this helper does not do that yet.
 pub fn rest(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + Clone {
     field(control_fill(t, cx), t, false)
 }
@@ -125,7 +128,7 @@ pub fn rejected(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style
     field(control_fill(t, cx), t, true)
 }
 
-/// A prompt field — the lock screen's password input (style guide §7), and
+/// A prompt field — the lock screen's password input (style guide §8), and
 /// any other lone field sitting on a scrim rather than in a form. Same
 /// borders and state progression as [`rest`], over the quiet `fill.subtle`
 /// recess with `text.primary` value text.
@@ -172,7 +175,7 @@ fn field(f: Fill, t: &Theme, rejected: bool) -> impl Fn(&iced::Theme, Status) ->
     }
 }
 
-/// The search field's style (style guide §6 "Text field": subtle fill,
+/// The search field's style (style guide §8 "Text fields": subtle fill,
 /// focus ring) — the chrome of [`crate::widget::search_field`], where the
 /// `text_input` spans the whole shape (glyph and clear button are layered
 /// over its padding), so the ring drawn here surrounds the entire

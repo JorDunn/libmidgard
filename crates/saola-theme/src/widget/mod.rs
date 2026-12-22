@@ -140,8 +140,8 @@ fn clamp_fraction(used_fraction: f32) -> f32 {
 
 /// A static capacity meter (disk usage, quota): the [`progress_rule`] shape
 /// at `sizes.progress_girth`, but with a **neutral** fill
-/// ([`style::progress::meter`]) — terracotta means on/selected/live, and a
-/// capacity readout is none of those (style guide §1). Not animated.
+/// ([`style::progress::meter`]) — `active` means on or live, and "how full"
+/// is not a live state (style guide §8). Not animated.
 ///
 /// `used_fraction` is clamped to `0.0..=1.0`; `NaN` renders empty. The bar
 /// fills the available width, so give it a fixed-width container when it
@@ -198,8 +198,8 @@ pub fn list_row_container<'a, M: 'a>(
 
 /// The bar-row envelope: the `sizes.hit_target_bar`-tall twin of
 /// [`list_row_container`], for a band that is a control row rather than a
-/// list row — the notification centre's header row (style guide §6: "It is
-/// `sizes.hit_target_bar` tall"), or any title band that sits above a list.
+/// list row — the notification centre's header row (style guide §8), or any
+/// title band that sits above a list.
 /// Two pixels taller than a list row, on purpose. Pure geometry, like its
 /// twin: no `Chrome`, paints nothing.
 pub fn bar_row_container<'a, M: 'a>(
@@ -485,7 +485,7 @@ pub fn dot<'a, M: 'a>(
 // Buttons
 // ---------------------------------------------------------------------------
 
-/// A text pill button: [`style::button::emphasis`] (terracotta when
+/// A text pill button: [`style::button::emphasis`] (`interaction.active` when
 /// `emphasized`, the rest recipe for `s`/`c` otherwise) at fixed
 /// `sizes.hit_target_bar` height, label centered via [`centered`],
 /// horizontal padding from `PADDINGS.pill_button`. Vertical padding is zero
@@ -640,14 +640,14 @@ pub fn hover_pill<'a, M: Clone + 'a>(
 
 /// One row in a menu (tray menu, context menu): an optional leading glyph
 /// at `sizes.icon_menu`, a body-sized label, `PADDINGS.strip` padding, full
-/// width, styled [`style::button::menu_row`] (quiet at rest, full terracotta
-/// with an ivory label on hover — hover is the selection preview).
+/// width, styled [`style::button::menu_row`] (quiet at rest, the selection
+/// colors on hover — hover is the selection preview).
 ///
 /// `enabled` is derived from `on_press.is_some()` — exactly the distinction
 /// `style::button::menu_row` documents: a button without `.on_press` reports
 /// `Status::Disabled`, so the style's `enabled` flag (not the status) picks
 /// the resting label color. The **label** rides the button style's per-status
-/// text color (rest → hover ivory swap included); the **glyph** cannot
+/// text color (rest → hover swap included); the **glyph** cannot
 /// (workaround #3), so the caller picks `tint` — [`role`]`(t, s,
 /// Emphasis::Rest)` for an ordinary item, `Emphasis::Disabled` for a dead
 /// one, matching what the label will do at rest. (Promoted from saola-files
@@ -683,7 +683,7 @@ pub fn menu_row<'a, M: Clone + 'a>(
 // Breadcrumb trail
 // ---------------------------------------------------------------------------
 
-/// A file-picker breadcrumb trail (style guide §7): one
+/// A file-picker breadcrumb trail (style guide §8): one
 /// [`style::button::breadcrumb`] pill per crumb with `PADDINGS.breadcrumb`
 /// applied — the padding a button *style* closure can't set, same gap this
 /// crate's other token-plus-style pairings close (`life_rule`/`icon_tile`'s
@@ -691,11 +691,8 @@ pub fn menu_row<'a, M: Clone + 'a>(
 /// `sizes.icon_bar`-sized [`Icon::ChevronRight`] glyph in the ground's
 /// `text.placeholder` role (v1's `quaternary`).
 ///
-/// The separator is traced from the concepts' file-picker row (`9f File
-/// picker ink`'s `crumbsInk` list): each segment is followed by an `#i-chev`
-/// glyph — Lucide's `chevron-right`, unrotated — stroked at `rgba(*, .35)`,
-/// which lands almost exactly on the placeholder step in Classic (`.40` on
-/// ink, `.45` on paper) rather than any other role on the ladder.
+/// The separator follows the concept mockup's file-picker row: a chevron,
+/// unrotated, at the faintest text step that still reads.
 ///
 /// A crumb's `on_press` doubles as "is this the current folder?" — `None`
 /// marks the current crumb, mirroring [`menu_row`]'s "enabled derived from
@@ -716,7 +713,7 @@ pub fn menu_row<'a, M: Clone + 'a>(
 /// ## The width budget
 ///
 /// A path is unbounded but the toolbar it sits in is not, so the trail is a
-/// horizontal [`iced::widget::scrollable`] anchored to its **end**
+/// horizontal [`iced::widget::scrollable()`] anchored to its **end**
 /// ([`Anchor::End`], set via `anchor_x`): the viewport sticks to the trailing
 /// crumb — the folder you are actually in — and it is the *front* of the path
 /// that slides out of view as the trail deepens. That is the right end to
@@ -800,8 +797,7 @@ where
 // ---------------------------------------------------------------------------
 
 /// One item in a bare-icon menu — the power/boot menu's shape (style guide
-/// §6, captioned "bare icons on the panel — ivory at 55% at rest, full
-/// terracotta when hovered or selected"): the glyph at `sizes.icon_bare`,
+/// §8): the glyph at `sizes.icon_bare`,
 /// tinted `text.tertiary` at rest and [`Emphasis::Live`]'s
 /// `interaction.accent_text` (the same tint every other "on/selected"
 /// status glyph in this crate uses) when `hovered`. Reusing [`role`]/[`Emphasis`] here — rather than a new tint
@@ -816,13 +812,17 @@ where
 /// [`crate::style::button::selection_tile`]'s grid-tile geometry already
 /// uses — holding the label only when `hovered`, empty otherwise. Every
 /// item reserves the *same* height regardless of its own hover state, which
-/// is the point: the concepts caption this "one shared label" specifically
-/// so the row's height never shifts as different items hover in and out.
+/// is the point: the row's height never shifts as different items hover in
+/// and out.
+///
+/// Style guide §8 differs in three ways, and this constructor does not do
+/// them yet: a hovered icon should be `interaction.active`, one shared label
+/// should sit below the row, and each target should be 84 px.
 ///
 /// The outer button paints nothing at any state
 /// ([`style::button::bare_icon`]) — "icons directly on the surface" means
 /// no pill, no fill, ever; the glyph and its label carry the whole hover
-/// signal. These menus live on shell scrims (style guide §6), so callers
+/// signal. These menus live on the shell (style guide §7), so callers
 /// pass [`Chrome::Shell`].
 pub fn bare_icon_item<'a, M: Clone + 'a>(
     t: &Theme,
@@ -877,7 +877,7 @@ fn segment_height(t: &Theme) -> f32 {
 
 /// A closed-set selector: a row of pill segments over a
 /// [`style::segmented::track`], one [`style::segmented::segment`] per
-/// option, the selected one lit terracotta. `secondary`-sized labels,
+/// option, the selected one in `interaction.selection`. `secondary`-sized labels,
 /// centered per segment (the [`centered`]-style sandwich inlined, because
 /// each segment also centers horizontally); `sizes.island_gap` horizontal
 /// padding per segment; `sizes.track_inset` as the track's own padding
@@ -892,7 +892,7 @@ fn segment_height(t: &Theme) -> f32 {
 /// `on_select: Fn(T) -> M` here is the refactor its doc comment priced out).
 /// One deliberate change from those twins: they gave each *segment*
 /// `hit_target_bar` height, making the padded track 48 px tall; here the
-/// track totals `hit_target_bar` exactly ([`segment_height`]), so the
+/// track totals `hit_target_bar` exactly (`segment_height`), so the
 /// control sits at standard control height next to a [`pill_button`].
 ///
 /// `on_select` is a plain `Fn` called once per option to build that
@@ -958,14 +958,14 @@ fn segment_tint(t: &Theme, cx: Chrome, is_selected: bool) -> iced::Color {
 }
 
 /// [`segmented_row`]'s icon-only sibling: the same track-and-segments
-/// assembly (same [`segment_height`], `sizes.track_inset` padding,
+/// assembly (same `segment_height`, `sizes.track_inset` padding,
 /// `sizes.island_gap` per-segment padding, [`style::segmented`] styles)
 /// with a `sizes.icon_row` glyph per segment instead of a label — the
 /// list/grid view-switcher shape ([`Icon::List`] | [`Icon::LayoutGrid`]).
 ///
 /// Unlike [`icon_button`], the tint is *not* the caller's job: a segment's
 /// content color is fully determined by `is_selected`, the surface, and the
-/// chrome, all of which this constructor already knows, so [`segment_tint`]
+/// chrome, all of which this constructor already knows, so `segment_tint`
 /// computes it internally. Baking the tint is safe here — workaround #3
 /// (an `Svg` can't follow the button's live `Status`) costs nothing,
 /// because [`style::segmented::segment`] keeps its label color constant
@@ -1019,22 +1019,21 @@ where
 // Search field
 // ---------------------------------------------------------------------------
 
-/// A search field: a 38 px pill text field (`sizes.list_row`, the style
-/// guide's 38 px field height) with a leading glyph at `sizes.icon_row` and
+/// A search field: a 38 px text field at `radius.control` (`sizes.list_row`,
+/// style guide §8 "Text fields") with a leading glyph at `sizes.icon_row` and
 /// a clear button (`Icon::X`) that exists only while `value` is non-empty
-/// (style guide §4 "Icon in menus and rows", §6 "Text field"; look from
-/// [`style::text_input::search`]: subtle fill, fill step on hover, 2 px
-/// terracotta ring on focus).
+/// (look from [`style::text_input::search`]: subtle fill, fill step on
+/// hover, the `interaction.focus` ring on focus).
 ///
-/// **How the ring surrounds the whole pill.** iced's `text_input` paints its
+/// **How the ring surrounds the whole shape.** iced's `text_input` paints its
 /// own background and border over its full bounds but has no slot for a
 /// button, and its `icon` option is a single font glyph, not a widget. So
-/// the `text_input` itself spans the entire pill — its left/right padding
+/// the `text_input` itself spans the entire shape — its left/right padding
 /// reserves room for the glyph and clear button — and the glyph and clear
 /// button are *layered over that padding* with `stack!`. The fill, hover
 /// step and focus ring are therefore the input's own style, and they
 /// surround glyph, input and clear button alike. (The alternative — an
-/// outer container drawing the pill around a borderless input — cannot see
+/// outer container drawing the shape around a borderless input — cannot see
 /// the input's focus state, so the ring could not be drawn.)
 ///
 /// **The clear button captures its own press.** It sits above the input in
@@ -1098,7 +1097,7 @@ pub fn search_field<'a, M: Clone + 'a>(
     )
 }
 
-/// The disabled [`search_field`]: the same pill with no `on_input` (iced
+/// The disabled [`search_field`]: the same field with no `on_input` (iced
 /// reports `Status::Disabled`), dimmed glyph and text, the resting fill
 /// kept ([`style::text_input::search`]'s no-jump rule), and **no clear
 /// button** — a field you cannot edit has nothing to clear.
@@ -1208,7 +1207,7 @@ fn search_field_inner<'a, M: Clone + 'a>(
 // Notification centre
 // ---------------------------------------------------------------------------
 
-/// The notification-centre group-header row (style guide §6: the centre is
+/// The notification-centre group-header row (style guide §8: the centre is
 /// `sizes.notification_centre_width` wide, grouped by app, collapsible
 /// groups): the app name in the [`text::label`] role, an unread-count
 /// [`style::container::chip`] (omitted when `count` is zero — a header with
@@ -1232,7 +1231,7 @@ fn search_field_inner<'a, M: Clone + 'a>(
 /// rotation keeps the glyph's own layout box unrotated, so it doesn't
 /// nudge the row's height or the chip's position as it turns.
 ///
-/// The notification centre lives on the shell layer (style guide §6), so
+/// The notification centre lives on the shell (style guide §7), so
 /// callers pass [`Chrome::Shell`].
 ///
 /// `on_toggle: None` renders the disabled look and captures nothing — the
@@ -1310,7 +1309,7 @@ pub enum Emphasis {
     /// `modules::media::glyph_color`'s note.
     Live,
     /// Present and fine — full-emphasis `text.primary`. "Connected" is a resting
-    /// state, never a terracotta one (saola-panel `bluetooth`/`network`
+    /// state, never a live one (saola-panel `bluetooth`/`network`
     /// module docs).
     Rest,
     /// Present but muted / off / idle — `text.secondary`.
@@ -1402,7 +1401,7 @@ mod tests {
     }
 
     /// [`bar_row_container`] is [`list_row_container`]'s `hit_target_bar`-tall
-    /// twin — two pixels taller than `list_row`, on purpose (style guide §6).
+    /// twin — two pixels taller than `list_row`, on purpose (style guide §5).
     #[test]
     fn bar_row_container_is_two_px_taller_than_list_row() {
         let t = Theme::default();

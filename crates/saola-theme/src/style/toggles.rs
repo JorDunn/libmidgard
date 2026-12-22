@@ -1,6 +1,6 @@
 //! Toggle styles: [`checkbox`] and [`toggler`].
 //!
-//! Both follow the one rule literally: **off = a control at rest**
+//! Both draw the same split: **off = a control at rest**
 //! (`control.rest`, hovering to `control.rest_hover`, with
 //! `control.rest_text` content), **on = `interaction.active`** (hovering to
 //! `active_hover`, with `on_active` content), the same as
@@ -15,10 +15,14 @@
 //! filled and draw none). The checkbox sits at `radius.checkbox`, the
 //! toggler at `radius.control`.
 //!
-//! The "content on a fill" half of the one rule governs the small elements
-//! each widget draws on top of its fill: a checkbox's check-mark glyph and a
-//! toggler's knob take the rest label on the rest fill and `on_active` on
-//! the active fill — exactly like a button's label.
+//! The small elements each widget draws on top of its fill, a checkbox's
+//! check-mark glyph and a toggler's knob, take the rest label on the rest
+//! fill and `on_active` on the active fill — exactly like a button's label.
+//!
+//! Style guide §8 differs for the off state and the knob. These helpers do
+//! not do this yet: an off toggle track should be `fill.track`, an off
+//! checkbox should be transparent with a ring, and the knob should take
+//! `radius.knob`. Classic (§13) also keeps the knob ivory in both states.
 
 // `iced::widget::checkbox`/`toggler` name both a module (Status/Style live
 // there) *and*, via iced's helper functions, a value in the widget

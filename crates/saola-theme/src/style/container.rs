@@ -558,10 +558,10 @@ pub fn chip(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
     move |_| filled(background, text, radius)
 }
 
-/// The §6 notification card at `alpha` opacity: `surface.raised` at
-/// `radius.card` with `text.primary`, outlined and shadowed by the ground's
-/// `overlay` elevation level, with every color — the shadow's included —
-/// alpha-scaled by `alpha`.
+/// The notification card (style guide §8) at `alpha` opacity:
+/// `surface.raised` at `radius.card` with `text.primary`, outlined and
+/// shadowed by the ground's `overlay` elevation level, with every color —
+/// the shadow's included — alpha-scaled by `alpha`.
 ///
 /// The scaling exists because iced 0.14 has no subtree opacity: a toast
 /// fading in or out must scale the alpha of every color it paints. Content
@@ -591,7 +591,7 @@ pub fn notification_card(
     }
 }
 
-/// The §6 **urgent** notification card at `alpha` opacity:
+/// The **urgent** notification card (style guide §8) at `alpha` opacity:
 /// [`notification_card`]'s exact recipe plus the accent ring
 /// ([`super::accent_ring`]), ring color scaled by `alpha` too.
 ///

@@ -29,12 +29,12 @@
 //!   launches the app — the press *is* the selection.
 //! - [`menu_row`] — a menu option: quiet at rest, the selection the moment
 //!   it is hovered ("hover is the selection preview").
-//! - [`breadcrumb`] — a file-picker path segment (style guide §7): quiet
+//! - [`breadcrumb`] — a file-picker path segment (style guide §8): quiet
 //!   (`text.secondary` label, `fill.subtle` hover) for a segment you can
 //!   still navigate to; the current segment ignores `Status` entirely and
 //!   always draws the selection.
 //! - [`bare_icon`] — a click target with **no background at any state**
-//!   (style guide §6's power/boot menu: "icons directly on the surface").
+//!   (style guide §8's power/boot menu: "Icons sit directly on the surface").
 //!   All of the state change rides the glyph's own tint, which a button
 //!   style closure can't reach — see
 //!   [`crate::widget::bare_icon_item`].
@@ -182,7 +182,7 @@ pub fn muted(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + 
     }
 }
 
-/// A list/sidebar row — the style guide's §6 "List row" treatment at
+/// A list/sidebar row — the style guide's §8 "Lists, menus and grids" row at
 /// `radius.row`: **transparent at rest** (the row is content sitting
 /// directly on its ground, not a control), `fill.subtle` on hover,
 /// `fill.default` on press, `text.primary` label.
@@ -412,7 +412,7 @@ pub fn emphasis_faded(
     }
 }
 
-/// A file-picker breadcrumb segment (style guide §7): quiet at rest — no
+/// A file-picker breadcrumb segment (style guide §8): quiet at rest — no
 /// fill, `text.secondary` label — surfacing `fill.subtle`/`fill.default`
 /// on hover/press like [`bare`]. Pair with `PADDINGS.breadcrumb` via
 /// [`crate::widget::breadcrumb`].
@@ -451,7 +451,7 @@ pub fn breadcrumb(
 }
 
 /// A click target with **no background at any state** — the power/boot
-/// menu's icon items (style guide §6: "icons directly on the surface").
+/// menu's icon items (style guide §8: "Icons sit directly on the surface").
 /// The icon glyph carries the whole state change via a caller-supplied
 /// tint, because an `Svg`'s color is fixed at build time;
 /// [`crate::widget::bare_icon_item`] computes it from

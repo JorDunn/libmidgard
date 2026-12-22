@@ -485,7 +485,7 @@ impl Gallery {
                 self.labeled_surface_row(primary, self.table_column(primary)),
                 self.labeled_surface_row(secondary, self.table_column(secondary)),
                 // The file-picker breadcrumb trail (Stage 14, style guide
-                // §7): unlike the shell-chrome sections below, a breadcrumb
+                // §8): unlike the shell-chrome sections below, a breadcrumb
                 // renders in an app window on either surface, so it gets
                 // its own paired ink/paper section here rather than joining
                 // the ink-only run.
@@ -528,7 +528,7 @@ impl Gallery {
                 text("Notification toast").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(Chrome::Shell, self.notification_column()),
                 // The power/boot menu's bare-icon row (Stage 14, style
-                // guide §6): like the toast above, it only ever floats on
+                // guide §8): like the toast above, it only ever floats on
                 // the shell scrim, so this section is ink-only too.
                 text("Bare-icon menu").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(Chrome::Shell, self.bare_icon_menu_row()),
@@ -1237,7 +1237,7 @@ impl Gallery {
         .padding(18)
         .width(300);
 
-        // The §6 notification card: opaque ink with every color alpha-scaled
+        // The §8 notification card: opaque ink with every color alpha-scaled
         // by its `alpha` parameter, which exists for toast fades
         // (`motion::toast_alpha` drives it) — a static catalog shows it at
         // 1.0. Its content colors are named explicitly (the shell text roles, not
@@ -1699,7 +1699,7 @@ impl Gallery {
         .into()
     }
 
-    /// The power/boot menu's bare-icon row (Stage 14, style guide §6):
+    /// The power/boot menu's bare-icon row (Stage 14, style guide §8):
     /// `widget::bare_icon_item` for a handful of items, one forced into
     /// `hovered = true` so the "ivory 55% at rest, full terracotta hovered"
     /// contrast the concepts describe is visible without a live cursor —
@@ -1737,7 +1737,7 @@ impl Gallery {
         .into()
     }
 
-    /// A mini notification-centre mock (Stage 16, style guide §6): the
+    /// A mini notification-centre mock (Stage 16, style guide §8): the
     /// centre itself is `sizes.notification_centre_width` (460 px) wide,
     /// grouped by app with collapsible groups. `widget::group_header` only
     /// ever shows one disclosure state at a time, so this specimen stacks
@@ -1964,7 +1964,7 @@ impl Gallery {
 
     /// `widget::bar_row_container` — the `hit_target_bar`-tall twin of
     /// `list_row_container` above, for a control band rather than a list
-    /// row (style guide §6: the notification centre's header row is this
+    /// row (style guide §8: the notification centre's header row is this
     /// shape). A title on the left, a caption naming the height token on
     /// the right.
     fn bar_row_specimen(&self, s: Chrome) -> Element<'_, Message> {
@@ -2038,7 +2038,7 @@ impl Gallery {
         .into()
     }
 
-    /// `widget::breadcrumb` (Stage 14, style guide §7): a short trail
+    /// `widget::breadcrumb` (Stage 14, style guide §8): a short trail
     /// ending on the current folder, and a longer one so the
     /// `Icon::ChevronRight` separator chain reads across more than one hop.
     /// The current crumb (last segment, `on_press: None`) draws
@@ -2504,7 +2504,7 @@ impl Gallery {
             .into()
     }
 
-    /// The §5 ping-pong marquee at three fixed elapsed times — the gallery
+    /// The §6 ping-pong marquee at three fixed elapsed times — the gallery
     /// is a static catalog with no animation clock, so like the semaphore's
     /// breath this is a filmstrip of one run (dwell 2000 ms, then a
     /// 24 px/s sweep: 0 ms parks at the head, the later frames sit
@@ -2606,7 +2606,7 @@ impl Gallery {
         .into()
     }
 
-    /// The §7 avatar composite, initials arm and placeholder arm — the
+    /// The avatar composite, initials arm and placeholder arm — the
     /// gallery bundles no photo asset, and the initials disc is the part
     /// the design system owns end to end (`initials_from` +
     /// `container::disc` + the `avatar_initials`/`avatar_lock` tokens). The

@@ -12,7 +12,7 @@
 //! saola-capture's `modules/app.rs` `header` (a fixed-size window that needs
 //! only the drag-by-header title bar).
 //!
-//! Per the style guide there is **no minimise button** (niri has no taskbar
+//! Per the style guide (§9) there is **no minimise button** (niri has no taskbar
 //! to minimise into) and no maximise button either — double-clicking the
 //! header toggles maximise, matching how niri users expect windows to
 //! behave. The close pill is the window's only affordance for going away

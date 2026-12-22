@@ -1,4 +1,4 @@
-//! Pick list style: [`field`] for the closed control, [`menu`] for its
+//! Pick list style: [`field`] for the closed control, [`menu()`] for its
 //! dropdown overlay (`.style(...)` and `.menu_style(...)` on the widget,
 //! respectively — two separate `Catalog`s in iced 0.14).
 //!
