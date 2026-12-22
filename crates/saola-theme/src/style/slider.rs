@@ -4,10 +4,15 @@
 //! exists in iced 0.14 (a slider with no `on_change` still reports one of
 //! these three). The rail is two backgrounds side by side: the filled
 //! portion (how far the value has traveled, in `interaction.active`) and
-//! the unfilled portion, in `fill.track`. The handle is a small disc in
+//! the unfilled portion, in `fill.track`. The handle is drawn in
 //! `interaction.on_active` with an `active` ring, so it reads clearly on
-//! either fill. Style guide §8 asks for `radius.knob` on the handle; this
-//! module does not read it yet, and the handle is always a circle.
+//! either fill. The handle takes `radius.knob` (style guide §8): a circle
+//! where that rounds it fully, else a square with that corner radius.
+//!
+//! iced gives a rectangular handle a width but no height. It is as tall as
+//! the slider (as wide as a vertical slider), so it is square at iced's
+//! default of 16 px and stretches with a consumer's `.height(..)` (or
+//! `.width(..)` when vertical).
 
 use iced::widget::slider::{Handle, HandleShape, Rail, Status, Style};
 use iced::{Background, Border, Color};
@@ -15,6 +20,24 @@ use saola_tokens::Chrome;
 use saola_tokens::Theme;
 
 use crate::convert::ColorExt;
+
+/// Handle size in px, equal to iced's default slider height and vertical
+/// slider width so that a rectangular handle comes out square.
+const HANDLE_SIZE: u16 = 16;
+
+/// A radius of at least half the handle draws a circle, which keeps its
+/// shape at any slider size. A smaller one needs iced's rectangle.
+fn handle_shape(knob_radius: f32) -> HandleShape {
+    let half = f32::from(HANDLE_SIZE) / 2.0;
+    if knob_radius >= half {
+        HandleShape::Circle { radius: half }
+    } else {
+        HandleShape::Rectangle {
+            width: HANDLE_SIZE,
+            border_radius: knob_radius.into(),
+        }
+    }
+}
 
 /// Styles [`slider`](iced::widget::slider()) *and*
 /// [`vertical_slider`](iced::widget::vertical_slider()) — `iced_widget`'s
@@ -39,6 +62,7 @@ pub fn rest(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + C
     let fill_dragged = g.interaction.active_pressed.into_iced();
     let handle_bg = g.interaction.on_active.into_iced();
     let handle_border = g.interaction.active.into_iced();
+    let shape = handle_shape(t.geometry.radius.knob);
 
     move |_, status| {
         let fill = match status {
@@ -57,7 +81,7 @@ pub fn rest(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + C
                 },
             },
             handle: Handle {
-                shape: HandleShape::Circle { radius: 8.0 },
+                shape,
                 background: Background::Color(handle_bg),
                 border_width: 2.0,
                 border_color: handle_border,
@@ -96,5 +120,47 @@ mod tests {
                 assert_eq!(s.handle.border_color, g.interaction.active.into_iced());
             }
         }
+    }
+
+    #[test]
+    fn slider_handle_takes_the_knob_radius_in_every_status() {
+        for (t, cx) in crate::style::every_theme_and_chrome() {
+            let style = rest(&t, cx);
+            let knob = t.geometry.radius.knob;
+            // Classic's pill radius keeps the circle; Index's 1 px is a square.
+            let shape = if knob >= 8.0 {
+                HandleShape::Circle { radius: 8.0 }
+            } else {
+                HandleShape::Rectangle {
+                    width: 16,
+                    border_radius: knob.into(),
+                }
+            };
+            for status in [Status::Active, Status::Hovered, Status::Dragged] {
+                assert_eq!(style(&iced::Theme::Dark, status).handle.shape, shape);
+            }
+        }
+    }
+
+    #[test]
+    fn slider_handle_turns_round_at_half_its_size() {
+        let mut t = Theme::index(saola_tokens::Mode::Light);
+        let shape = |t: &Theme| {
+            rest(t, Chrome::Shell)(&iced::Theme::Dark, Status::Active)
+                .handle
+                .shape
+        };
+
+        t.geometry.radius.knob = 7.5;
+        assert_eq!(
+            shape(&t),
+            HandleShape::Rectangle {
+                width: 16,
+                border_radius: 7.5.into(),
+            }
+        );
+
+        t.geometry.radius.knob = 8.0;
+        assert_eq!(shape(&t), HandleShape::Circle { radius: 8.0 });
     }
 }

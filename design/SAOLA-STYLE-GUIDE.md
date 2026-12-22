@@ -183,7 +183,7 @@ Geometry is themeable. Use the token that names your element, and never a fixed 
 | `radius.control` | Buttons, chips, fields, toggle tracks, segmented controls, badges |
 | `radius.row` | List and menu rows |
 | `radius.checkbox` | Checkboxes |
-| `radius.knob` | Toggle knob, slider handle (see [the gap](#toggle-checkbox-and-radio)) |
+| `radius.knob` | Toggle knob, slider handle (for the toggle knob see [the gap](#toggle-checkbox-and-radio)) |
 | `radius.tile` | Grid tiles, icon tiles, keycaps, tooltips |
 | `radius.inset` | Inset panels, media rows |
 | `radius.card` | Notification cards and dialogs |
@@ -659,8 +659,12 @@ sets that to 0, as Classic does, the track has no boundary.
 No size token exists for these yet. A toggle track is 48 by 28 with a 22 knob. A checkbox
 or radio is 20.
 
-`saola-theme` does not do this yet for the knob: `radius.knob` is not read. The toggle
-knob takes `radius.control`, and the slider handle is a circle of radius 8.
+`saola-theme` cannot do this for the toggle knob: iced's `toggler::Style` has one
+`border_radius` for the track and the knob, so both take `radius.control`.
+
+A slider handle is 16 across and takes `radius.knob`. A radius of 8 or more draws a
+circle. A smaller one draws a handle that is as tall as a slider, or as wide as a
+vertical slider. It is square at 16, iced's default for both. Helper: `slider::rest`.
 
 #### Text fields
 
