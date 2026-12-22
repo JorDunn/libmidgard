@@ -316,8 +316,7 @@ The resolver applies it to every theme value, so an app gets those without askin
 it is on:
 
 - every themeable duration is 0, travel is 0 and scale is 1;
-- the window title truncates with `…` and does not scroll (see
-  [the gap](#the-window-title-marquee));
+- the window title truncates with `…` and does not scroll;
 - the indeterminate rule is still, with a centred segment;
 - the two running semaphore states **still breathe**, more gently. Do not stop them;
 - notification rest time and pause on hover stay as they are.
@@ -485,9 +484,8 @@ The text only moves sideways: no fade, scale or color change, and no wrapping. A
 within its limit never moves, and the loop stops when the title fits or focus is lost.
 `marquee::marquee` draws it.
 
-Under reduced motion the title truncates with `…`. `saola-theme` does not do this yet: the marquee widget stays
-at the head of the title and clips it without the `…`. Until it does, draw
-`overflow::truncate` when `theme.reduce_motion` is set.
+Under reduced motion the title truncates with `…`. The marquee widget does this itself: it stands still in the
+same window and keeps as much of the title as fits with the `…` by measured width, not by character count.
 
 #### Notification popups
 
