@@ -18,6 +18,7 @@
 
 use std::time::Duration;
 
+use saola_tokens::schema::Easing;
 use saola_tokens::{Theme, BEHAVIOUR};
 
 /// `elapsed / duration_ms`, clamped to `0.0..=1.0` — the progress fraction
@@ -45,6 +46,45 @@ pub fn ease_out(f: f32) -> f32 {
     1.0 - (1.0 - f).powi(3)
 }
 
+/// The eased progress of `easing` at the time fraction `f`: 0 at 0, 1 at 1,
+/// and never falling in between. Input is clamped to `0.0..=1.0` first, like
+/// [`ease_out`].
+///
+/// A theme names its curve ([`Easing`]) and this is the math behind each
+/// name, so every animation reads a theme's easing the same way. All the
+/// curves but `linear` are cubic:
+///
+/// - `linear`: `f`
+/// - `ease`: `f^2 (3 - 2f)`, a gentle start and a gentle stop
+/// - `ease-in`: `f^3`, the mirror of `ease-out`
+/// - `ease-out`: [`ease_out`]
+/// - `ease-in-out`: `ease-in` over the first half and `ease-out` over the
+///   second, a slower start and stop than `ease`
+///
+/// The names are those of the CSS keywords, but `ease`, `ease-in`, `ease-out`
+/// and `ease-in-out` are not the CSS curves (CSS `ease`, for one, is
+/// asymmetric and moves much faster early on).
+pub fn ease(easing: Easing, f: f32) -> f32 {
+    let f = f.clamp(0.0, 1.0);
+    match easing {
+        Easing::Linear => f,
+        // In `f64`: rounding in `f32` makes the smoothstep fall here and there.
+        Easing::Ease => {
+            let f = f64::from(f);
+            (f * f * (3.0 - 2.0 * f)) as f32
+        }
+        Easing::EaseIn => f.powi(3),
+        Easing::EaseOut => ease_out(f),
+        Easing::EaseInOut => {
+            if f < 0.5 {
+                4.0 * f.powi(3)
+            } else {
+                1.0 - 4.0 * (1.0 - f).powi(3)
+            }
+        }
+    }
+}
+
 /// A toast's opacity at `elapsed`: the style guide §6 three-phase envelope —
 /// fade in over `motion.toast_in`, hold at `1.0` for `BEHAVIOUR.toast_idle`,
 /// fade out over `motion.toast_out`, then stay at `0.0` (the consumer
@@ -66,20 +106,26 @@ pub fn toast_alpha(t: &Theme, elapsed: Duration) -> f32 {
 /// one — a `Notify` call carries its own `expire_timeout`, and that value,
 /// not the theme's default, is the rest span this function should be fed.
 ///
-/// The entrance eases out ([`ease_out`]) and the exit is linear. Style guide
-/// §6 asks for the easing of `motion.toast_in` and `motion.toast_out`; this
-/// function does not read either easing yet.
+/// The entrance follows the easing of `motion.toast_in` and the exit that of
+/// `motion.toast_out`, both through [`ease`] (style guide §6). Alpha rises as
+/// `ease(f)` and falls as `1 - ease(f)`.
 pub fn toast_alpha_over(t: &Theme, rest_ms: u32, elapsed: Duration) -> f32 {
     let in_dur = Duration::from_millis(t.motion.toast_in.duration.into());
     let idle_dur = Duration::from_millis(rest_ms.into());
 
     if elapsed < in_dur {
-        ease_out(fraction(elapsed, t.motion.toast_in.duration))
+        ease(
+            t.motion.toast_in.easing,
+            fraction(elapsed, t.motion.toast_in.duration),
+        )
     } else if elapsed < in_dur + idle_dur {
         1.0
     } else {
         let fade_elapsed = elapsed.saturating_sub(in_dur + idle_dur);
-        1.0 - fraction(fade_elapsed, t.motion.toast_out.duration)
+        1.0 - ease(
+            t.motion.toast_out.easing,
+            fraction(fade_elapsed, t.motion.toast_out.duration),
+        )
     }
 }
 
@@ -262,6 +308,52 @@ mod tests {
     }
 
     #[test]
+    fn every_easing_runs_from_0_to_1_without_falling() {
+        for easing in EASINGS {
+            assert_eq!(ease(easing, 0.0), 0.0, "{easing:?}");
+            assert_eq!(ease(easing, 1.0), 1.0, "{easing:?}");
+            // Out-of-range input clamps rather than extrapolating.
+            assert_eq!(ease(easing, -1.0), 0.0, "{easing:?}");
+            assert_eq!(ease(easing, 2.0), 1.0, "{easing:?}");
+            let mut last = 0.0;
+            for i in 0..=1000 {
+                let now = ease(easing, i as f32 / 1000.0);
+                assert!(now >= last, "{easing:?} falls at step {i}: {now} < {last}");
+                last = now;
+            }
+        }
+    }
+
+    /// The coarse sweep above steps over rounding noise, so walk neighbouring
+    /// `f32` inputs too: near the start (where a smoothstep computed in `f32`
+    /// falls), across the join at 0.5 and up to the end.
+    #[test]
+    fn no_easing_falls_between_neighbouring_inputs() {
+        const STEPS: u32 = 20_000;
+        for easing in EASINGS {
+            for start in [0.000_86_f32, 0.499_5, 0.999] {
+                let mut last = ease(easing, start);
+                for bits in start.to_bits()..start.to_bits() + STEPS {
+                    let f = f32::from_bits(bits);
+                    let now = ease(easing, f);
+                    assert!(now >= last, "{easing:?} falls at {f}: {now} < {last}");
+                    last = now;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn each_easing_has_its_own_curve() {
+        assert_eq!(ease(Easing::Linear, 0.25), 0.25);
+        assert_eq!(ease(Easing::Ease, 0.25), 0.15625);
+        assert_eq!(ease(Easing::EaseIn, 0.25), 0.015625);
+        assert_eq!(ease(Easing::EaseOut, 0.25), 0.578125);
+        assert_eq!(ease(Easing::EaseInOut, 0.25), 0.0625);
+        assert_eq!(ease(Easing::EaseInOut, 0.75), 0.9375);
+    }
+
+    #[test]
     fn toast_alpha_over_matches_toast_alpha_for_a_default_rest_span() {
         let t = theme();
         let total = Duration::from_millis(
@@ -287,6 +379,107 @@ mod tests {
             mid,
             ease_out(fraction(in_dur / 2, t.motion.toast_in.duration))
         );
+    }
+
+    const EASINGS: [Easing; 5] = [
+        Easing::Linear,
+        Easing::Ease,
+        Easing::EaseIn,
+        Easing::EaseOut,
+        Easing::EaseInOut,
+    ];
+
+    #[test]
+    fn toast_alpha_over_uses_the_easings_of_the_theme() {
+        let mut t = theme();
+        t.motion.toast_in.easing = Easing::EaseIn;
+        t.motion.toast_out.easing = Easing::EaseIn;
+        let in_dur = Duration::from_millis(t.motion.toast_in.duration.into());
+        let rest = Duration::from_millis(BEHAVIOUR.toast_idle.into());
+        let out_dur = Duration::from_millis(t.motion.toast_out.duration.into());
+
+        // Halfway through an ease-in, an eighth of the change has happened.
+        let arriving = toast_alpha(&t, in_dur / 2);
+        assert!((arriving - 0.125).abs() < 1e-6, "{arriving}");
+        let leaving = toast_alpha(&t, in_dur + rest + out_dur / 2);
+        assert!((leaving - 0.875).abs() < 1e-6, "{leaving}");
+    }
+
+    /// The built-in themes ask for ease-out in and linear out: the output
+    /// they had before the easings were read, bit for bit.
+    #[test]
+    fn built_in_toasts_ease_out_on_arrival_and_fade_linearly() {
+        use saola_tokens::{Mode, ResolveOptions, ThemeFile};
+        let options = ResolveOptions {
+            mode: Mode::Dark,
+            reduce_motion: false,
+        };
+        let index = ThemeFile::from_toml_str(saola_tokens::INDEX_TOML).unwrap();
+        for t in [theme(), Theme::resolve(&index, options).unwrap()] {
+            let arrive = t.motion.toast_in.duration;
+            let leave = t.motion.toast_out.duration;
+            let rest_end = u64::from(arrive) + u64::from(BEHAVIOUR.toast_idle);
+            for ms in 0..arrive {
+                let elapsed = Duration::from_millis(ms.into());
+                assert_eq!(
+                    toast_alpha(&t, elapsed),
+                    ease_out(fraction(elapsed, arrive))
+                );
+            }
+            for ms in 0..=leave {
+                let fading = Duration::from_millis(ms.into());
+                assert_eq!(
+                    toast_alpha(&t, Duration::from_millis(rest_end) + fading),
+                    1.0 - fraction(fading, leave)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_easing_keeps_the_toast_envelope() {
+        for easing in EASINGS {
+            let mut t = theme();
+            t.motion.toast_in.easing = easing;
+            t.motion.toast_out.easing = easing;
+            let in_dur = Duration::from_millis(t.motion.toast_in.duration.into());
+            let rest = Duration::from_millis(BEHAVIOUR.toast_idle.into());
+            let total = Duration::from_millis(toast_total(&t).into());
+
+            assert_eq!(toast_alpha(&t, Duration::ZERO), 0.0, "{easing:?}");
+            assert_eq!(toast_alpha(&t, in_dur), 1.0, "{easing:?}");
+            assert_eq!(toast_alpha(&t, in_dur + rest / 2), 1.0, "{easing:?}");
+            assert_eq!(toast_alpha(&t, total), 0.0, "{easing:?}");
+        }
+    }
+
+    #[test]
+    fn toast_alpha_with_zero_durations_or_reduced_motion() {
+        use saola_tokens::{Mode, ResolveOptions, ThemeFile};
+        let file = ThemeFile::from_toml_str(saola_tokens::INDEX_TOML).unwrap();
+        let reduced = Theme::resolve(
+            &file,
+            ResolveOptions {
+                mode: Mode::Dark,
+                reduce_motion: true,
+            },
+        )
+        .unwrap();
+        let mut themes = vec![reduced];
+        for easing in EASINGS {
+            let mut t = theme();
+            for transition in [&mut t.motion.toast_in, &mut t.motion.toast_out] {
+                transition.duration = 0;
+                transition.easing = easing;
+            }
+            themes.push(t);
+        }
+        let rest = Duration::from_millis(BEHAVIOUR.toast_idle.into());
+        for t in themes {
+            assert_eq!(toast_alpha(&t, Duration::ZERO), 1.0);
+            assert_eq!(toast_alpha(&t, rest / 2), 1.0);
+            assert_eq!(toast_alpha(&t, rest), 0.0);
+        }
     }
 
     #[test]
