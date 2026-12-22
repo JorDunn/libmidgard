@@ -1,7 +1,7 @@
 # Saola Touch Edges
 
 Who owns each screen edge on a touch device, and what a finger on that edge does. Saola
-components vendor this file next to the style guide. Like the style guide, it is the
+components link to this file; they do not copy it. Like the style guide, it is the
 source of truth: if an implementation disagrees with it, the implementation is wrong.
 
 All sizes are logical pixels and are theme tokens (`sizes.*` in `saola-tokens`). Read
@@ -64,7 +64,7 @@ The dead band between the two thresholds is deliberate. A short drag is not a sl
 tap and not a weak swipe; guessing either way opens something the user did not ask
 for.
 
-The launcher opens and dismisses on `motion.popover` (style guide §5). There is no
+The launcher opens and dismisses on `motion.popover` (style guide §6). There is no
 separate launcher motion token.
 
 ---
