@@ -29,11 +29,9 @@ pub struct ScrimGradient {
 /// Where a control lives: shell chrome, or inside an app window.
 ///
 /// `Chrome` picks which of a theme's two grounds a control reads
-/// (`Theme::ground`). A control in **shell chrome** (panel, popovers,
-/// launcher) rests as a full-opacity ivory pill (the style guide section 6
-/// recipe); **inside an app window** rest recedes into the translucent fill
-/// steps instead, so it never out-shouts the one terracotta control beside
-/// it. Whether the two grounds differ is the theme file's choice.
+/// (`Theme::ground`). Whether the two grounds differ is the theme file's
+/// choice. Classic's do (style guide §13): a control at rest is a solid ivory
+/// pill in the shell, and a translucent fill inside an app window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Chrome {
     /// Shell chrome — panel, popovers, launcher, lock, notification centre.

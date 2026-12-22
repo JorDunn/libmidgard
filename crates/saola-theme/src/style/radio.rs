@@ -3,9 +3,13 @@
 //! Follows the [`crate::style::toggles`] pattern literally — **off = the
 //! rest control**, **on = `interaction.active` with an `on_active` dot** —
 //! reusing the
-//! exact same [`super::toggles::toggle_colors`] recipe checkbox and toggler
+//! exact same `super::toggles::toggle_colors` recipe checkbox and toggler
 //! use, since a radio button is the same off/on split again, just drawn
 //! circular instead of square/pill.
+//!
+//! Style guide §8 differs. These helpers do not do this yet: an off radio
+//! should be transparent with a ring, and a selected one should show a 4 px
+//! inset ring in the surface color, not a dot.
 //!
 //! Circular is free: `radio::Style` in iced 0.14 has no `radius` field at
 //! all — the widget always fills a circle sized to its own bounds (`size /

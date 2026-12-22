@@ -1,4 +1,4 @@
-//! Notification toast internals (style guide §6): the two pieces
+//! Notification toast internals (style guide §8): the two pieces
 //! [`crate::style::container::notification_card`] doesn't style — the
 //! bottom-edge lifetime countdown ([`life_rule`]) and the leading icon tile
 //! ([`icon_tile`], or [`icon_tile_colored`] when the tile *is* the payload —

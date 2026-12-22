@@ -1,5 +1,5 @@
 //! The indeterminate progress rule — style guide §7's boot-menu countdown
-//! ("the progress rule as the countdown") and the splash's "one
+//! ("a progress rule as the countdown") and the splash's "one
 //! indeterminate rule". iced's `progress_bar` widget can only paint a
 //! *determinate* fill anchored to the start edge
 //! (`iced_widget::progress_bar::Style` is a background/bar color pair with
@@ -24,7 +24,7 @@
 //! The plan left two shapes open: a segment that **wraps** (reaches the far
 //! edge, vanishes, reappears at the near edge) or one that **ping-pongs**
 //! (reaches the far edge, reverses). This picks ping-pong, to match style
-//! guide §5's marquee feel ([`crate::marquee`]) — the only other sweeping
+//! guide §6's marquee feel ([`crate::marquee`]) — the only other sweeping
 //! motion in Saola — rather than introduce a second sweep grammar the
 //! design language doesn't otherwise have.
 //!
@@ -33,7 +33,7 @@
 //! moves; a content-free loading rule has no line to start, and reads as
 //! "still working" most convincingly in continuous motion. The reversal
 //! itself is a triangle wave built directly from [`crate::motion::fraction`]
-//! — see [`ping_pong`], the whole animation in one pure function, unit
+//! — see `ping_pong`, the whole animation in one pure function, unit
 //! tested below without a renderer.
 //!
 //! # Tokens
@@ -45,13 +45,11 @@
 //! - `radius.control` — both the track's and the segment's corner radius, the
 //!   same pairing [`crate::style::progress::bar`] uses for the determinate
 //!   bar.
-//! - `BEHAVIOUR.marquee_speed` — the segment's travel rate in px/s, **reused**
-//!   rather than minting a dedicated indeterminate-speed token: no concepts
-//!   mockup captions a distinct rate for this rule (unlike the marquee,
-//!   which the concepts HTML does caption), and 24 px/s is already Saola's
-//!   one "how fast does something glide" constant. Flag for a future
-//!   concepts-measurement pass if a dedicated rate is ever specified.
-//! - the segment's own length, [`SEGMENT_FRACTION`] (30% of the track), is
+//! - `BEHAVIOUR.marquee_speed` — the segment's travel rate in px/s, the
+//!   marquee's. Style guide §6 gives this rule its own timing instead
+//!   (1800 ms ease-in-out, `BEHAVIOUR.boot_rule`). This module does not do
+//!   that yet: the sweep is linear, and its period grows with the track.
+//! - the segment's own length, `SEGMENT_FRACTION` (30% of the track), is
 //!   a plain constant, not a token — nothing sources a ratio for it either;
 //!   picked to read clearly as "a moving piece" rather than a near-full or
 //!   near-empty bar.
@@ -84,8 +82,8 @@ use crate::motion;
 const SEGMENT_FRACTION: f32 = 0.3;
 
 /// Builds the indeterminate rule: a `sizes.progress_girth`-thick canvas
-/// that fills the available width, sweeping a terracotta segment
-/// ([`SEGMENT_FRACTION`] of the track, `interaction.active`) back and forth
+/// that fills the available width, sweeping a segment
+/// (`SEGMENT_FRACTION` of the track, `interaction.active`) back and forth
 /// along a `fill.track` background. Under reduced motion the resolver makes
 /// the rule static, and the segment sits still in the centre (spec section
 /// 3.5). See the module docs for the sweep and token

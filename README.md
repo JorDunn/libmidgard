@@ -7,24 +7,39 @@ notifications all pull their colors, typography, shapes, and widget styles from 
 so the whole desktop stays a single coherent thing instead of a collection of apps that
 happen to ship together.
 
-<!-- screenshot: gallery, Widgets page, ink surface -->
+<!-- screenshot: gallery, Widgets page, shell chrome -->
 
 ## The look
 
-Saola is built from three colors — and only three:
+Saola's look is a theme. A theme is one TOML file. It sets the colors, the type, the
+shapes and the motion.
 
-- **Ink** `#0C0A00` — every shell surface
-- **Paper** `#FFFFF0` — a control at rest
-- **Terracotta** `#C67139` — on, selected, focused, live
+- **Modes.** Every theme has a light mode and a dark mode.
+- **Contexts.** A widget sits in shell chrome (panel, launcher, lock screen) or inside an
+  app window. A theme may draw the two differently.
+- **Roles.** Widgets ask for a role, such as `control.rest`, `interaction.active` or
+  `text.secondary`. They never ask for a color.
 
-One rule ties them together: an ivory fill is a control at rest, a terracotta fill is
-something switched on. There is no dark mode and no light mode — instead, every element
-knows which *surface* it sits on (ink or paper) and derives its text, dividers, and
-hover states from the identity colors by alpha. Everything is a pill or an over-rounded
-rectangle, and keyboard focus is always a terracotta ring.
+Two themes are built in:
 
-The canonical definition of all of this lives in the theme files (`themes/classic.toml`
-is Saola v1; `themes/index.toml` is Index) and `design/SAOLA-STYLE-GUIDE.md`.
+- **Index** (the default): monochrome, square, hairlines, IBM Plex Sans and Mono.
+- **Classic**: the Saola v1 look. Ink, ivory and one terracotta accent, pills and large
+  radii.
+
+Some things are the same in every theme: the role names, the layout sizes, what may
+animate, and a visible focus ring.
+
+You pick the theme and mode in `~/.config/saola/theme.toml`:
+
+```toml
+schema = 2
+theme = "index"   # "index", "classic" or the id of your own theme
+mode = "auto"     # "auto", "light" or "dark"
+```
+
+The [style guide](design/SAOLA-STYLE-GUIDE.md) holds the design rules. The
+[v2 spec](docs/saola-v2/SPEC.md) holds the technical design. The built-in themes are
+[`themes/index.toml`](themes/index.toml) and [`themes/classic.toml`](themes/classic.toml).
 
 ## See it
 
@@ -32,44 +47,55 @@ is Saola v1; `themes/index.toml` is Index) and `design/SAOLA-STYLE-GUIDE.md`.
 cargo run --example gallery
 ```
 
-The gallery is a live specimen book: every color token, the IBM Plex type scale, the
-radius and size system, and every styled widget. A surface toggle in the sidebar
-re-renders each page in the other context — the same theme, on ink or on paper, at
-runtime.
+The gallery needs a Wayland or X11 session. It has five pages: Widgets, Colors,
+Typography, Spacing and Matrix. Matrix shows Index and Classic, light and dark, with
+shell and window side by side.
+
+The sidebar picks the theme and the mode, and toggles between shell and window. Picking
+a theme or mode is real: it saves your `theme.toml`, and a mode pick also sets the system
+color scheme. The gallery restyles when the file or the system setting changes.
 
 ## What's inside
 
-- **`saola-tokens`** — the design tokens as pure data (serde + TOML, zero GUI
-  dependencies), so the same identity can be exported to GRUB, Plymouth, or
-  terminal configs.
-- **`saola-theme`** — style helpers for [iced](https://iced.rs) 0.14. This is what
-  Saola apps import.
-- **`saola-export-alacritty`** — the first such exporter: prints an Alacritty
-  `colors.*` config for a theme.
+- **`saola-tokens`**: the design tokens and theme files as pure data (serde and TOML, no
+  GUI dependencies).
+- **`saola-appearance`**: watches `theme.toml`, the active theme file and the system
+  appearance, and hands out resolved themes.
+- **`saola-theme`**: style helpers for [iced](https://iced.rs) 0.14. This is what Saola
+  apps import.
+- **`saola-export-alacritty`**: prints an Alacritty `colors.*` config for a theme and mode.
 
 ## Use it
 
+Pin a release tag:
+
 ```toml
 [dependencies]
-saola-theme = { git = "https://github.com/JorDunn/saola-theme", branch = "main" }
+iced = "0.14"
+saola-theme = { git = "https://github.com/JorDunn/saola-theme", tag = "saola-theme-v2.0.0", version = "2.0.0", features = ["live"] }
 ```
 
 ```rust
+use iced::widget::button;
 use saola_theme::tokens::Mode;
 use saola_theme::{style, Chrome, Theme};
-use iced::widget::button;
 
 let theme = Theme::index(Mode::Dark);
-let wifi = button("Wi-Fi").style(style::button::rest(&theme, Chrome::Shell));
+let wifi: iced::widget::Button<'_, ()> =
+    button("Wi-Fi").style(style::button::rest(&theme, Chrome::Shell));
 ```
 
-Every style helper takes the theme and the chrome context it's rendering in; the API docs on
-each module cover the rest.
+Every style helper takes the theme and the chrome context it renders in. The API docs
+cover the rest.
 
-## Status
+The `live` feature adds `saola_theme::live`. Take the first theme from `live::initial()`
+and follow `live::subscription()`. The app then restyles without a restart.
 
-Pre-1.0 — the first piece of Saola, built ahead of the desktop itself. Expect the API
-to keep moving while the shell components take shape around it.
+## Versions
+
+Apps pin a release tag and move it when they choose. From 2.0, `saola-theme` and
+`saola-tokens` follow semantic versioning: removing or renaming a role or a helper is a
+major release.
 
 ## License
 

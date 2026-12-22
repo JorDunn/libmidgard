@@ -10,15 +10,14 @@
 //! that keep a bar readout and its popover showing the same glyph for the
 //! same state.
 //!
-//! The style guide (§4 Geometry) requires every icon in the shell to be a
-//! [Lucide](https://lucide.dev) icon at stroke-width 2.75, at every size —
-//! never a size- or state-dependent stroke. Rather than trust every future
-//! call site to remember that, the stroke width is baked into each `.svg`
-//! asset once, at authoring time (see `assets/icons/*.svg`), and the test
-//! module below asserts it stayed that way — against the
-//! `geometry.stroke.icon` token itself, so the assertion and
-//! the token can't drift apart. Size and color always come from the theme;
-//! nothing here hardcodes either.
+//! The style guide (§8 "Icons") asks for [Lucide](https://lucide.dev)
+//! icons, drawn at the theme's `stroke.icon` — never a size- or
+//! state-dependent stroke. This crate does not do all of that yet: each
+//! `.svg` asset has stroke-width 2.75, Classic's value, drawn in at
+//! authoring time (see `assets/icons/*.svg`), and the theme's value is not
+//! applied, so Index's thinner 1.5 is not drawn. The test module below
+//! asserts the assets match Classic's `geometry.stroke.icon`. Size and color
+//! always come from the theme.
 //!
 //! Teaching note (`include_bytes!` and static handles): `include_bytes!`
 //! runs at *compile* time — it reads the file at the given path (relative
@@ -40,8 +39,8 @@
 //! `iced_tiny_skia::vector::Cache::draw`, the `if let Some([r, g, b, _]) =
 //! key.color` branch, for the exact mechanism). That recolor is also part of
 //! the rasterization cache key (`RasterKey { id, color, size }`), so drawing
-//! the same icon in two different tints (e.g. ivory at rest vs. terracotta
-//! live) rasterizes and caches each tint independently rather than fighting
+//! the same icon in two different tints (e.g. `text.primary` at rest vs.
+//! `interaction.active` live) rasterizes and caches each tint independently rather than fighting
 //! over one cached bitmap. Concretely: call sites never set a color inside
 //! an SVG file — they always pass a `theme.ground(chrome)....` role (such
 //! as `text.primary` or `interaction.active`), converted with
@@ -53,14 +52,14 @@
 //! no-avatar glyphs, the file manager's parity-backlog set (tabs, split and
 //! view toggles, zoom, search and filter, selection, bookmarks, stars and
 //! tags, devices, archives, preferences), plus the two Saola marks (style
-//! guide §8 — the mark is design-system property, so its assets live here).
+//! guide §9 — the mark is design-system property, so its assets live here).
 //! App-specific brand icons (the panel's `anthropic`/`claude-code` pair)
 //! stay in the app that reports on that product — an app that needs a brand
 //! glyph keeps a tiny local icons module for it and uses this one for
 //! everything generic.
 //!
 //! One design rule worth restating for the `File*` family: **mimetype
-//! differentiation is glyph *shape* only, never hue** (style guide §1). A
+//! differentiation is glyph *shape* only, never hue** (style guide §8). A
 //! directory row tints `FileImage` with the same theme role a plain `File`
 //! glyph gets — never a per-mimetype color.
 
@@ -69,7 +68,7 @@ use iced::widget::{svg, Svg};
 use iced::Color;
 
 /// One embedded icon asset. Each variant is one 24×24 Lucide SVG (or, for
-/// the two `Mark*` variants, the Saola mark from style guide §8) living
+/// the two `Mark*` variants, the Saola mark from style guide §9) living
 /// under `assets/icons/`.
 ///
 /// Adding an icon: drop the `.svg` file in `assets/icons/` with
@@ -88,8 +87,8 @@ pub enum Icon {
     VolumeX,
 
     // ── Media transport ──────────────────────────────────────────────────
-    /// Solid-filled, per style guide §4: "No filled icons except
-    /// play/next/record/stop, which are solid." The one bundled asset with
+    /// Solid-filled, per style guide §8: "No filled icons except
+    /// play, next, record and stop." The one bundled asset with
     /// no stroke at all — see `tests::SOLID`.
     Play,
     Pause,
@@ -134,13 +133,13 @@ pub enum Icon {
     BluetoothConnected,
     BluetoothOff,
 
-    // ── The Saola marks (style guide §8) ─────────────────────────────────
+    // ── The Saola marks (style guide §9) ─────────────────────────────────
     /// The default Saola mark: two splaying strokes ("horns"), style guide
-    /// §8. Design-system property, so the asset lives here rather than in
+    /// §9. Design-system property, so the asset lives here rather than in
     /// any one app.
     MarkHorns,
     /// The alternative mark: a broken ring with a dot at the break, style
-    /// guide §8. Its dot is a small *filled* circle inside an otherwise
+    /// guide §9. Its dot is a small *filled* circle inside an otherwise
     /// stroked asset — see the asset-invariant tests for how that's covered.
     MarkNotch,
 
@@ -507,7 +506,7 @@ pub fn wifi_icon(connected: bool, strength_percent: Option<u8>) -> Icon {
 }
 
 /// Percent + mute → which volume glyph a readout shows. See
-/// [`LOW_VOLUME_PERCENT_MAX`] for the threshold rationale; muted always
+/// `LOW_VOLUME_PERCENT_MAX` for the threshold rationale; muted always
 /// wins, and unmuted 0% gets the wave-less speaker rather than the mute
 /// cross — the states are different and look different.
 ///
@@ -670,8 +669,8 @@ mod tests {
     ];
 
     /// The solid-filled assets — exempt from the stroke-width and
-    /// `fill="none"` invariants below. Style guide §4: "No filled icons
-    /// except play/next/record/stop, which are solid." Only `Play` is fully
+    /// `fill="none"` invariants below. Style guide §8: "No filled icons
+    /// except play, next, record and stop." Only `Play` is fully
     /// solid here: a filled triangle has no stroke to bake a width into.
     /// `SkipForward` ("next") also went solid, but its glyph is a filled
     /// triangle *plus* a genuinely unfillable straight-line bar — that bar
@@ -693,8 +692,8 @@ mod tests {
         ALL.into_iter().filter(|icon| !SOLID.contains(icon))
     }
 
-    /// Binding constraint (style guide §4): every embedded *stroke-based*
-    /// asset must have the theme's stroke width baked in at authoring time —
+    /// Every embedded *stroke-based* asset must have Classic's stroke width
+    /// (style guide §13) baked in at authoring time —
     /// nothing at the call site enforces that, so this test is what actually
     /// guards the invariant. The needle is built from
     /// Classic's `geometry.stroke.icon` itself, so the

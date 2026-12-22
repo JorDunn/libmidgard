@@ -16,7 +16,7 @@
 //! 1. **Scrim behind**: a full-bleed backdrop with
 //!    [`crate::style::container::scrim`] and
 //!    [`crate::style::container::ScrimKind::Modal`] (`scrim.modal`) sized
-//!    to the window. The style guide also calls
+//!    to the window. The style guide (§7) also calls
 //!    for a 7px compositor blur behind it (`sizes.scrim_blur_modal`) — iced
 //!    0.14 cannot blur content behind a window, so that value is data for
 //!    the consumer's own compositor effect, not something either `scrim` or

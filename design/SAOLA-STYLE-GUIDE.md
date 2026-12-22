@@ -204,7 +204,7 @@ Elevation has three levels, each a shadow and an outline, either of which may be
 cards) and `window` (Saola-drawn windows).
 
 Only true overlays cast shadows: popovers and menus (and tooltips), dialogs, the
-launcher, notification cards and Saola-drawn windows. Cards, tiles, insets and controls
+launcher, notification cards and Saola-drawn windows. Plain cards, tiles, insets and controls
 never cast one. A theme may use outlines instead of shadows.
 
 ### 2. State rules
