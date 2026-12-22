@@ -14,15 +14,13 @@
 pub struct Sizes {
     pub panel_pill: f32,
     pub panel_bar: f32,
-    /// The panel's own island margin from the screen edge. Other shell
-    /// surfaces (popovers, toasts, the notification centre) use
-    /// [`Sizes::shell_edge_gap`] instead — the two happen to share a value
-    /// today, but `panel_margin_islands` names the panel's margin, not a
-    /// generic one, and live consumers already read it under that name.
+    /// Side margin of the islands panel from the screen edge, per style guide
+    /// §5 ("Panel margins"). The ledger bar's counterpart is
+    /// [`Sizes::panel_margin_ledger`]; the top margin of both panel styles is
+    /// [`Sizes::panel_margin_ledger_top`] (18).
     ///
-    /// Style guide §5 ("Panel margins") asks for 20 at the sides and 18 at
-    /// the top in both panel styles. This value is still 26; use
-    /// [`Sizes::panel_margin_ledger`] and `panel_margin_ledger_top`.
+    /// Other shell surfaces (popovers, toasts, the notification centre) use
+    /// [`Sizes::shell_edge_gap`] instead.
     pub panel_margin_islands: f32,
     pub panel_margin_ledger: f32,
     /// Gap between free-standing chrome surfaces: panel islands over the
@@ -126,8 +124,9 @@ pub struct Sizes {
     pub window_sidebar: f32,
     /// Height of the compact clock pill inside the ledger bar.
     pub panel_pill_clock: f32,
-    /// Vertical inset of the floating ledger bar from the screen edge
-    /// (`panel_margin_ledger` is the horizontal inset).
+    /// Top margin of the panel from the screen edge, in both panel styles.
+    /// The side margins are `panel_margin_islands` and
+    /// `panel_margin_ledger`.
     pub panel_margin_ledger_top: f32,
     /// Gap between elements along the ledger bar.
     pub bar_element_gap: f32,
@@ -261,7 +260,7 @@ pub struct Sizes {
 pub const SIZES: Sizes = Sizes {
     panel_pill: 40.0,
     panel_bar: 48.0,
-    panel_margin_islands: 26.0,
+    panel_margin_islands: 20.0,
     panel_margin_ledger: 20.0,
     island_gap: 10.0,
     pill_gap: 8.0,
