@@ -13,8 +13,8 @@
 //!   `theme.toml` saves the file first, then calls [`sync_color_scheme`].
 //!   The watcher and running apps never write.
 //! - `mode = "auto"` never writes: Saola then follows the system.
-//! - Only `color-scheme` is written. The portal's `contrast` key stays read
-//!   and expose only (Q7); no contrast setting is ever written.
+//! - Only `color-scheme` is written. No theme ships a high-contrast mode, so
+//!   the portal's `contrast` key is only read and exposed, never written.
 //! - The write needs the GTK or GNOME portal backend to reach GTK 4 and Qt
 //!   apps. With another backend it still reports [`WriteOutcome::Written`].
 //!
