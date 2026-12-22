@@ -64,7 +64,7 @@ The dead band between the two thresholds is deliberate. A short drag is not a sl
 tap and not a weak swipe; guessing either way opens something the user did not ask
 for.
 
-The launcher opens and dismisses on `motion.popover` (style guide §5). There is no
+The launcher opens and dismisses on `motion.popover` (style guide §6). There is no
 separate launcher motion token.
 
 ---

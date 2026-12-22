@@ -141,12 +141,14 @@ A theme file may leave these out. The resolver fills them in.
 | `interaction.on_text_highlight` | `text.primary` |
 | `status.on_*` | `surface.base` |
 
-Every other role is required. A theme file with a required role missing does not load.
+The `scrim.lock_rest` and other scrim alphas may be left out too; they take the
+[defaults](#scrims-over-the-wallpaper). Every other role is required. A theme file with a
+required role missing does not load.
 
 #### Type, geometry and elevation
 
 A theme defines three families: `ui` for everything you scan, `display` for headings,
-titles and clocks, and `mono` for keycaps, paths, hex values, terminals, versions and
+titles, clocks, the wordmark and workspace numerals, and `mono` for keycaps, paths, hex values, terminals, versions and
 D-Bus names. Both built-in themes use IBM Plex.
 
 Type roles are fixed. Each one is a family, size, weight, tracking and case, read with
@@ -181,7 +183,7 @@ Geometry is themeable. Use the token that names your element, and never a fixed 
 | `radius.control` | Buttons, chips, fields, toggle tracks, segmented controls, badges |
 | `radius.row` | List and menu rows |
 | `radius.checkbox` | Checkboxes |
-| `radius.knob` | Toggle knob, slider handle |
+| `radius.knob` | Toggle knob, slider handle (see [the gap](#toggle-checkbox-and-radio)) |
 | `radius.tile` | Grid tiles, icon tiles, keycaps, tooltips |
 | `radius.inset` | Inset panels, media rows |
 | `radius.card` | Notification cards and dialogs |
@@ -199,7 +201,8 @@ Geometry is themeable. Use the token that names your element, and never a fixed 
 
 Elevation has three levels, each a shadow and an outline, either of which may be absent:
 `popover` (popovers and menus, tooltips), `overlay` (dialogs, launcher, notification
-cards) and `window` (Saola-drawn windows). Only true overlays cast shadows.
+cards) and `window` (Saola-drawn windows). Which levels cast a shadow is the theme's
+choice.
 
 ### 2. State rules
 
@@ -305,10 +308,12 @@ gestures are in [TOUCH.md](TOUCH.md).
 
 #### Reduced motion
 
-The resolver applies it, so an app cannot forget it. When it is on:
+The resolver applies it to every theme value, so an app gets those without asking. When
+it is on:
 
 - every themeable duration is 0, travel is 0 and scale is 1;
-- the marquee does not scroll;
+- the window title truncates with `…` and does not scroll (see
+  [the gap](#the-window-title-marquee));
 - the indeterminate rule is still, with a centred segment;
 - the two running semaphore states **still breathe**, more gently. Do not stop them;
 - notification rest time and pause on hover stay as they are.
@@ -331,7 +336,7 @@ numbers into an app. All values are logical pixels.
 | Panel | `panel_pill` | 40 | Island height |
 | Panel | `panel_bar` | 48 | Ledger bar height |
 | Panel | `panel_pill_clock` | 32 | Clock chip inside the ledger bar |
-| Panel | `panel_margin_islands` | 26 | Island margin from the screen edge |
+| Panel | `panel_margin_islands` | 26 | Old island margin; [the rule is 20](#panel-margins) |
 | Panel | `panel_margin_ledger` | 20 | Ledger bar side margin |
 | Panel | `panel_margin_ledger_top` | 18 | Ledger bar margin from the top |
 | Panel | `island_gap` | 10 | Gap between islands; a window's outer gutter |
@@ -398,6 +403,15 @@ numbers into an app. All values are logical pixels.
 | Blur | `scrim_blur_overview` | 6 | Behind the overview |
 | Blur | `scrim_blur_modal` | 7 | Behind a dialog |
 
+#### Panel margins
+
+The panel sits 20 from the sides of the screen and 18 from the top, in both styles
+(islands matched to ledger, 2026-08-01). `saola-theme` does not do this yet: `panel_margin_islands` still says
+26. Use `panel_margin_ledger` and `panel_margin_ledger_top` for both styles.
+
+`grid_tile*` and `launcher_tile*` are separate on purpose: one is the file grid, the
+other the app grid.
+
 The notification centre's side padding is `island_gap`: the centre is two island gaps
 wider than a card. The gap reserved below the panel equals its top margin, so tiled
 windows have the same space under the panel as above it.
@@ -422,6 +436,9 @@ animate:
 | Indeterminate boot rule | 1800 ms ease-in-out, looping | Saola |
 | Session status breath | [below](#the-session-status-breath) | Saola |
 | Window-title marquee | [below](#the-window-title-marquee) | Saola, opt-in |
+
+A surface uses the `frame` cadence below. Do not pick a new redraw interval for a
+surface.
 
 Nothing else animates: no spinners, no parallax, no other pulsing or continuous motion.
 The shell polls as little as possible and its visuals show that. The launcher has no
@@ -451,8 +468,8 @@ dot never disappears.
 #### The window-title marquee
 
 The focused-window title truncates with a single `…` by default, without motion
-(`overflow::truncate`). The marquee is a second mode that a user turns on. It moves an
-overflowing title like this:
+(`overflow::truncate`). The marquee is a second mode that a user turns on. It is opt-in so that a stock Saola
+desktop still has exactly one thing that loops. It moves an overflowing title like this:
 
 1. Stay at the head of the title for 2 s.
 2. Sweep left at 24 px per second until the tail is visible.
@@ -463,22 +480,31 @@ The text only moves sideways: no fade, scale or color change, and no wrapping. A
 within its limit never moves, and the loop stops when the title fits or focus is lost.
 `marquee::marquee` draws it.
 
-Under reduced motion the marquee widget stays at the head of the title and clips the
-rest. To show `…`, draw `overflow::truncate` instead when `theme.reduce_motion` is set.
+Under reduced motion the title truncates with `…`. `saola-theme` does not do this yet: the marquee widget stays
+at the head of the title and clips it without the `…`. Until it does, draw
+`overflow::truncate` when `theme.reduce_motion` is set.
 
 #### Notification popups
 
-1. The card slides in from the right edge and fades in, over `motion.toast_in`.
+1. The card slides in from the right edge, starting 120% of its width away, and fades in
+   over `motion.toast_in`.
 2. It rests for `toast_idle`.
 3. It fades out over `motion.toast_out` **without moving**. It leaves in place.
 
-A life rule under the card drains from full to empty while the card rests. Hover pauses
-the card and the rule. An urgent notification has no life rule and never dismisses
+A life rule under the card drains from full to empty over the same span as the card's
+whole life. Hover pauses the card and the rule. An urgent notification has no life rule and never dismisses
 itself. At most three popups show; a fourth replaces the oldest. A second notification
 from an app already on screen replaces its card and restarts its time.
 
 `motion::toast_alpha` gives the card's opacity, `motion::life_fraction` the rule's
 value and `motion::toast_total` the whole life. The slide itself is the app's to draw.
+
+The rule and the easing above are not all in the code yet:
+
+- The rule drains over the whole life. `saola-theme` does not do this yet: `motion::life_fraction` stays full
+  during arrival, drains during the rest only and is empty during the fade.
+- Arrival and exit use the easing of `motion.toast_in` and `motion.toast_out`. `saola-theme` does not do this yet:
+  `motion::toast_alpha` always eases out on arrival and fades linearly.
 
 #### Popovers
 
@@ -550,8 +576,10 @@ draws it. Under niri the launcher blur is dropped: paint that scrim flat.
 
 Ambient text to the right of the mark: bare text on the ledger bar; an island of its own
 in islands style. It is context, not state: `text.secondary` in the `Bar` role, never
-`active`, and never a control. With no focused window or an empty title, nothing shows,
-and in islands style the whole island goes. Titles change from niri IPC events.
+`active`, and never a control: the text never takes a control fill of its own, and in
+islands style the island is its surface, as for the clock. With no focused window or an empty title, nothing shows,
+and in islands style the whole island goes. Titles change from niri IPC events. The only motion this module may ever
+make is the opt-in marquee.
 
 Titles stop at a configurable number of characters (default 50) with two overflow modes:
 `truncate` (default) and [`marquee`](#the-window-title-marquee). The limit counts
@@ -579,7 +607,8 @@ Every recipe is in roles. Where a helper exists, use it instead of restating the
 #### Buttons
 
 Height `hit_target_bar`, `radius.control`, padding `PADDINGS.pill_button`, `Body` type at
-medium weight (`widget::pill_button`, `widget::icon_button`).
+medium weight (`widget::pill_button`, `widget::icon_button`). In overlays a button is 46
+to 48 tall; no token holds that height.
 
 | Variant | Recipe | Helper |
 |---|---|---|
@@ -596,28 +625,49 @@ inside a fading card, use `button::rest_faded` or `button::emphasis_faded`.
 #### Bare-icon menu
 
 The power menu and boot menu. Icons sit directly on the surface with no fill:
-`text.tertiary` at rest, `interaction.accent_text` when hovered or selected. One label
-shows below the chosen icon in a block of fixed height, so nothing moves with the
-pointer. Use `widget::bare_icon_item`.
+`text.tertiary` at rest, `interaction.active` when hovered or selected. Each icon is
+`icon_bare` in a target of 84; no token holds the target size. A single shared label sits
+below the row, in a block of fixed height, so nothing moves with the pointer. Use
+`widget::bare_icon_item`.
+
+`saola-theme` does not do this yet: `bare_icon_item` tints a hovered icon with `interaction.accent_text`, and
+each item draws its own label below its own icon.
 
 #### Toggle, checkbox and radio
 
-Off is a control at rest with a `control.border` boundary. On is `active`, with the
-knob, tick or dot in `on_active`. A toggle's track is `radius.control`; its boundary is
-`stroke.control_border` wide. A checkbox is `radius.checkbox`; checkbox and radio rings
-are `stroke.checkbox_border` wide. Helpers: `toggles::toggler`, `toggles::checkbox`,
-`radio::radio`.
+A toggle that is off has a faint neutral track (`fill.track`). A checkbox or radio that is
+off is transparent with a ring. On is filled `active`: a toggle shows its knob in
+`on_active`, a checkbox shows a tick in `on_active`, and a radio shows an inset ring in
+the surface color. The ring is `control.border`, `stroke.checkbox_border` wide. A toggle's
+track is `radius.control` and its knob `radius.knob`; a checkbox is `radius.checkbox`.
+Helpers: `toggles::toggler`, `toggles::checkbox`, `radio::radio`.
 
-No size token exists for these yet. A toggle track is 48 by 28 with a 22 knob. A
-checkbox or radio is 20.
+A toggle's boundary is `control.border`, drawn `stroke.control_border` wide. Where a theme
+sets that to 0, as Classic does, the track has no boundary.
+
+No size token exists for these yet. A toggle track is 48 by 28 with a 22 knob. A checkbox
+or radio is 20.
+
+The helpers differ from this recipe in four places. `saola-theme` does not do these yet:
+
+- an off toggle track is filled `control.rest` and its knob `control.rest_text`;
+- an off checkbox or radio is filled `control.rest`;
+- a selected radio draws a dot in `on_active`, not an inset ring;
+- `radius.knob` is not read: the toggle knob takes `radius.control`, and the slider
+  handle is a circle of radius 8.
 
 #### Text fields
 
-`radius.control`. A field in a form is `text_input::rest`: `control.rest` with a
-`control.border` boundary. A field on a scrim, such as the password prompt, is
-`text_input::prompt` over `fill.subtle`, at height `field_lock`. Focus is the ring.
-`text_input::rejected` and `prompt_rejected` ring it in `status.danger`. The search
-field is `widget::search_field`, at height `list_row`. The caret takes the text color.
+Height 38, `radius.control`, a subtle fill (`fill.subtle`). No token holds the 38 of a
+form field; the search field uses `list_row`, and the password field on the lock screen
+and greeter `field_lock`. The boundary is `control.border`, drawn `stroke.control_border`
+wide, so a theme with 0, as Classic, shows none at rest. Focus is the ring, and never a
+platform default ring. A field in a form is `text_input::rest`; a field on a scrim, such
+as the password prompt, is `text_input::prompt`. `text_input::rejected` and
+`prompt_rejected` ring it in `status.danger`. The search field is `widget::search_field`.
+The caret takes the text color.
+
+`saola-theme` does not do this yet: `text_input::rest` fills the field with `control.rest`, not `fill.subtle`.
 
 #### Lists, menus and grids
 
@@ -692,8 +742,8 @@ holds the title and the do-not-disturb toggle in a `widget::bar_row_container`.
 
 Icons are [Lucide](https://lucide.dev), from `saola_theme::icon`. No filled icons except
 play, next, record and stop. Tint a glyph with a role. A file type changes the glyph's
-shape, never its color. The bundled assets have their stroke width drawn in; the crate
-does not apply a theme's `stroke.icon` to them yet.
+shape, never its color. Icons are drawn at the theme's `stroke.icon`. `saola-theme` does not do this yet: each
+bundled asset has one stroke width drawn in, and the theme's value is not applied.
 
 ### 9. niri and the mark
 
@@ -723,8 +773,8 @@ Saola ships two marks and can read an SVG from disk.
   weight of the surface.
 
 The two built-in drawings are `mark-horns.svg` and `mark-notch.svg` in
-`crates/saola-theme/assets/icons/`. The mark is 15 to 16 px in the bar, 46 px on boot, 76 px on the splash and 112 px on the
-lock screen.
+`crates/saola-theme/assets/icons/`. The mark is 15 to 16 px in the bar, 46 px on boot,
+76 px on the splash and 112 px on the lock screen. No size token exists for the mark.
 
 ### 10. Configuration
 
@@ -778,7 +828,8 @@ A change to `theme.toml`, to the active theme file or to the system color scheme
 restyles running apps without a restart. Apps do not watch these themselves. With the
 `live` feature of `saola-theme`, take the first theme from `live::initial()` and follow
 `live::subscription()`. An app with no session bus, such as the greeter, sets
-`portal: false` in `WatchOptions`.
+`portal: false` in `WatchOptions` and passes it to `live::initial_with` and
+`live::subscription_with`.
 
 #### The system color scheme
 
@@ -792,13 +843,15 @@ never writes. GTK 4 and Qt 6.5 or later follow only with the GTK or GNOME portal
 
 #### `panel.toml`
 
-The panel's own file, in the same directory. Both panel styles are one renderer with two
+The panel's own file, in the same directory. Saola components read TOML files of their
+own there, such as `panel.toml` and `notifications.toml`. Keys sit at the top level, with
+no wrapper table. Both panel styles are one renderer with two
 layouts and one module list.
 
 ```toml
 style  = "islands"          # or "ledger"
 edge   = "top"
-margin = 26
+margin = 20                 # side margin; the default already is 20
 height = 40
 
 left   = ["mark", "window-title"]
@@ -894,6 +947,9 @@ inverted text. In Index, color only ever means a status or a category, so terrac
 **Flat elevation.** Popovers are the base color with a hairline outline. Only overlays
 add a small shadow.
 
+**Icons** are meant to be thin, at `stroke.icon` 1.5. `saola-theme` does not do this yet:
+the bundled icons have 2.75 drawn in.
+
 **Motifs.** `section_mark = "§"`, so a numbered section heading reads "§2 Display", with
 the mark in `text.tertiary`. Section labels are Plex Mono, as written (`label_case =
 "none"`). These are the only Index motifs on the desktop. The 12-column grid rules, the
@@ -915,8 +971,7 @@ terracotta accent.
 
 Three identity colors carry the look: **ink** `#0C0A00`, **ivory** `#FFFFF0` and
 **terracotta** `#A85A28`. An ivory fill is a control at rest and takes ink text. A
-terracotta fill is on, selected or live and takes ivory text. Switching a control changes its hue and not much of its brightness, so
-the interface does not flicker as you move through it.
+terracotta fill is on, selected or live and takes ivory text.
 
 - Interaction, rest controls, text, fills and rules use these three colors, their alpha
   steps and the two accent-text shades below. Never introduce a grey.
@@ -999,8 +1054,12 @@ behind text and not a label fill.
 
 - Everything is a pill or an over-rounded rectangle. There are no sharp corners. A
   checkbox and the capture selection are the smallest radii.
-- IBM Plex Serif is the `display` family. The serif appears at most twice per screen,
-  never in the panel bar, and never mixed with sans inside one bar, pill or row.
+- IBM Plex Serif is the `display` family: the wordmark, the lock and greeter clock,
+  panel headings, dialog titles and workspace numerals. The serif appears at most twice
+  per screen, never in the panel bar, and never mixed with sans inside one bar, pill or
+  row.
+- The toggle knob is ivory in both states. `saola-theme` does not do this yet: the off knob takes
+  `control.rest_text`, which is ink in the shell and in light windows.
 - Icons are drawn at stroke 2.75, at every size.
 - Keyboard focus is a 2 px terracotta ring inside the control.
 - Section labels are upper case (`label_case = "upper"`) and there is no section mark.
@@ -1145,7 +1204,7 @@ with toolchain, duration and time flushed right. Colors are ANSI slots.
 - Root turns the user segment red. SSH replaces it with `user@host` in bright blue. These
   two states must be impossible to miss.
 - Provide a `plain` fallback with no glyphs and only the sixteen colors, for a TTY or a
-  machine without the font.
+  SSH session into a machine without the font.
 
 ### B. v1 to v2 glossary
 
@@ -1154,6 +1213,13 @@ with toolchain, duration and time flushed right. Colors are ANSI slots.
 | `Surface::Ink` in shell code | `Chrome::Shell` |
 | `Surface::Paper`, or `Surface::Ink` inside a window | `Chrome::Window` |
 | `ink` | `surface.base` of the shell ground in Classic |
+| `t.on(Surface::Ink)` | `t.ground(Chrome::Shell)` |
+| `t.on(Surface::Paper)` | `t.ground(Chrome::Window)` |
+| `on_ink`, `on_paper` | A ground: `ink-shell`, `ink-window` or `paper` in Classic |
+| `on_paper.secondary` | `text.secondary` |
+| `t.palette.ink`, `.paper`, `.accent` | `surface.base`, `control.rest`, `interaction.active` of a ground |
+| `accent_light`, `accent_dark` in code | `interaction.accent_text` |
+| `fill_subtle`, `fill`, `fill_strong`, `track` in code | `fill.subtle`, `fill.default`, `fill.strong`, `fill.track` |
 | `paper`, ivory | `control.rest` or `text.primary` in the Classic shell; `surface.base` of Classic `paper` |
 | `accent`, terracotta | `interaction.active`, `focus`, `selection` |
 | `accent-light`, `accent-dark` | `interaction.accent_text` |
@@ -1173,7 +1239,7 @@ with toolchain, duration and time flushed right. Colors are ANSI slots.
 |---|---|
 | 2026-07-31 | The session status semaphore is added as the one exception to "three colours, never a fourth": five dot-only hues `#DDA23F`, `#A481C7`, `#D0544A`, `#6D9EC6`, `#82A878`, each at least 3:1 on ink and ΔE 25 apart, with the working hue ΔE 20 from the accent. Superseded on 2026-12-19 by the status roles |
 | 2026-07-31 | The focused minimap dash is a solid ivory dot about twice as wide as the others, not terracotta |
-| 2026-08-01 | The panel is opaque ink in both styles; island pills are solid like the ledger bar. Island margins match the ledger bar's. `panel_margin_islands` now gives islands their own value |
+| 2026-08-01 | The panel is opaque ink in both styles: island pills are solid ink like the ledger bar, not a translucent scrim. Panel margin from the screen edge is 20 sides and 18 top in both styles (islands matched to ledger) |
 | 2026-08-01 | Bar icons are 16 px: in icon-only readouts the glyph is the whole readout |
 | 2026-08-01 | The focused window title joins the left region, with an opt-in marquee |
 | 2026-08-01 | Media moves to a status glyph. In ledger style the clock is the bar's only pill |
