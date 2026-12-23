@@ -10,7 +10,7 @@
 //!
 //! Alacritty's colour fields are plain `#rrggbb` strings with no alpha. A
 //! theme's terminal selection is translucent, so [`render`] pre-composites it
-//! with [`saola_tokens::Color::over`] onto `terminal.background`. Classic
+//! with [`crate::Color::over`] onto `terminal.background`. Classic
 //! dark's `#C671394D` over `#0C0A00` becomes `#442911`.
 //!
 //! # Selection text
