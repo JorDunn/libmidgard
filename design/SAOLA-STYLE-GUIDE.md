@@ -910,8 +910,9 @@ the handle and the room to keep beside the panel. That is the panel's minimum ag
 the app asks for more or for less (`keep_beside`). The room is what the row or column offers
 the panel: all of it, less what was laid out before the panel.
 
-A drag starts from the size on screen. When the room changes during a drag, the drag starts
-again from the size on screen then. A move along the edge changes nothing.
+A drag starts from the size on screen. If the room changes before the drag has changed the
+size, the drag starts again from the size on screen then. A move along the edge changes
+nothing.
 
 In a window too small for the minimum, the handle and the room to keep, the panel stays at
 its minimum and what is beside it gets less, down to nothing. In one too small even for the
