@@ -32,7 +32,7 @@ use saola_theme::canvas::SelectionChrome;
 use saola_theme::indeterminate::indeterminate_rule;
 use saola_theme::marquee::marquee;
 use saola_theme::style::container::{DashState, ScrimKind, SessionStatus};
-use saola_theme::widget::{Disclosure, DisclosureRow, Emphasis, TabSpec};
+use saola_theme::widget::{Disclosure, DisclosureRow, Dock, Emphasis, PanelSpec, TabSpec};
 use saola_theme::{
     avatar, chrome, convert, icon, motion, style, widget, Chrome, ColorExt, Icon, Theme,
 };
@@ -72,6 +72,30 @@ const TREE: &[(u16, &str, bool)] = &[
 ];
 /// The row of [`TREE`] that shows the keyboard cursor.
 const TREE_CURSOR: usize = 3;
+
+/// The docked panel specimens: the dock, the title and the rows. One title is
+/// too long for its header.
+const PANELS: [(Dock, &str, &[&str]); 3] = [
+    (Dock::Start, "Places", &["Home", "Pictures", "Trash"]),
+    (
+        Dock::End,
+        "Details of everything in the current selection",
+        &["saola.jpg", "2.1 MB", "Modified today"],
+    ),
+    (Dock::Bottom, "Transfers", &["river.jpg", "map.svg"]),
+];
+
+/// The narrowest that the content between the docked panel specimens gets.
+const PANEL_CONTENT_MIN: f32 = 200.0;
+
+/// Where a dock's panel is in [`PANELS`].
+fn panel_index(dock: Dock) -> usize {
+    match dock {
+        Dock::Start => 0,
+        Dock::End => 1,
+        Dock::Bottom => 2,
+    }
+}
 
 /// One `Id` per chrome specimen, so "clear" refocuses the field that was
 /// clicked rather than whichever shares the id.
@@ -165,6 +189,11 @@ enum Message {
     PaneFocused(pane_grid::Pane),
     /// The divider of a split view specimen moved.
     SplitResized(pane_grid::ResizeEvent),
+    /// A docked panel specimen was dragged to a new size. Both chromes share
+    /// the three panels.
+    PanelResized(Dock, f32),
+    PanelClosed(Dock),
+    PanelsReopened,
     /// Flips `Gallery::surface` between `Chrome::Shell` and `Chrome::Window`.
     /// No payload: there are only two chromes, so "toggle" always means
     /// "the other one" — nothing the message needs to carry.
@@ -222,6 +251,9 @@ struct Gallery {
     /// The panes of the split view specimens, and the one with the focus.
     split: pane_grid::State<&'static [(Icon, &'static str, &'static str)]>,
     split_focused: pane_grid::Pane,
+    /// The size of each panel of [`PANELS`], and whether it is closed.
+    panel_sizes: [f32; 3],
+    panel_closed: [bool; 3],
     /// The combo box's search/filter state — owned here (not
     /// rebuilt per `view()`) because `combo_box::State` carries a `RefCell`
     /// the widget mutates as the user types, the same reason every other
@@ -251,6 +283,7 @@ impl Gallery {
     fn new() -> Self {
         let (mut split, left) = pane_grid::State::new(SPLIT_LEFT);
         split.split(pane_grid::Axis::Vertical, left, SPLIT_RIGHT);
+        let sizes = Theme::default().sizes;
         Self {
             // Start from what the system and `theme.toml` say, as an app
             // would.
@@ -275,6 +308,8 @@ impl Gallery {
             tree_selected: 2,
             split,
             split_focused: left,
+            panel_sizes: PANELS.map(|(dock, ..)| dock.default_size(&sizes)),
+            panel_closed: [false; 3],
             combo_box_state: combo_box::State::new(PICK_LIST_OPTIONS.to_vec()),
             combo_box_selected: None,
             editor_content: text_editor::Content::with_text(
@@ -321,6 +356,9 @@ impl Gallery {
             Message::TreeSelected(index) => self.tree_selected = index,
             Message::PaneFocused(pane) => self.split_focused = pane,
             Message::SplitResized(event) => self.split.resize(event.split, event.ratio),
+            Message::PanelResized(dock, size) => self.panel_sizes[panel_index(dock)] = size,
+            Message::PanelClosed(dock) => self.panel_closed[panel_index(dock)] = true,
+            Message::PanelsReopened => self.panel_closed = [false; 3],
             Message::ThemePicked(id) => {
                 self.selection = appearance::with_theme(&self.selection, &id);
                 self.save_and_preview();
@@ -567,6 +605,9 @@ impl Gallery {
                 text("Split view").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.split_view_specimen(primary)),
                 self.labeled_surface_row(secondary, self.split_view_specimen(secondary)),
+                text("Docked panel").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(primary, self.docked_panel_specimen(primary)),
+                self.labeled_surface_row(secondary, self.docked_panel_specimen(secondary)),
                 text("Composites").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.composites_column(primary)),
                 self.labeled_surface_row(secondary, self.composites_column(secondary)),
@@ -2325,6 +2366,62 @@ impl Gallery {
             Message::SplitResized,
         );
         container(split).height(220).into()
+    }
+
+    /// `widget::panel` (style guide §8): a panel at each side of a window's
+    /// content and one below it. Drag an edge to resize, close a panel with
+    /// its button and bring it back with the button above.
+    fn docked_panel_specimen(&self, s: Chrome) -> Element<'_, Message> {
+        let t = &self.theme;
+        let [start, end, bottom] = [0, 1, 2].map(|i| {
+            let (dock, title, rows) = PANELS[i];
+            if self.panel_closed[i] {
+                // Keeps the places of its siblings.
+                return Space::new().into();
+            }
+            let spec = PanelSpec {
+                dock,
+                title: title.into(),
+                size: self.panel_sizes[i],
+                close_focused: false,
+                on_close: Some(Message::PanelClosed(dock)),
+                keep_beside: match dock {
+                    // The start panel is laid out first, so it keeps the end
+                    // panel and its handle as well as the content.
+                    Dock::Start if !self.panel_closed[1] => {
+                        Some(self.panel_sizes[1] + t.sizes.split_handle + PANEL_CONTENT_MIN)
+                    }
+                    Dock::Start | Dock::End => Some(PANEL_CONTENT_MIN),
+                    Dock::Bottom => None,
+                },
+            };
+            let rows = rows.iter().map(|name| {
+                container(text(*name).size(t.typography.role(TypeRole::Body).size))
+                    .padding(PADDINGS.strip)
+                    .into()
+            });
+            widget::panel(
+                t,
+                s,
+                spec,
+                move |size| Message::PanelResized(dock, size),
+                scrollable(column(rows).width(Fill)).style(style::scrollable::rest(t, s)),
+            )
+        });
+        let reopen = widget::pill_button(
+            t,
+            s,
+            "Reopen panels",
+            self.panel_closed
+                .contains(&true)
+                .then_some(Message::PanelsReopened),
+            false,
+        );
+        let content = widget::empty_state(t, s, "Window content");
+        let window = column![row![start, content, end], bottom];
+        column![row![reopen], container(window).height(440)]
+            .spacing(t.sizes.pill_gap)
+            .into()
     }
 
     /// The bundled composite constructors from `widget`: the pill/icon

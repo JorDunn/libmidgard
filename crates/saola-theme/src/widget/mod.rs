@@ -39,12 +39,14 @@
 //! in the [`text`] submodule.
 
 mod disclosure_row;
+mod panel;
 mod split_view;
 mod tab_bar;
 pub mod text;
 
 pub(crate) use disclosure_row::build as disclosure_row_with;
 pub use disclosure_row::{disclosure_row, Disclosure, DisclosureRow};
+pub use panel::{panel, Dock, PanelSpec};
 pub use split_view::split_view;
 pub use tab_bar::{tab_bar, TabSpec};
 
