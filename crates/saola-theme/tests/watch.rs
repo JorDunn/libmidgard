@@ -3,6 +3,7 @@
 //! Every test holds `ENV`: the watcher and `current()` read the process
 //! environment (XDG paths, `DBUS_SESSION_BUS_ADDRESS`), and one test changes
 //! it, so the tests in this binary run one at a time.
+#![cfg(feature = "live")]
 
 use std::future::poll_fn;
 use std::path::PathBuf;
@@ -11,7 +12,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use futures_core::Stream;
-use saola_appearance::{current, watch, AppearanceEvent, WatchOptions};
+use saola_theme::live::{current, watch, AppearanceEvent, WatchOptions};
 use saola_tokens::Mode;
 
 static ENV: Mutex<()> = Mutex::new(());

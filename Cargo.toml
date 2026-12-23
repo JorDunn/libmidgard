@@ -4,7 +4,6 @@ members = [
   "crates/saola-tokens",
   "crates/saola-theme",
   "crates/saola-export-alacritty",
-  "crates/saola-appearance",
 ]
 
 [workspace.package]

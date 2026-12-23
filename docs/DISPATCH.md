@@ -29,6 +29,7 @@ labels, not issue types.
 ```bash
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy -p saola-theme -- -D warnings   # the library without the `live` feature
 cargo test --workspace
 cargo build -p saola-theme --example gallery
 cargo tree -p saola-tokens -e normal   # must show only serde, toml and thiserror

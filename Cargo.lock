@@ -2792,17 +2792,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "saola-appearance"
-version = "2.0.0"
-dependencies = [
- "futures-core",
- "inotify",
- "saola-tokens",
- "tokio",
- "zbus",
-]
-
-[[package]]
 name = "saola-export-alacritty"
 version = "0.1.8"
 dependencies = [
@@ -2815,10 +2804,14 @@ dependencies = [
 name = "saola-theme"
 version = "0.20.1"
 dependencies = [
+ "futures-core",
  "iced",
- "saola-appearance",
+ "inotify",
+ "saola-theme",
  "saola-tokens",
+ "tokio",
  "unicode-width",
+ "zbus",
 ]
 
 [[package]]

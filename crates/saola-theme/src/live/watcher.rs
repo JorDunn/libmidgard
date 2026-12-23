@@ -22,7 +22,8 @@ use saola_tokens::Theme;
 use saola_tokens::{Catalog, Selection, SystemAppearance};
 use tokio::sync::mpsc;
 
-use crate::{portal, AppearanceEvent, Snapshot, WatchOptions};
+use super::appearance::Snapshot;
+use super::{portal, AppearanceEvent, WatchOptions};
 
 /// The first relevant event opens this window; everything else that
 /// arrives in it is folded into one reload.

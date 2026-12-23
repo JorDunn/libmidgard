@@ -1124,7 +1124,7 @@ restyles running apps without a restart. Apps do not watch these themselves. Wit
 
 A Saola switch to light or dark also sets the system `color-scheme`, so GTK and Qt apps
 follow. The code that changes `mode` saves `theme.toml` and then calls
-`saola_appearance::system::sync_color_scheme`. `auto` writes nothing, and a running app
+`saola_theme::live::system::sync_color_scheme`. `auto` writes nothing, and a running app
 never writes. GTK 4 and Qt 6.5 or later follow only with the GTK or GNOME portal backend
 (`xdg-desktop-portal-gtk` or `xdg-desktop-portal-gnome`). GTK 3 apps do not follow.
 

@@ -59,10 +59,9 @@ the system color scheme. The gallery restyles when the file or the system settin
 
 - **`saola-tokens`**: the design tokens and theme files as pure data (serde and TOML, no
   GUI dependencies).
-- **`saola-appearance`**: watches `theme.toml`, the active theme file and the system
-  appearance, and hands out resolved themes.
 - **`saola-theme`**: style helpers for [iced](https://iced.rs) 0.14. This is what Saola
-  apps import.
+  apps import. Its `live` feature watches `theme.toml`, the active theme file and the
+  system appearance, hands out resolved themes, and writes the system color scheme.
 - **`saola-export-alacritty`**: prints an Alacritty `colors.*` config for a theme and mode.
 
 ## Use it
@@ -92,18 +91,6 @@ The `live` feature adds `saola_theme::live`. Take the first theme from `live::in
 and follow `live::subscription()`. The app then restyles without a restart. `live` also
 turns on iced's `tokio` feature, so iced's default executor is the Tokio one. An app that
 sets its own executor has to use a Tokio one.
-
-If your app depends on `saola-appearance` directly and keeps the `linux-theme-detection`
-feature of iced or of `iced_layershell` (both on by default), turn on iced's `tokio`
-feature yourself:
-
-```toml
-iced = { version = "0.14", features = ["tokio"] }
-```
-
-`saola-appearance` turns on zbus's `tokio` feature for the whole build, including the zbus
-that iced and `iced_layershell` use to read the color scheme at start. Without a Tokio
-runtime the app panics with "there is no reactor running".
 
 ## Versions
 

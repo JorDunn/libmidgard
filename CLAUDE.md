@@ -9,6 +9,7 @@ Every Saola component (panel, greeter, notifications, launcher) consumes this cr
 cargo build --workspace
 cargo test --workspace                                  # token, theme-file, contrast and widget tests
 cargo clippy --workspace --all-targets -- -D warnings   # CI gate — keep it green
+cargo clippy -p saola-theme -- -D warnings              # CI gate — the library without `live`
 cargo fmt --check                                       # CI gate
 cargo run --example gallery                             # visual preview (needs a Wayland/X11 session)
 cargo tree -p saola-tokens -e normal                    # must show ONLY serde/toml/thiserror
@@ -56,11 +57,14 @@ Crates in a virtual workspace, plus a directory example:
   runtime and no D-Bus.
 - `crates/saola-theme` — the iced integration layer consumers import. `convert.rs` bridges
   token types to iced types; `style/*.rs` holds the style helpers; `examples/gallery/` is
-  the preview app (an example, not its own crate).
+  the preview app (an example, not its own crate). The off-by-default `live` feature adds
+  `saola_theme::live` (`src/live.rs` and `src/live/`): it watches the theme selection and
+  the system light/dark setting, hands out resolved themes, and writes the system
+  `color-scheme`. It is the only code allowed zbus, inotify and tokio (see Boundaries).
+  The crate dev-depends on itself with `live` on, so the gallery and the tests always
+  have it; only `cargo clippy -p saola-theme` (and `build`, `check`) sees the library
+  without it.
 - `crates/saola-export-alacritty` — the terminal-palette exporter.
-- `crates/saola-appearance` — watches the theme selection and the system light/dark
-  setting and hands out resolved themes. It has no iced dependency. It is the only crate
-  allowed zbus, inotify and tokio (see Boundaries).
 
 Target: **stable iced 0.14** (`iced_layershell` 0.19.x tracks it).
 
@@ -182,12 +186,12 @@ rules in `main`'s copy of this file; follow those for a hotfix.
 - **Dependencies.** Don't add dependencies without a reason tied to the design system.
   `saola-tokens` stays pure data: serde, toml and thiserror only, and no GUI, async or
   D-Bus crate, ever.
-- **zbus, inotify, tokio and zvariant (with its `gvariant` feature) are allowed in
-  `saola-appearance` only.** They serve watching the theme selection and the system
-  light/dark setting, and writing the system `color-scheme`. `saola-theme` may depend on
-  `saola-appearance` only through an optional `live` feature. Any other new dependency in
-  any crate still needs maintainer approval.
-- **Live switching.** The `saola-appearance` crate watches the shared selection file
+- **zbus, inotify, tokio and zvariant (with its `gvariant` feature) are allowed in the
+  `live` code of `saola-theme` only,** as optional dependencies that the `live` feature
+  turns on. They serve watching the theme selection and the system light/dark setting,
+  and writing the system `color-scheme`. `live` and the gallery may turn on iced's
+  `tokio` feature. Any other new dependency in any crate still needs maintainer approval.
+- **Live switching.** `saola_theme::live` watches the shared selection file
   (`<config>/theme.toml`) and the settings portal's `color-scheme`, and apps restyle
   without a restart. Consumers do not run their own watchers for the theme or the color scheme
   (watching their own config files is fine).

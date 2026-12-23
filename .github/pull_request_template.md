@@ -14,6 +14,7 @@ Closes #
 
 - [ ] `cargo fmt --check`
 - [ ] `cargo clippy --workspace --all-targets -- -D warnings`
+- [ ] `cargo clippy -p saola-theme -- -D warnings`
 - [ ] `cargo test --workspace`
 - [ ] `cargo build -p saola-theme --example gallery`
 - [ ] `cargo tree -p saola-tokens -e normal` shows only serde/toml/thiserror

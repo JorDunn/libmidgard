@@ -4,6 +4,7 @@
 **Status:** accepted in outline by the owner; details in
 [`docs/saola-v2/SPEC.md`](../saola-v2/SPEC.md). Q1 to Q11 all decided by the owner on
 2026-12-19 (recorded on issue #48); owner decisions complete.
+**Since:** `saola-appearance` is now `saola_theme::live`, behind the `live` feature (issue #140).
 
 ## Context
 

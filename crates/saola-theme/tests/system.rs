@@ -8,13 +8,14 @@
 //! the process environment and each test points it somewhere else, so the
 //! tests in this binary run one at a time.
 //!
-//! The reference blobs the encoder is checked against (`src/system.rs`
+//! The reference blobs the encoder is checked against (`src/live/system.rs`
 //! tests) are in `tests/fixtures/dconf-change.txt`. They were captured on
 //! 2026-12-19 from `dconf write` (dconf 51.0, Arch Linux, x86_64) on a
 //! private bus with a throwaway dconf database, never the real session, by
 //! `tests/fixtures/capture-dconf-change.sh`. That script is the whole
 //! procedure, including how the bytes are pulled out of the `dbus-monitor`
 //! output; running it again reproduces the file byte for byte.
+#![cfg(feature = "live")]
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -24,7 +25,7 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::thread::Thread;
 use std::time::{Duration, Instant};
 
-use saola_appearance::system::{
+use saola_theme::live::system::{
     set_color_scheme, set_color_scheme_blocking, set_color_scheme_blocking_within,
     sync_color_scheme, SystemScheme, Unavailable, WriteError, WriteOutcome,
 };
