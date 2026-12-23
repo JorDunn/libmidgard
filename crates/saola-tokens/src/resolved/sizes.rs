@@ -8,6 +8,29 @@
 //! `stroke.icon`). The three scrim blurs stay here: blur is a compositor
 //! concern, not a theme one.
 
+/// One zoom step of a file view: the sizes its list and grid use at that
+/// zoom level (style guide §5, "Zoom steps"). The layout sizes are logical
+/// pixels. The steps are [`Sizes::zoom`], read through
+/// [`Sizes::zoom_step`]. The maintainer chose the values on 2026-12-22.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ZoomStep {
+    /// Height of a row in a list view. It may be under [`Sizes::list_row`];
+    /// such a row is for a pointer only, and a touch list uses
+    /// [`Sizes::list_row_touch`].
+    pub list_row: f32,
+    /// Icon size in a list row. It may be over [`Sizes::icon_row`].
+    pub list_icon: f32,
+    /// Grid tile edge length.
+    pub grid_tile: f32,
+    /// Height of the label band under a grid tile.
+    pub grid_label: f32,
+    /// Gap between grid tiles.
+    pub grid_gap: f32,
+    /// Size in pixels of the thumbnail to request for this step. It is a
+    /// request to a thumbnailer, not a layout size.
+    pub thumb_px: u32,
+}
+
 /// Layout dimensions, hit targets and icon sizes, in logical pixels. The
 /// one instance is [`SIZES`]; a resolved theme carries a copy.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -173,6 +196,14 @@ pub struct Sizes {
     pub grid_tile_label: f32,
     /// Gap between grid tiles (saola-files).
     pub grid_tile_gap: f32,
+    /// The zoom steps of a file view (saola-files), smallest first. Only
+    /// file views use them. Read one with [`Sizes::zoom_step`]. The
+    /// maintainer chose the values on 2026-12-22.
+    pub zoom: [ZoomStep; 5],
+    /// Index of the default step in [`Sizes::zoom`]. That step equals
+    /// [`Sizes::list_row`], [`Sizes::icon_row`], [`Sizes::grid_tile`],
+    /// [`Sizes::grid_tile_label`] and [`Sizes::grid_tile_gap`].
+    pub zoom_default: usize,
     /// Width of a context/popover *menu* (saola-files used 240 and 260;
     /// `popover_width` = 440 is a panel popover, wrong for menus).
     pub menu_width: f32,
@@ -277,6 +308,14 @@ pub struct Sizes {
     pub scrim_blur_modal: f32,
 }
 
+impl Sizes {
+    /// The zoom step at index `i`. An index past the last step gives the
+    /// last step, so a consumer can count up without a bounds check.
+    pub fn zoom_step(&self, i: usize) -> &ZoomStep {
+        &self.zoom[i.min(self.zoom.len() - 1)]
+    }
+}
+
 /// The fixed layout sizes every theme shares.
 pub const SIZES: Sizes = Sizes {
     panel_pill: 40.0,
@@ -332,6 +371,49 @@ pub const SIZES: Sizes = Sizes {
     grid_tile: 96.0,
     grid_tile_label: 34.0,
     grid_tile_gap: 12.0,
+    zoom: [
+        ZoomStep {
+            list_row: 30.0,
+            list_icon: 16.0,
+            grid_tile: 72.0,
+            grid_label: 34.0,
+            grid_gap: 8.0,
+            thumb_px: 256,
+        },
+        ZoomStep {
+            list_row: 38.0,
+            list_icon: 16.0,
+            grid_tile: 96.0,
+            grid_label: 34.0,
+            grid_gap: 12.0,
+            thumb_px: 256,
+        },
+        ZoomStep {
+            list_row: 44.0,
+            list_icon: 24.0,
+            grid_tile: 128.0,
+            grid_label: 34.0,
+            grid_gap: 12.0,
+            thumb_px: 256,
+        },
+        ZoomStep {
+            list_row: 52.0,
+            list_icon: 32.0,
+            grid_tile: 160.0,
+            grid_label: 34.0,
+            grid_gap: 16.0,
+            thumb_px: 512,
+        },
+        ZoomStep {
+            list_row: 64.0,
+            list_icon: 48.0,
+            grid_tile: 224.0,
+            grid_label: 34.0,
+            grid_gap: 16.0,
+            thumb_px: 512,
+        },
+    ],
+    zoom_default: 1,
     menu_width: 250.0,
     dialog_width: 380.0,
     progress_girth: 6.0,

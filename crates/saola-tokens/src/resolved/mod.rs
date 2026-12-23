@@ -16,7 +16,7 @@ pub use ground::{
     Category, Controls, Elevation, ElevationLevel, Fills, Ground, Interaction, Rules, Scrim,
     Shadow, Status, Surfaces, TextRoles,
 };
-pub use sizes::{Sizes, PADDINGS, SIZES};
+pub use sizes::{Sizes, ZoomStep, PADDINGS, SIZES};
 
 use std::sync::OnceLock;
 
