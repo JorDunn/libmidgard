@@ -12,11 +12,12 @@ use std::ops::Deref;
 
 use iced::widget::button::{self, Status};
 use iced::widget::pane_grid::{Highlight, Line, Style};
-use iced::Background;
+use iced::{Background, Element};
 use saola_tokens::{Chrome, Color, Theme};
 
 use super::button::{self as button_style, SelectedLook};
 use crate::convert::ColorExt;
+use crate::widget::{self, Disclosure};
 
 /// What a divider that can be dragged is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,7 +108,8 @@ pub fn rest(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
 ///
 /// **Selected rows and tiles.** Style them with [`PaneTheme::list_row`] and
 /// [`PaneTheme::selection_tile`], and color the icon and the metadata of a
-/// selected one with [`PaneTheme::selected_text`]. `button::list_row` knows
+/// selected one with [`PaneTheme::selected_text`]. A tree row comes from
+/// [`PaneTheme::disclosure_row`]. `button::list_row` knows
 /// nothing of panes and keeps the full `selection` in all of them. The softer
 /// look is not a change to the `selection` role, because segments, breadcrumbs
 /// and menus read that role too and stay as they are.
@@ -181,6 +183,35 @@ impl<'a> PaneTheme<'a> {
         cursor: bool,
     ) -> impl Fn(&iced::Theme, Status) -> button::Style + Clone {
         self.selectable(selected, cursor, self.theme.geometry.radius.tile)
+    }
+
+    /// [`crate::widget::disclosure_row`] for a tree row in this pane: a
+    /// selected row looks as with [`PaneTheme::list_row`], its chevron takes
+    /// [`PaneTheme::selected_text`], and `cursor` shows its ring in the
+    /// focused pane only.
+    #[allow(clippy::too_many_arguments)]
+    pub fn disclosure_row<'e, M: Clone + 'e>(
+        &self,
+        depth: u16,
+        disclosure: Disclosure,
+        on_toggle: Option<M>,
+        content: impl Into<Element<'e, M>>,
+        selected: bool,
+        cursor: bool,
+        on_press: Option<M>,
+    ) -> Element<'e, M> {
+        widget::disclosure_row_with(
+            &self.theme,
+            self.cx,
+            self.selected,
+            depth,
+            disclosure,
+            on_toggle,
+            content.into(),
+            selected,
+            cursor && self.focused,
+            on_press,
+        )
     }
 
     /// The color of text and icons on a selected row or tile of this pane:
