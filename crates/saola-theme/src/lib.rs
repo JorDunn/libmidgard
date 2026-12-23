@@ -59,7 +59,9 @@ pub mod overflow;
 pub mod style;
 pub mod widget;
 
-pub use convert::{to_iced_theme, ColorExt, GradientExt, ShadowExt};
+pub use convert::{
+    terminal_palette, to_iced_theme, ColorExt, GradientExt, ShadowExt, TerminalPalette,
+};
 // Like `iced::widget::svg`, `icon` is both this module and its constructor
 // function — modules and functions live in different namespaces, so the
 // common call `saola_theme::icon(...)` and the qualified

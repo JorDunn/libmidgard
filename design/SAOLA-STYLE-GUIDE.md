@@ -930,7 +930,8 @@ takes the normal roles: the panel, its header, the scrollbar, the padding and th
 ring. In a [docked panel](#docked-panel) the padding around the grid is therefore the
 panel's own `surface.sunken`.
 
-`saola-theme` does not offer the terminal palette as iced colors yet.
+`saola_theme::terminal_palette` returns the palette as iced colors, with the sixteen ANSI
+colors in one array: `normal` at 0 to 7 and `bright` at 8 to 15.
 
 #### Segmented controls, sliders and progress
 

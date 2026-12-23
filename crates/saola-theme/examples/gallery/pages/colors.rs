@@ -11,7 +11,7 @@ use iced::widget::{column, container, row, text, Space};
 use iced::{Background, Border, Color as IcedColor, Element, Fill};
 use saola_theme::tokens::Color;
 use saola_theme::tokens::{Ground, TypeRole};
-use saola_theme::{convert, style, Chrome, ColorExt, Theme};
+use saola_theme::{convert, style, terminal_palette, Chrome, ColorExt, Theme};
 
 use crate::Message;
 
@@ -72,8 +72,19 @@ fn swatch(
     name: &'static str,
     label_color: IcedColor,
 ) -> Element<'static, Message> {
+    swatch_tile(t, color.into_iced(), color, name, label_color)
+}
+
+/// [`swatch`] with the tile's fill already an iced color. `color` is the token
+/// the label prints.
+fn swatch_tile(
+    t: &Theme,
+    iced_color: IcedColor,
+    color: Color,
+    name: &'static str,
+    label_color: IcedColor,
+) -> Element<'static, Message> {
     let tile_radius = t.geometry.radius.tile;
-    let iced_color = color.into_iced();
     let tile = container(Space::new())
         .width(88)
         .height(40)
@@ -264,9 +275,9 @@ fn scrims_section(t: &Theme) -> Element<'static, Message> {
 }
 
 /// The 16 terminal ANSI colors: the 8 `normal` colors, then the 8 `bright`
-/// variants — pure data feeding future terminal-config exporters, but worth
-/// seeing alongside the color roles. Each theme and mode picks its own
-/// terminal palette.
+/// variants. The tiles are filled from [`terminal_palette`], as an app with an
+/// embedded terminal gets them; the labels print the tokens. Each theme and
+/// mode picks its own terminal palette.
 fn terminal_section(t: &Theme) -> Element<'static, Message> {
     let term = t.terminal;
     let normal = [
@@ -290,10 +301,19 @@ fn terminal_section(t: &Theme) -> Element<'static, Message> {
         ("bright_white", term.bright.white),
     ];
     let label_color = t.shell.text.secondary.into_iced();
+    let palette = terminal_palette(t);
+    let (normal_fills, bright_fills) = palette.ansi.split_at(8);
+    let ansi_row = |entries: &[(&'static str, Color)], fills: &[IcedColor]| {
+        row(entries
+            .iter()
+            .zip(fills)
+            .map(|((name, color), fill)| swatch_tile(t, *fill, *color, name, label_color)))
+        .spacing(12)
+    };
 
     column![
-        swatch_grid(t, &normal, label_color, 8),
-        swatch_grid(t, &bright, label_color, 8),
+        ansi_row(&normal, normal_fills),
+        ansi_row(&bright, bright_fills),
     ]
     .spacing(12)
     .into()
