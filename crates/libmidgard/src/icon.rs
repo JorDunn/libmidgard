@@ -61,7 +61,7 @@
 //! file manager grew independently, the greeter's power cluster and
 //! no-avatar glyphs, the file manager's parity-backlog set (tabs, split and
 //! view toggles, zoom, search and filter, selection, bookmarks, stars and
-//! tags, devices, archives, preferences), plus the two Midgard marks (style
+//! tags, devices, archives, preferences), plus the Midgard marks (style
 //! guide §9 — the mark is design-system property, so its assets live here).
 //! App-specific brand icons (the panel's `anthropic`/`claude-code` pair)
 //! stay in the app that reports on that product — an app that needs a brand
@@ -84,7 +84,7 @@ use iced::Color;
 use crate::Theme;
 
 /// One embedded icon asset. Each variant is one 24×24 Lucide SVG (or, for
-/// the two `Mark*` variants, the Midgard mark from style guide §9) living
+/// the `Mark*` variants, a Midgard mark from style guide §9) living
 /// under `assets/icons/`.
 ///
 /// Adding an icon: drop the `.svg` file in `assets/icons/` with
@@ -150,14 +150,23 @@ pub enum Icon {
     BluetoothOff,
 
     // ── The Midgard marks (style guide §9) ─────────────────────────────────
-    /// The default Midgard mark: two splaying strokes ("horns"), style guide
-    /// §9. Design-system property, so the asset lives here rather than in
-    /// any one app.
+    /// A Midgard mark: two splaying strokes ("horns"), style guide §9. The
+    /// marks are design-system property, so their assets live here rather
+    /// than in any one app.
     MarkHorns,
-    /// The alternative mark: a broken ring with a dot at the break, style
+    /// A Midgard mark: a broken ring with a dot at the break, style
     /// guide §9. Its dot is a small *filled* circle inside an otherwise
     /// stroked asset — see the asset-invariant tests for how that's covered.
     MarkNotch,
+    /// The default Midgard mark: a woven Mannaz, the M rune, whose name means
+    /// "human", with one diagonal passing under the other.
+    MarkMannaz,
+    /// Mannaz without the gap, for where the woven one's gap would close up.
+    MarkMannazPlain,
+    /// A Midgard mark: two linked loops, one upright and one flat.
+    MarkLoops,
+    /// A Midgard mark: a three-cornered knot, better at larger sizes.
+    MarkTriquetra,
 
     // ── Places (sidebars) ────────────────────────────────────────────────
     House,
@@ -331,6 +340,10 @@ impl Icon {
             Icon::BluetoothOff => include_bytes!("../assets/icons/bluetooth-off.svg"),
             Icon::MarkHorns => include_bytes!("../assets/icons/mark-horns.svg"),
             Icon::MarkNotch => include_bytes!("../assets/icons/mark-notch.svg"),
+            Icon::MarkMannaz => include_bytes!("../assets/icons/mark-mannaz.svg"),
+            Icon::MarkMannazPlain => include_bytes!("../assets/icons/mark-mannaz-plain.svg"),
+            Icon::MarkLoops => include_bytes!("../assets/icons/mark-loops.svg"),
+            Icon::MarkTriquetra => include_bytes!("../assets/icons/mark-triquetra.svg"),
             Icon::House => include_bytes!("../assets/icons/house.svg"),
             Icon::Download => include_bytes!("../assets/icons/download.svg"),
             Icon::Image => include_bytes!("../assets/icons/image.svg"),
@@ -868,6 +881,50 @@ mod tests {
         }
     }
 
+    const MARKS: [Icon; 6] = [
+        Icon::MarkHorns,
+        Icon::MarkNotch,
+        Icon::MarkMannaz,
+        Icon::MarkMannazPlain,
+        Icon::MarkLoops,
+        Icon::MarkTriquetra,
+    ];
+
+    /// Some marks are several paths that cross or meet. A see-through color
+    /// must not add up where they do.
+    #[test]
+    fn a_see_through_color_draws_the_marks_without_darker_joins() {
+        const SIDE: u32 = 240;
+        let color = Color {
+            a: 0.5,
+            ..Color::WHITE
+        };
+        let mut renderer = software_renderer();
+        for kind in MARKS {
+            let svg = icon(&classic(), kind, SIDE as f32, color);
+            let rgba = draw_square(&mut renderer, svg, SIDE);
+            let brightest = rgba.iter().step_by(4).copied().max().unwrap();
+            assert!((127..=129).contains(&brightest), "{kind:?}: {brightest}");
+        }
+    }
+
+    /// No mark reaches the edge of its view box, so none is cut off there.
+    #[test]
+    fn the_marks_stay_inside_their_view_box() {
+        const SIDE: u32 = 240;
+        let mut renderer = software_renderer();
+        for kind in MARKS {
+            let svg = icon(&classic(), kind, SIDE as f32, Color::WHITE);
+            let rgba = draw_square(&mut renderer, svg, SIDE);
+            for (i, pixel) in rgba.chunks(4).enumerate() {
+                let (x, y) = (i as u32 % SIDE, i as u32 / SIDE);
+                if x == 0 || y == 0 || x == SIDE - 1 || y == SIDE - 1 {
+                    assert_eq!(pixel[0], 0, "{kind:?} at {x},{y}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn an_opaque_color_draws_the_icon_in_exactly_that_color() {
         assert_near(
@@ -878,7 +935,7 @@ mod tests {
 
     /// Every embedded icon, so the tests below can walk the whole asset set
     /// without a second hand-maintained list of bytes.
-    const ALL: [Icon; 121] = [
+    const ALL: [Icon; 125] = [
         Icon::Volume2,
         Icon::Volume1,
         Icon::Volume,
@@ -905,6 +962,10 @@ mod tests {
         Icon::BluetoothOff,
         Icon::MarkHorns,
         Icon::MarkNotch,
+        Icon::MarkMannaz,
+        Icon::MarkMannazPlain,
+        Icon::MarkLoops,
+        Icon::MarkTriquetra,
         Icon::House,
         Icon::Download,
         Icon::Image,

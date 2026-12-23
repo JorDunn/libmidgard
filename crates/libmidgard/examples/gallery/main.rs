@@ -620,6 +620,9 @@ impl Gallery {
                 text("Icons").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.icons_column(primary)),
                 self.labeled_surface_row(secondary, self.icons_column(secondary)),
+                text("Marks").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(primary, self.marks_row(primary)),
+                self.labeled_surface_row(secondary, self.marks_row(secondary)),
                 // The remaining sections are shell chrome — scrims dim the
                 // wallpaper, the marquee and avatar are lock/panel pieces,
                 // and the selection chrome dims a capture surface — so like
@@ -2629,6 +2632,36 @@ impl Gallery {
         ]
         .spacing(22)
         .into()
+    }
+
+    /// The Midgard marks (style guide §9), each at the bar, boot and lock
+    /// screen sizes. The mode picker shows them in the other mode.
+    fn marks_row<'a>(&'a self, s: Chrome) -> Element<'a, Message> {
+        let t = &self.theme;
+        let tint = widget::role(t, s, Emphasis::Rest);
+        let caption = convert::ColorExt::into_iced(t.ground(s).text.secondary);
+
+        const MARKS: [(Icon, &str); 6] = [
+            (Icon::MarkMannaz, "Woven Mannaz (default)"),
+            (Icon::MarkMannazPlain, "Plain Mannaz"),
+            (Icon::MarkLoops, "Loops"),
+            (Icon::MarkTriquetra, "Triquetra"),
+            (Icon::MarkHorns, "Horns"),
+            (Icon::MarkNotch, "Notch"),
+        ];
+        let specimens = MARKS.map(|(kind, name)| {
+            column![
+                row([16.0, 46.0, 112.0].map(|size| icon(t, kind, size, tint).into()))
+                    .spacing(16)
+                    .align_y(iced::Center),
+                text(name)
+                    .size(t.typography.role(TypeRole::Label).size)
+                    .color(caption),
+            ]
+            .spacing(8)
+            .into()
+        });
+        row(specimens).spacing(32).wrap().into()
     }
 
     /// The shared icon module: a sampling of `Icon` variants at the three
