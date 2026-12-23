@@ -3046,3 +3046,20 @@ impl<Message> canvas::Program<Message> for SelectionDemo {
         vec![frame.into_geometry()]
     }
 }
+
+#[cfg(test)]
+mod tests {
+    /// At start, iced reads the system color scheme over zbus.
+    /// `saola-appearance` puts zbus on Tokio for the whole build, so iced must
+    /// run on Tokio too, or the gallery panics with "there is no reactor
+    /// running". The executor's type shows which one this build has, with no
+    /// display and no session bus.
+    #[test]
+    fn iced_runs_on_tokio_because_zbus_does() {
+        let executor = std::any::type_name::<iced::executor::Default>();
+        assert!(
+            executor.starts_with("tokio::"),
+            "iced's executor is `{executor}`: the gallery's iced needs the `tokio` feature"
+        );
+    }
+}

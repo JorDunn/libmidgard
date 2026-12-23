@@ -8,7 +8,13 @@ license.workspace = true
 # Off by default. Adds `saola_theme::live`: an iced `Subscription` over
 # `saola-appearance`'s stream (spec section 5.1). An app without a session
 # bus can still use it with `WatchOptions { portal: false, .. }`.
-live = ["dep:saola-appearance"]
+#
+# `iced/tokio`: saola-appearance turns on zbus's `tokio` feature, which then
+# holds for the whole build. The `linux-theme-detection` feature of iced and of
+# iced_layershell (on by default in both) reads the color scheme over zbus at
+# start, so iced must run on Tokio too, or the app panics with "there is no
+# reactor running".
+live = ["dep:saola-appearance", "iced/tokio"]
 
 [dependencies]
 saola-tokens = { path = "../saola-tokens", version = "0.10.0" }
@@ -39,15 +45,17 @@ unicode-width = "0.2"
 [dev-dependencies]
 # `fira-sans` embeds a face in iced, so layout tests that measure text do not
 # depend on the fonts of the machine.
-iced = { version = "0.14", features = ["debug", "fira-sans"] }
+# `tokio`: the gallery has iced's default features and saola-appearance (below)
+# with or without `live`, so it needs what `live` turns on above, and why.
+iced = { version = "0.14", features = ["debug", "fira-sans", "tokio"] }
 # The gallery's mode picker calls `saola_appearance::system` and its "follow
 # system" watcher uses `saola_appearance::watch`, with or without the `live`
 # feature. A workspace crate named in the v2 spec (section 5.1), not a new
 # third-party dependency; path + version as for the optional dependency.
 saola-appearance = { path = "../saola-appearance", version = "2.0.0" }
 
-# Run the gallery's unit tests (`examples/gallery/appearance.rs`) in
-# `cargo test`.
+# Run the gallery's unit tests (`examples/gallery/main.rs` and
+# `appearance.rs`) in `cargo test`.
 [[example]]
 name = "gallery"
 path = "examples/gallery/main.rs"

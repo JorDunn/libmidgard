@@ -12,8 +12,15 @@
 //! }
 //! ```
 //!
-//! The watcher owns its thread and runtime, so this works on any iced
-//! executor. After start-up it may send one `Changed` that repeats the theme
+//! The `live` feature turns on iced's `tokio` feature, so iced's default
+//! executor is the Tokio one. An app that sets its own executor has to use a
+//! Tokio one. This is needed because `saola-appearance` puts zbus on Tokio for
+//! the whole build, and the `linux-theme-detection` feature of iced and of
+//! `iced_layershell` (on by default in both) uses zbus at start: without a
+//! Tokio runtime the app panics with "there is no reactor running". The
+//! watcher itself owns its thread and runtime.
+//!
+//! After start-up it may send one `Changed` that repeats the theme
 //! the app already has (the portal read differs from the no-preference
 //! baseline), so treat a swap as idempotent.
 
