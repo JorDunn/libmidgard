@@ -66,6 +66,9 @@ the system color scheme. The gallery restyles when the file or the system settin
 - **`libmidgard`**: style helpers for [iced](https://iced.rs) 0.14. This is what Midgard
   apps import. Its `live` feature watches `theme.toml`, the active theme file and the
   system appearance, hands out resolved themes, and writes the system color scheme.
+- **`midgard-config`**: reads the [shared settings file](#shared-settings) of the Midgard
+  apps. No GUI dependencies. Its `watch` feature tells a running app when its settings
+  change.
 
 ## Use it
 
@@ -94,6 +97,79 @@ The `live` feature adds `midgard::live`. Take the first theme from `live::initia
 and follow `live::subscription()`. The app then restyles without a restart. `live` also
 turns on iced's `tokio` feature, so iced's default executor is the Tokio one. An app that
 sets its own executor has to use a Tokio one.
+
+## Shared settings
+
+All Midgard apps read one settings file, `~/.config/midgard/config.toml`. Each app has its
+own table, named by what the app does. The keys here are examples; each app documents its
+own:
+
+```toml
+[panel]
+position = "bottom"
+clock = true
+
+[lockscreen]
+blur = true
+```
+
+- `$MIDGARD_CONFIG_DIR` replaces the folder `~/.config/midgard`, as it does for
+  `theme.toml`.
+- Without a user file, apps read the system file, `/etc/xdg/midgard/config.toml` (or
+  `midgard/config.toml` in the folders of `$XDG_CONFIG_DIRS`). The two are not merged.
+- A mistake in the file never stops an app. At start the app uses its defaults, and while
+  it runs it keeps its last good settings. The error names the line.
+- A bad value in one table does not affect the other apps.
+
+The theme stays in its own file, `theme.toml`.
+
+An app reads its table into a type of its own with `midgard-config`:
+
+```toml
+[dependencies]
+midgard-config = { git = "https://github.com/JorDunn/libmidgard", tag = "midgard-config-v0.1.0", version = "0.1.0", features = ["watch"] }
+serde = { version = "1", features = ["derive"] }
+```
+
+```rust
+use midgard_config::{Config, Event};
+use serde::Deserialize;
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+struct Panel {
+    position: String,
+    clock: bool,
+}
+
+impl Default for Panel {
+    fn default() -> Self {
+        Panel { position: "top".into(), clock: true }
+    }
+}
+
+async fn follow_settings() {
+    let config = Config::new();
+    let loaded = config.load::<Panel>("panel");
+    if let Some(error) = &loaded.error {
+        eprintln!("{error}"); // for example: .../config.toml:2: in [panel]: invalid type ...
+    }
+
+    // Needs the `watch` feature. An event comes only when the panel's own settings change.
+    let mut watcher = config.watch("panel", &loaded);
+    while let Some(event) = watcher.next().await {
+        match event {
+            Event::Changed(panel) => println!("{panel:?}"),
+            Event::Error(error) => eprintln!("{error}"),
+            _ => {}
+        }
+    }
+}
+```
+
+`Config::in_dir` serves an app's `--config-dir` option. `Config::system` skips the user's
+file, for the greeter, which runs as another user. The API docs show how to connect the
+watcher to iced.
 
 ## Ghostty colors
 
@@ -285,7 +361,7 @@ for example `/usr/share/midgard/themes`. The API also changed in 2.0: the
 
 Apps pin a release tag and move it when they choose. From 2.0, `libmidgard` and
 `midgard-theme` follow semantic versioning: removing or renaming a role or a helper is a
-major release.
+major release. `midgard-config` has its own version and its own tags.
 
 ## License
 

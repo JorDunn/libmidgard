@@ -10,6 +10,7 @@ cargo build --workspace
 cargo test --workspace                                  # token, theme-file, contrast and widget tests
 cargo clippy --workspace --all-targets -- -D warnings   # CI gate — keep it green
 cargo clippy -p libmidgard -- -D warnings               # CI gate — the library without `live`
+cargo clippy -p midgard-config -- -D warnings           # local gate — the crate without `watch`
 cargo fmt --check                                       # CI gate
 cargo run --example gallery                             # visual preview (needs a Wayland/X11 session)
 cargo run -p midgard-theme -- export alacritty          # print an Alacritty colours config
@@ -17,6 +18,7 @@ cargo run -p midgard-theme -- export ghostty            # print a Ghostty theme 
 cargo run -p midgard-theme -- export niri               # print a niri config file
 cargo run -p midgard-theme -- export oh-my-posh         # print an oh-my-posh shell prompt
 cargo tree -p midgard-theme -e normal                   # must show ONLY serde/toml/thiserror
+cargo tree -p midgard-config -e normal                  # must show no iced, inotify or tokio
 ```
 
 All four build jobs (fmt, clippy, test, gallery build) must pass before any change is done;
@@ -67,10 +69,17 @@ Crates in a virtual workspace, plus a directory example:
   `examples/gallery/` is the preview app (an example, not its own crate). The
   off-by-default `live` feature adds `midgard::live` (`src/live.rs` and `src/live/`): it
   watches the theme selection and the system light/dark setting, hands out resolved
-  themes, and writes the system `color-scheme`. It is the only code allowed zbus, inotify
-  and tokio (see Boundaries). The crate dev-depends on itself with `live` on, so the
+  themes, and writes the system `color-scheme`. It is the only code in the crate allowed
+  zbus, inotify and tokio (see Boundaries). The crate dev-depends on itself with `live` on, so the
   gallery and the tests always have it; only `cargo clippy -p libmidgard` (and `build`,
   `check`) sees the library without it.
+- `crates/midgard-config` — the shared settings file: `Config::load` reads an app's own
+  table from `<config>/config.toml` into the app's serde type. No iced. The folders come
+  from `midgard_theme::paths`; never add a second set of path rules. The off-by-default
+  `watch` feature adds `Config::watch` (`src/watch.rs` and `src/watch/`), which follows
+  the file; it is the only code in the crate allowed inotify and tokio (see Boundaries).
+  Tables are named by function (`[panel]`), never by a codename. The crate dev-depends on
+  itself with `watch` on, as `libmidgard` does with `live`.
 
 Target: **stable iced 0.14** (`iced_layershell` 0.19.x tracks it).
 
@@ -177,15 +186,15 @@ rules are in `design/MIDGARD-STYLE-GUIDE.md`.
   A breaking change bumps the major version, a `feat:` the minor and a `fix:` the patch.
 - Never bump versions in Cargo.toml or edit CHANGELOG.md files by hand — the release-plz
   release PR does both. `libmidgard` and `midgard-theme` share one version, so a change in
-  either releases both. Config lives in `release-plz.toml`; the workflow is
+  either releases both. `midgard-config` has a version of its own. Config lives in `release-plz.toml`; the workflow is
   `.github/workflows/release-plz.yml`.
 - release-plz runs in `git_only` mode (versions come from git tags, not crates.io) and
   runs `cargo package --workspace` at the last tag — so every workspace path dependency
   must carry a `version` alongside its `path` (a new crate depending on
   `midgard-theme` by path alone would poison the next tag and break every release-pr run
-  after it; see commit 957ee68). The one exception is
-  `libmidgard`'s dev-dependency on itself, which deliberately has no `version`: cargo
-  drops it from the packaged manifest.
+  after it; see commit 957ee68). The one exception is the dev-dependency of `libmidgard`
+  and of `midgard-config` on itself, which deliberately has no `version`: cargo drops it
+  from the packaged manifest.
 - Changes that shouldn't appear in a changelog use `chore:`/`ci:`/`docs:`/`test:` types.
 
 ## Boundaries
@@ -193,11 +202,14 @@ rules are in `design/MIDGARD-STYLE-GUIDE.md`.
 - **Dependencies.** Don't add dependencies without a reason tied to the design system.
   `midgard-theme` stays pure data: serde, toml and thiserror only, and no GUI, async or
   D-Bus crate, ever.
-- **zbus, inotify, tokio and zvariant (with its `gvariant` feature) are allowed in the
-  `live` code of `libmidgard` only,** as optional dependencies that the `live` feature
+- **zbus, inotify, tokio and zvariant (with its `gvariant` feature) are allowed in
+  `libmidgard` in the `live` code only,** as optional dependencies that the `live` feature
   turns on. They serve watching the theme selection and the system light/dark setting,
   and writing the system `color-scheme`. `live` and the gallery may turn on iced's
   `tokio` feature. Any other new dependency in any crate still needs maintainer approval.
+- **inotify and tokio are also allowed in the `watch` code of `midgard-config`,** as
+  optional dependencies that the off-by-default `watch` feature turns on (approved
+  2026-12-23). They serve following `config.toml`. The crate never depends on iced.
 - **Live switching.** `midgard::live` watches the shared selection file
   (`<config>/theme.toml`) and the settings portal's `color-scheme`, and apps restyle
   without a restart. Consumers do not run their own watchers for the theme or the color scheme

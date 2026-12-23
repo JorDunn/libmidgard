@@ -1,0 +1,81 @@
+//! `midgard-config`: one shared settings file for every Midgard app.
+//!
+//! All apps read `~/.config/midgard/config.toml`. Each app owns one table in
+//! it, named by what the app does:
+//!
+//! ```toml
+//! [panel]
+//! position = "bottom"
+//!
+//! [lockscreen]
+//! blur = true
+//! ```
+//!
+//! An app describes its table as a serde type and asks for it by name:
+//!
+//! ```no_run
+//! use midgard_config::Config;
+//! use serde::Deserialize;
+//!
+//! #[derive(Debug, Clone, PartialEq, Deserialize)]
+//! #[serde(default)]
+//! struct Panel {
+//!     position: String,
+//!     clock: bool,
+//! }
+//!
+//! impl Default for Panel {
+//!     fn default() -> Self {
+//!         Panel { position: "top".into(), clock: true }
+//!     }
+//! }
+//!
+//! let loaded = Config::new().load::<Panel>("panel");
+//! if let Some(error) = &loaded.error {
+//!     eprintln!("{error}"); // names the file and the line
+//! }
+//! let panel = loaded.settings;
+//! ```
+//!
+//! Put `#[serde(default)]` on the type, as above. Without it, a table that
+//! leaves out one key is an error, and the app gets its defaults for all of
+//! them.
+//!
+//! # Which file is read
+//!
+//! The first of these that exists; files are not merged:
+//!
+//! 1. `config.toml` in the Midgard config folder: `$MIDGARD_CONFIG_DIR`, else
+//!    `$XDG_CONFIG_HOME/midgard`, else `~/.config/midgard`.
+//! 2. `midgard/config.toml` in each folder of `$XDG_CONFIG_DIRS` (default
+//!    `/etc/xdg`).
+//!
+//! The folders come from [`midgard_theme::paths`], so `config.toml` always
+//! sits next to `theme.toml`. [`Config::in_dir`] replaces the config folder
+//! (for a `--config-dir` option), and [`Config::system`] leaves it out (for
+//! the greeter, which runs as another user).
+//!
+//! # Errors never stop an app
+//!
+//! [`Config::load`] always returns settings. No file, or no table in it, gives
+//! the defaults and no error. A file that is not valid TOML, or a bad value in
+//! the app's own table, gives the defaults and a [`ConfigError`] to show the
+//! user. A bad value in another app's table is not reported.
+//!
+//! # Following changes
+//!
+//! With the `watch` feature, `Config::watch` tells a running app when its
+//! table changes.
+#![warn(missing_docs)]
+
+mod config;
+mod error;
+#[cfg(test)]
+mod testing;
+#[cfg(feature = "watch")]
+mod watch;
+
+pub use config::{Config, Loaded};
+pub use error::ConfigError;
+#[cfg(feature = "watch")]
+pub use watch::{Event, Watcher};

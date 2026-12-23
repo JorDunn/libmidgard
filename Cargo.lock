@@ -1852,6 +1852,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "midgard-config"
+version = "0.1.0"
+dependencies = [
+ "inotify",
+ "midgard-config",
+ "midgard-theme",
+ "serde",
+ "thiserror 2.0.19",
+ "tokio",
+ "toml",
+]
+
+[[package]]
 name = "midgard-theme"
 version = "2.0.0"
 dependencies = [
