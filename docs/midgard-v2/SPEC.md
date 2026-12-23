@@ -1629,8 +1629,9 @@ mode.
 ### 7.3 Reaching 2.0.0
 
 release-plz on its own cannot produce 2.0.0: pre-1.0 a breaking change bumps the
-minor. The exact steps are in `docs/DISPATCH.md`, "The 2.0 release". In short, checked
-on a scratch clone with release-plz 0.5.0:
+minor. 2.0.0 shipped on 2026-12-23; the exact steps are in
+[`docs/DISPATCH.md` at that tag](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.0.0/docs/DISPATCH.md#the-20-release),
+"The 2.0 release". In short, checked on a scratch clone with release-plz 0.5.0:
 
 - A PR into `dev` sets both crates to 2.0.0 with `release-plz set-version`, which also
   updates the path dependency's `version` requirement, and adds the 2.0.0 changelog
