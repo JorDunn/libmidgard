@@ -12,6 +12,7 @@ cargo clippy --workspace --all-targets -- -D warnings   # CI gate — keep it gr
 cargo clippy -p saola-theme -- -D warnings              # CI gate — the library without `live`
 cargo fmt --check                                       # CI gate
 cargo run --example gallery                             # visual preview (needs a Wayland/X11 session)
+cargo run -p saola-tokens -- export alacritty           # print an Alacritty colours config
 cargo tree -p saola-tokens -e normal                    # must show ONLY serde/toml/thiserror
 ```
 
@@ -51,10 +52,12 @@ Crates in a virtual workspace, plus a directory example:
 
 - `crates/saola-tokens` — **pure data**: colors, typography, radii, sizes, shadows, motion,
   terminal palette, with TOML I/O (serde + toml + thiserror). **Never add a GUI dependency
-  here** — the crate boundary exists so future exporters (GRUB, Plymouth, Alacritty) can
-  depend on tokens without iced. `cargo tree` is the proof. In v2 it also holds theme
+  here** — the crate boundary exists so exporters (Alacritty today; GRUB and Plymouth
+  later) can read tokens without iced. `cargo tree` is the proof. In v2 it also holds theme
   parsing and resolution, the contrast rules and theme discovery, still with no async
-  runtime and no D-Bus.
+  runtime and no D-Bus. The exporters live in `saola_tokens::export`, one module per
+  format, and the crate's binary runs them: `saola-tokens export alacritty
+  [--theme <id>] [--mode <light|dark|auto>]`.
 - `crates/saola-theme` — the iced integration layer consumers import. `convert.rs` bridges
   token types to iced types; `style/*.rs` holds the style helpers; `examples/gallery/` is
   the preview app (an example, not its own crate). The off-by-default `live` feature adds
@@ -64,7 +67,6 @@ Crates in a virtual workspace, plus a directory example:
   The crate dev-depends on itself with `live` on, so the gallery and the tests always
   have it; only `cargo clippy -p saola-theme` (and `build`, `check`) sees the library
   without it.
-- `crates/saola-export-alacritty` — the terminal-palette exporter.
 
 Target: **stable iced 0.14** (`iced_layershell` 0.19.x tracks it).
 

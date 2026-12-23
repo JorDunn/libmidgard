@@ -2792,15 +2792,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "saola-export-alacritty"
-version = "0.1.8"
-dependencies = [
- "saola-tokens",
- "serde",
- "toml",
-]
-
-[[package]]
 name = "saola-theme"
 version = "0.20.1"
 dependencies = [
