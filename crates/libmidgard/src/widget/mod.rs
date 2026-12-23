@@ -491,7 +491,7 @@ impl<'a, M: 'a> StatusSlot<'a, M> {
 /// (`radius.window - stroke.window_border`) so a consumer that gives the band
 /// a fill gets matching corners. Content stays clear of the corners through
 /// the band's horizontal padding (`sizes.popover_padding / 2`, 10 px) plus
-/// vertical centering: with the Midgard tokens (22 px inner radius) the arc
+/// vertical centering: with Classic tokens (22 px inner radius) the arc
 /// only reaches 10 px inside the edge within about 4 px of the bottom, which
 /// vertically centered metadata text never gets near. `.clip(true)` is only
 /// rectangular overflow clipping, so over-long content can't spill out of the

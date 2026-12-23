@@ -8,7 +8,8 @@
 
 use std::path::{Path, PathBuf};
 
-use midgard_theme::export::alacritty::{export, parse_args, run};
+use midgard_theme::export::alacritty::{render, run};
+use midgard_theme::export::{export, parse_args};
 use midgard_theme::paths::Env;
 
 /// A unique temp config directory, removed on drop.
@@ -127,7 +128,7 @@ fn an_unknown_explicit_theme_is_an_error() {
 fn an_unknown_theme_in_theme_toml_falls_back_to_index_with_a_notice() {
     let cfg = TempConfig::new("fallback");
     cfg.write("theme.toml", "theme = \"nope\"\n");
-    let out = export(&parse_args(Vec::<&str>::new()).unwrap(), &cfg.env()).unwrap();
+    let out = export(&parse_args(Vec::<&str>::new()).unwrap(), &cfg.env(), render).unwrap();
     assert_eq!(out.text, fixture("index-light"));
     assert_eq!(out.notices.len(), 1);
 }

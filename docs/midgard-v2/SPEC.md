@@ -85,7 +85,7 @@ contrast and reports it, and never refuses a theme for it.
 - **High-contrast variants.** The portal's `contrast` key is read and exposed, but no
   theme ships a high-contrast mode in 2.0 (Q7, decided: read and expose only).
 - **Per-app theme overrides.** One selection applies to the whole session.
-- **GTK, Qt, GRUB, Plymouth exporters.** Alacritty stays the only exporter. Writing
+- **GTK, Qt, GRUB, Plymouth exporters.** Alacritty and Ghostty are the only exporters. Writing
   the system `color-scheme` (section 5.5) is not an exporter: it tells GTK and Qt
   apps light or dark, and generates no GTK or Qt theme.
 - **Index's web motifs on the desktop.** The desktop takes only Plex Mono labels and
@@ -131,7 +131,7 @@ Top-level keys:
 | `[geometry]` | tables | yes | `radius.*` and `stroke.*` (section 3.3). |
 | `[motion]` | table | yes | Themeable durations and easing (section 3.5). |
 | `[motifs]` | table | no | `section_mark`, `label_case` (section 3.6). |
-| `[terminals.<name>]` | tables | yes | Terminal palettes for the Alacritty exporter. |
+| `[terminals.<name>]` | tables | yes | Terminal palettes for the terminal exporters. |
 
 A ground may also carry `extends = "<other ground>"` (same file, one level): it then
 lists only the roles that differ. Classic uses this for its two ink grounds.
