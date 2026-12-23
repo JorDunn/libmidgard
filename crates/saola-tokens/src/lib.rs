@@ -3,7 +3,8 @@
 //! This crate has no GUI dependencies (no `iced`): it is serde-able
 //! structs and plain data describing colors, typography, geometry and
 //! motion, so that non-iced consumers (GRUB/Plymouth/terminal theme
-//! exporters) can depend on it too.
+//! exporters) can depend on it too. The exporters themselves live in
+//! [`export`], behind the `saola-tokens export <format>` command.
 //!
 //! # Themes
 //!
@@ -28,6 +29,7 @@
 mod catalog;
 mod chrome;
 mod color;
+pub mod export;
 mod loader;
 pub mod paths;
 mod resolved;

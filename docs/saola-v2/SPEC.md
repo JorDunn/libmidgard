@@ -6,6 +6,7 @@
 **Crates:** `saola-tokens` 2.0.0, `saola-theme` 2.0.0, `saola-export-alacritty` 0.2.0, new `saola-appearance` 2.0.0
 **Decision record:** [`docs/decisions/saola-v2-theme-system.md`](../decisions/saola-v2-theme-system.md)
 **Since:** `saola-appearance` is now `saola_theme::live`, behind the `live` feature (issue #140).
+`saola-export-alacritty` is now `saola-tokens export alacritty`, in `saola_tokens::export` (issue #141).
 
 This is a specification. It changes no code. Values marked **(proposed)** had no
 design source; the owner approved them all on 2026-12-19 (Q11; section 10 lists every

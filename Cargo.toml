@@ -3,7 +3,6 @@ resolver = "3"
 members = [
   "crates/saola-tokens",
   "crates/saola-theme",
-  "crates/saola-export-alacritty",
 ]
 
 [workspace.package]

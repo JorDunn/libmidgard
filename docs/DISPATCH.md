@@ -46,7 +46,7 @@ cargo tree -p saola-tokens -e normal   # must show only serde, toml and thiserro
 | `area:icons`   | `Icon` enum and glyph assets. Informational.                                              |
 | `area:gallery` | Gallery example and specimens. Informational.                                             |
 | `area:docs`    | Documentation and style guide. Informational.                                             |
-| `area:export`  | Exporter crates. Informational.                                                           |
+| `area:export`  | Exporters (`saola_tokens::export`). Informational.                                        |
 | `area:ci`      | CI, release rig, repo workflow. Informational.                                            |
 
 Two branches that each add a token touch the same token structs and the

@@ -1128,7 +1128,7 @@ follow. The code that changes `mode` saves `theme.toml` and then calls
 never writes. GTK 4 and Qt 6.5 or later follow only with the GTK or GNOME portal backend
 (`xdg-desktop-portal-gtk` or `xdg-desktop-portal-gnome`). GTK 3 apps do not follow.
 
-`saola-export-alacritty` takes `--theme` and `--mode` and prints the terminal colors.
+`saola-tokens export alacritty` takes `--theme` and `--mode` and prints the terminal colors.
 
 #### `panel.toml`
 

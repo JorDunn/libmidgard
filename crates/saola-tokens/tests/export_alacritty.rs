@@ -8,7 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
-use saola_export_alacritty::{export, parse_args, run};
+use saola_tokens::export::alacritty::{export, parse_args, run};
 use saola_tokens::paths::Env;
 
 /// A unique temp config directory, removed on drop.
@@ -45,7 +45,7 @@ impl Drop for TempConfig {
 
 fn fixture(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures")
+        .join("tests/fixtures/alacritty")
         .join(format!("{name}.toml"));
     std::fs::read_to_string(path).expect("fixture exists")
 }

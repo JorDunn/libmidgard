@@ -58,11 +58,11 @@ the system color scheme. The gallery restyles when the file or the system settin
 ## What's inside
 
 - **`saola-tokens`**: the design tokens and theme files as pure data (serde and TOML, no
-  GUI dependencies).
+  GUI dependencies). It also holds the exporters: `saola-tokens export alacritty` prints an
+  Alacritty `colors.*` config for a theme and mode.
 - **`saola-theme`**: style helpers for [iced](https://iced.rs) 0.14. This is what Saola
   apps import. Its `live` feature watches `theme.toml`, the active theme file and the
   system appearance, hands out resolved themes, and writes the system color scheme.
-- **`saola-export-alacritty`**: prints an Alacritty `colors.*` config for a theme and mode.
 
 ## Use it
 

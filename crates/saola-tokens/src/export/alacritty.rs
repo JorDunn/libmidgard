@@ -1,14 +1,10 @@
 //! Renders a resolved Saola theme's terminal palette as an Alacritty
 //! `colors.*` TOML config.
 //!
-//! This crate depends on `saola-tokens` only (plus `serde`/`toml` for the
-//! TOML I/O), so it cannot see `iced`. It is the first of what should become
-//! a family of exporters that read the same pure-data tokens.
-//!
 //! The output depends on the theme and the mode: each theme file carries one
-//! terminal palette per mode (spec section 11, T16). [`run`] is the whole CLI
-//! behind `main`: it reads `theme.toml` by default and takes `--theme` and
-//! `--mode` overrides.
+//! terminal palette per mode (spec section 11, T16). [`run`] is the whole of
+//! `saola-tokens export alacritty`: it reads `theme.toml` by default and takes
+//! `--theme` and `--mode` overrides.
 //!
 //! # The alpha problem
 //!
@@ -25,12 +21,12 @@
 
 use std::fmt;
 
-use saola_tokens::paths::Env;
-use saola_tokens::Theme;
-use saola_tokens::{
-    load_with, AnsiColors, Catalog, Color, Mode, Preference, Selection, SystemAppearance,
-};
 use serde::{Deserialize, Serialize};
+
+use crate::paths::Env;
+use crate::{
+    load_with, AnsiColors, Catalog, Color, Mode, Preference, Selection, SystemAppearance, Theme,
+};
 
 /// `[colors.primary]`: the terminal's default background/foreground pair.
 ///
@@ -112,7 +108,7 @@ pub fn render(theme: &Theme) -> String {
 
 /// Usage text for `--help` and argument errors.
 pub const USAGE: &str = "\
-Usage: saola-export-alacritty [--theme <id>] [--mode <light|dark|auto>]
+Usage: saola-tokens export alacritty [--theme <id>] [--mode <light|dark|auto>]
 
 Prints an Alacritty colours config to stdout.
 
@@ -133,7 +129,7 @@ pub struct Args {
     pub help: bool,
 }
 
-/// A failure of [`parse_args`] or [`run`], printed by `main` as one line.
+/// A failure of [`parse_args`] or [`run`], printed by the command as one line.
 #[derive(Debug, PartialEq, Eq)]
 pub struct CliError(pub String);
 
@@ -246,7 +242,7 @@ pub fn export(args: &Args, env: &Env) -> Result<Exported, CliError> {
     })
 }
 
-/// The CLI behind `main`: parse `args` (without the program name) and return
+/// `saola-tokens export alacritty`: parse the `args` after it and return
 /// the text to print on stdout plus stderr notices.
 pub fn run<I, S>(args: I, env: &Env) -> Result<Exported, CliError>
 where
