@@ -466,6 +466,15 @@ where
     }
 }
 
+/// The text that the [`Title`] behind `tree` shows, and that text's width, for
+/// the tests of the other widgets that use it.
+#[cfg(test)]
+pub(super) fn shown_title(tree: &Tree) -> (String, f32) {
+    type Para = <iced::Renderer as advanced_text::Renderer>::Paragraph;
+    let text = tree.state.downcast_ref::<TitleState<Para>>().shown();
+    (text.content().to_owned(), text.min_bounds().width)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
