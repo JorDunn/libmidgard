@@ -66,8 +66,8 @@
 
 use iced::widget::button::{Status, Style};
 use iced::Background;
-use saola_tokens::Theme;
 use saola_tokens::{Chrome, Color};
+use saola_tokens::{Ground, Theme};
 
 use crate::convert::ColorExt;
 
@@ -210,7 +210,8 @@ pub fn list_row(
     selected: bool,
     focused: bool,
 ) -> impl Fn(&iced::Theme, Status) -> Style + Clone {
-    selectable(t, cx, selected, focused, t.geometry.radius.row, false)
+    let look = SelectedLook::selection(t.ground(cx));
+    selectable(t, cx, selected, focused, t.geometry.radius.row, false, look)
 }
 
 /// A grid-view tile — [`list_row`]'s exact recipe at `radius.tile`: a grid
@@ -227,7 +228,16 @@ pub fn selection_tile(
     selected: bool,
     focused: bool,
 ) -> impl Fn(&iced::Theme, Status) -> Style + Clone {
-    selectable(t, cx, selected, focused, t.geometry.radius.tile, false)
+    let look = SelectedLook::selection(t.ground(cx));
+    selectable(
+        t,
+        cx,
+        selected,
+        focused,
+        t.geometry.radius.tile,
+        false,
+        look,
+    )
 }
 
 /// One app cell in the launcher's grid layout (style guide §7, "Launcher
@@ -254,50 +264,79 @@ pub fn app_tile(
     selected: bool,
     focused: bool,
 ) -> impl Fn(&iced::Theme, Status) -> Style + Clone {
-    selectable(t, cx, selected, focused, t.geometry.radius.tile, true)
+    let look = SelectedLook::selection(t.ground(cx));
+    selectable(t, cx, selected, focused, t.geometry.radius.tile, true, look)
+}
+
+/// The colors of a selected row or tile.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SelectedLook {
+    pub(crate) fill: Color,
+    pub(crate) hover: Color,
+    pub(crate) press: Color,
+    pub(crate) text: Color,
+}
+
+impl SelectedLook {
+    /// `interaction.selection` with `interaction.on_selection`.
+    pub(crate) fn selection(g: &Ground) -> Self {
+        let (hover, press) = super::selected_states(g);
+        Self {
+            fill: g.interaction.selection,
+            hover,
+            press,
+            text: g.interaction.on_selection,
+        }
+    }
+
+    /// The softer look in a pane without the keyboard focus: `fill.strong`
+    /// with `text.primary`, and the lower fill steps laid over it.
+    pub(crate) fn soft(g: &Ground) -> Self {
+        let fill = g.fill.strong;
+        Self {
+            fill,
+            hover: g.fill.subtle.over(fill),
+            press: g.fill.default.over(fill),
+            text: g.text.primary,
+        }
+    }
 }
 
 /// The shared body of [`list_row`], [`selection_tile`] and [`app_tile`]:
-/// one recipe, two radiuses, and `press_selects` for the launcher tile.
+/// one recipe, two radiuses, `press_selects` for the launcher tile, and the
+/// `look` when selected.
 /// The press keeps the neutral fill where the selection would hide
 /// `text.primary` content (see [`app_tile`]).
-fn selectable(
+pub(crate) fn selectable(
     t: &Theme,
     cx: Chrome,
     selected: bool,
     focused: bool,
     radius: f32,
     press_selects: bool,
+    look: SelectedLook,
 ) -> impl Fn(&iced::Theme, Status) -> Style + Clone {
     let g = t.ground(cx);
-    let selection = g.interaction.selection;
-    let on_selection = g.interaction.on_selection;
     let (subtle, default) = (g.fill.subtle, g.fill.default);
     let label = g.text.primary;
-    let press_selects = press_selects && selection != label;
-    let (selected_hover, selected_press) = super::selected_states(g);
+    let press_selects = press_selects && look.fill != label;
     let border = if focused {
         super::focus_border(t, cx, radius)
     } else {
         super::border_none(radius)
     };
     move |_, status| {
-        let selected_look = |background: Color| {
-            styled(
-                Some(background.into_iced()),
-                on_selection.into_iced(),
-                border,
-            )
-        };
+        let selected_look =
+            |background: Color| styled(Some(background.into_iced()), look.text.into_iced(), border);
         if selected {
             return selected_look(match status {
-                Status::Hovered => selected_hover,
-                Status::Pressed => selected_press,
-                Status::Active | Status::Disabled => selection,
+                Status::Hovered => look.hover,
+                Status::Pressed => look.press,
+                Status::Active | Status::Disabled => look.fill,
             });
         }
         match status {
-            Status::Pressed if press_selects => selected_look(selection),
+            Status::Pressed if press_selects => selected_look(look.fill),
             Status::Hovered => styled(Some(subtle.into_iced()), label.into_iced(), border),
             Status::Pressed => styled(Some(default.into_iced()), label.into_iced(), border),
             Status::Active | Status::Disabled => styled(None, label.into_iced(), border),

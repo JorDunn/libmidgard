@@ -472,6 +472,31 @@ pub(crate) fn focus_frame_round(
     }
 }
 
+/// One pane of a split view. It draws nothing, so the ground shows through and
+/// a rounded window keeps its corners. It sets the text color that its content
+/// inherits: `text.primary` in the pane with the keyboard focus, and
+/// `text.secondary` in any other. There is no ring around a pane.
+///
+/// This reaches only text without a color of its own. A list row sets its own,
+/// so build the content of the pane with
+/// [`crate::style::pane_grid::PaneTheme`] too.
+/// [`crate::widget::split_view`] does both. In a `pane_grid` of your own, put
+/// a `container` with this style inside the `pane_grid::Content`: iced ignores
+/// the text color of `Content::style`.
+pub fn pane(t: &Theme, cx: Chrome, focused: bool) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let tiers = &t.ground(cx).text;
+    let text = if focused {
+        tiers.primary
+    } else {
+        tiers.secondary
+    }
+    .into_iced();
+    move |_| Style {
+        text_color: Some(text),
+        ..Style::default()
+    }
+}
+
 /// A tooltip: `surface.raised` at `radius.tile` with `text.primary`,
 /// outlined and shadowed by the ground's `popover` elevation level.
 pub fn tooltip(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
