@@ -1673,7 +1673,7 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "libmidgard"
-version = "0.20.1"
+version = "2.0.0"
 dependencies = [
  "futures-core",
  "iced",
@@ -1853,7 +1853,7 @@ dependencies = [
 
 [[package]]
 name = "midgard-theme"
-version = "0.10.0"
+version = "2.0.0"
 dependencies = [
  "serde",
  "thiserror 2.0.19",
