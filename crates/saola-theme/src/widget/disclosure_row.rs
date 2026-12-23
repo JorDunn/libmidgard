@@ -1,8 +1,10 @@
 //! The disclosure (tree) row.
 
+use iced::advanced::widget::Tree;
+use iced::advanced::{layout, mouse, renderer, Layout, Renderer as _, Widget};
 use iced::widget::button::{Status, Style};
 use iced::widget::{button, container, Row, Space};
-use iced::{Center, Element, Fill, Padding};
+use iced::{Center, Element, Fill, Length, Padding, Point, Rectangle, Size};
 use saola_tokens::{Chrome, Color, Theme, PADDINGS};
 
 use crate::convert::ColorExt;
@@ -21,42 +23,73 @@ pub enum Disclosure {
     Leaf,
 }
 
-/// A tree row, `sizes.list_row` tall: the indent for `depth`, a chevron, then
-/// `content`, styled as [`crate::style::button::list_row`] (transparent at
-/// rest, `interaction.selection` when `selected`).
+/// One row of a tree, for [`disclosure_row`] and
+/// [`PaneTheme::disclosure_row`](crate::style::pane_grid::PaneTheme::disclosure_row).
+#[derive(Debug, Clone)]
+pub struct DisclosureRow<M> {
+    /// How many levels down the row is. Each is `sizes.tree_indent` of
+    /// indent.
+    pub depth: u16,
+    /// Which chevron the row shows.
+    pub disclosure: Disclosure,
+    /// Whether the row is selected.
+    pub selected: bool,
+    /// Whether the row has the keyboard cursor. iced buttons take no keyboard
+    /// focus, so the consumer tracks it.
+    pub focused: bool,
+    /// The height of the row: `sizes.list_row`, the `list_row` of a
+    /// [zoom step](saola_tokens::Sizes::zoom_step) or `sizes.list_row_touch`.
+    pub height: f32,
+    /// Sent by the chevron. A leaf never sends it.
+    pub on_toggle: Option<M>,
+    /// Sent when the row is pressed anywhere but on a chevron that has
+    /// `on_toggle`.
+    pub on_press: Option<M>,
+}
+
+/// A tree row: the indent for `depth`, a chevron, then `content`, styled as
+/// [`crate::style::button::list_row`] (transparent at rest,
+/// `interaction.selection` when `selected`). See [`DisclosureRow`] for what
+/// each field of `row` does.
+///
+/// **Height.** The caller sets it, so a tree follows the zoom steps of a file
+/// view and can be a touch row. The chevron stays `sizes.icon_row` and the
+/// indent `sizes.tree_indent` at every height.
 ///
 /// **Layout.** The chevron is `sizes.icon_row` wide, then comes a
-/// `sizes.gap_tight` gap, then `content`. Start `content` with an icon of
-/// `sizes.icon_row` and a child's chevron lines up under its parent's icon,
-/// because one level of depth is `sizes.tree_indent`, the sum of the two.
-/// Before the chevron is the left padding of `PADDINGS.strip`. `content` has
-/// the rest of the width and is clipped there, so it never widens the row;
+/// `sizes.gap_tight` gap, then `content`. Start `content` with an icon, of any
+/// size, and a child's chevron lines up with the left edge of its parent's
+/// icon, because one level of depth is `sizes.tree_indent`, the chevron and
+/// the gap. Put `sizes.pill_gap` between that icon and the name, as other rows
+/// do. Before the chevron is the left padding of `PADDINGS.strip`. `content`
+/// has the rest of the width and is clipped there, so it never widens the row;
 /// set long text to `Wrapping::None`. [`Disclosure::Leaf`] shows no chevron
 /// and keeps its space.
 ///
 /// Depth shows by the indent only. The fill and the ring span the whole row,
-/// indent included.
+/// indent included. The indent stops growing where it would squeeze the
+/// chevron, so a folder at any depth can still be opened.
 ///
-/// **Pressing.** `on_press` is the row's message. The chevron's press area is
-/// the full row height, from the left padding up to `content`; with
-/// `on_toggle` it sends that and never `on_press`. With `on_toggle: None`, or
-/// on a leaf, a press there is a press on the row. A row with no `on_press`
-/// has no hover, but its chevron still works.
+/// **Pressing.** The chevron's press area is the full row height, from the
+/// left padding up to `content`; with `on_toggle` it sends that and never
+/// `on_press`. With `on_toggle: None`, or on a leaf, a press there is a press
+/// on the row. A row with no `on_press` has no hover, but its chevron still
+/// works.
 ///
 /// **Color.** The chevron is `text.secondary`, and `interaction.on_selection`
 /// on a selected row. Color your own icon to match: the text in `content`
-/// follows the row, an icon does not.
+/// follows the row, an icon does not. Under the pointer the chevron takes a
+/// fill of its own, a square `sizes.gap_tight` wider than the glyph on every
+/// side, so it stays clear of the ring and the row's corners.
 ///
-/// `focused` is the keyboard cursor, as in
-/// [`crate::style::button::list_row`]: iced buttons take no keyboard focus, so
-/// track it yourself, along with the keys that move it and fold a row.
+/// **Keyboard.** The keys that move the cursor and fold a row are the app's.
 ///
 /// In a [split view](crate::widget::split_view), use
 /// [`PaneTheme::disclosure_row`](crate::style::pane_grid::PaneTheme::disclosure_row),
 /// which softens the selection in a pane without the keyboard focus.
 ///
 /// ```no_run
-/// use saola_theme::widget::{self, Disclosure};
+/// use saola_theme::widget::{self, Disclosure, DisclosureRow};
 /// use saola_theme::{Chrome, Theme};
 ///
 /// #[derive(Debug, Clone)]
@@ -66,74 +99,62 @@ pub enum Disclosure {
 /// }
 ///
 /// let t = Theme::default();
-/// let _row: iced::Element<'_, Message> = widget::disclosure_row(
-///     &t,
-///     Chrome::Window,
-///     1,
-///     Disclosure::Collapsed,
-///     Some(Message::Toggle),
-///     "Pictures",
-///     false,
-///     false,
-///     Some(Message::Open),
-/// );
+/// let row = DisclosureRow {
+///     depth: 1,
+///     disclosure: Disclosure::Collapsed,
+///     selected: false,
+///     focused: false,
+///     height: t.sizes.list_row,
+///     on_toggle: Some(Message::Toggle),
+///     on_press: Some(Message::Open),
+/// };
+/// let _row: iced::Element<'_, Message> =
+///     widget::disclosure_row(&t, Chrome::Window, row, "Pictures");
 /// ```
-#[allow(clippy::too_many_arguments)]
 pub fn disclosure_row<'a, M: Clone + 'a>(
     t: &Theme,
     cx: Chrome,
-    depth: u16,
-    disclosure: Disclosure,
-    on_toggle: Option<M>,
+    row: DisclosureRow<M>,
     content: impl Into<Element<'a, M>>,
-    selected: bool,
-    focused: bool,
-    on_press: Option<M>,
 ) -> Element<'a, M> {
     let look = SelectedLook::selection(t.ground(cx));
-    build(
-        t,
-        cx,
-        look,
-        depth,
-        disclosure,
-        on_toggle,
-        content.into(),
-        selected,
-        focused,
-        on_press,
-    )
+    build(t, cx, look, row, content.into())
 }
 
 /// [`disclosure_row`] with the colors of a selected row given.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn build<'a, M: Clone + 'a>(
     t: &Theme,
     cx: Chrome,
     look: SelectedLook,
-    depth: u16,
-    disclosure: Disclosure,
-    on_toggle: Option<M>,
+    spec: DisclosureRow<M>,
     content: Element<'a, M>,
-    selected: bool,
-    focused: bool,
-    on_press: Option<M>,
 ) -> Element<'a, M> {
+    let DisclosureRow {
+        depth,
+        disclosure,
+        selected,
+        focused,
+        height,
+        on_toggle,
+        on_press,
+    } = spec;
     let sizes = t.sizes;
     let lead = PADDINGS.strip[1];
     let width = lead + sizes.icon_row + sizes.gap_tight;
-    let radius = t.geometry.radius.row;
     let tint = if selected {
         look.text
     } else {
         t.ground(cx).text.secondary
     };
     let glyph = |kind| {
-        container(icon(t, kind, sizes.icon_row, tint.into_iced()))
-            .padding(Padding::ZERO.left(lead))
-            .width(width)
-            .height(Fill)
-            .align_y(Center)
+        Element::new(HoverSquare {
+            glyph: icon(t, kind, sizes.icon_row, tint.into_iced()).into(),
+            size: Size::new(width, height),
+            x: lead,
+            glyph_size: sizes.icon_row,
+            margin: sizes.gap_tight,
+            radius: t.geometry.radius.control,
+        })
     };
     let chevron = match disclosure {
         Disclosure::Collapsed => Some(Icon::ChevronRight),
@@ -145,15 +166,16 @@ pub(crate) fn build<'a, M: Clone + 'a>(
         // press.
         Some(kind) => button(glyph(kind))
             .padding(0)
-            .width(width)
-            .height(Fill)
-            .style(chevron_style(t, cx, selected.then_some(look.text), radius))
+            .style(chevron_style(t, cx, selected.then_some(look.text)))
             .on_press_maybe(on_toggle)
             .into(),
         None => Space::new().width(width).into(),
     };
-    let row = Row::new()
-        .push(Space::new().width(f32::from(depth) * sizes.tree_indent))
+    let line = Row::new()
+        .push(Element::new(Indent {
+            width: f32::from(depth) * sizes.tree_indent,
+            reserve: width,
+        }))
         .push(chevron)
         .push(
             container(content)
@@ -162,25 +184,44 @@ pub(crate) fn build<'a, M: Clone + 'a>(
                 .align_y(Center)
                 .clip(true),
         );
-    button(row)
-        .width(Fill)
-        .height(sizes.list_row)
-        .padding(Padding::ZERO.right(PADDINGS.strip[1]))
-        .style(button_style::selectable(
-            t, cx, selected, focused, radius, false, look,
-        ))
-        .on_press_maybe(on_press)
-        .into()
+    let style =
+        button_style::selectable(t, cx, selected, focused, t.geometry.radius.row, false, look);
+    let padding = Padding::ZERO.right(PADDINGS.strip[1]);
+    match on_press {
+        Some(message) => button(line)
+            .width(Fill)
+            .height(height)
+            .padding(padding)
+            .style(style)
+            .on_press(message)
+            .into(),
+        // Not a button: iced's `button` hides the pointer cursor of what is
+        // in it, and the chevron may still be live.
+        None => container(line)
+            .width(Fill)
+            .height(height)
+            .padding(padding)
+            .style(move |theme| {
+                let rest = style(theme, Status::Disabled);
+                container::Style {
+                    background: rest.background,
+                    text_color: Some(rest.text_color),
+                    border: rest.border,
+                    ..container::Style::default()
+                }
+            })
+            .into(),
+    }
 }
 
-/// The hover and press fills of the chevron, laid over the row's own. On a
-/// selected row they are steps of its text color, because the neutral fills
-/// do not show on every selection.
+/// The chevron button's style. It paints nothing itself: its text color is
+/// the fill that [`HoverSquare`] draws under the glyph. On a selected row the
+/// fills are steps of the row's text color, because the neutral fills do not
+/// show on every selection.
 fn chevron_style(
     t: &Theme,
     cx: Chrome,
     on_selected: Option<Color>,
-    radius: f32,
 ) -> impl Fn(&iced::Theme, Status) -> Style + Clone {
     let g = t.ground(cx);
     let (hover, press) = match on_selected {
@@ -189,13 +230,136 @@ fn chevron_style(
     };
     let (hover, press) = (hover.into_iced(), press.into_iced());
     move |_, status| Style {
-        background: match status {
-            Status::Hovered => Some(hover.into()),
-            Status::Pressed => Some(press.into()),
-            Status::Active | Status::Disabled => None,
+        text_color: match status {
+            Status::Hovered => hover,
+            Status::Pressed => press,
+            Status::Active | Status::Disabled => iced::Color::TRANSPARENT,
         },
-        border: style::border_none(radius),
         ..Style::default()
+    }
+}
+
+/// The content of the chevron button: the glyph, over a square fill in the
+/// inherited text color. The square is smaller than the button, so it never
+/// reaches the row's ring or corners, while the whole button takes the press.
+struct HoverSquare<'a, M> {
+    glyph: Element<'a, M>,
+    size: Size,
+    /// Where the glyph starts.
+    x: f32,
+    glyph_size: f32,
+    /// How far the square reaches past the glyph.
+    margin: f32,
+    radius: f32,
+}
+
+impl<M> Widget<M, iced::Theme, iced::Renderer> for HoverSquare<'_, M> {
+    fn size(&self) -> Size<Length> {
+        Size::new(
+            Length::Fixed(self.size.width),
+            Length::Fixed(self.size.height),
+        )
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.glyph)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.glyph));
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        let size = limits.resolve(self.size.width, self.size.height, self.size);
+        let glyph =
+            self.glyph
+                .as_widget_mut()
+                .layout(&mut tree.children[0], renderer, &limits.loose());
+        let y = (size.height - glyph.size().height) / 2.0;
+        layout::Node::with_children(size, vec![glyph.move_to(Point::new(self.x, y))])
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let bounds = layout.bounds();
+        let side = self.glyph_size + 2.0 * self.margin;
+        let square = Rectangle {
+            x: bounds.x + self.x - self.margin,
+            y: bounds.y + (bounds.height - side) / 2.0,
+            width: side,
+            height: side,
+        };
+        if let Some(square) = square.intersection(&bounds) {
+            if style.text_color.a > 0.0 {
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: square,
+                        border: style::border_none(self.radius),
+                        ..renderer::Quad::default()
+                    },
+                    style.text_color,
+                );
+            }
+        }
+        if let Some(glyph) = layout.children().next() {
+            self.glyph.as_widget().draw(
+                &tree.children[0],
+                renderer,
+                theme,
+                style,
+                glyph,
+                cursor,
+                viewport,
+            );
+        }
+    }
+}
+
+/// The indent of a tree row: `width`, or what is left beside `reserve` when
+/// that is less. A plain space would take the chevron's room at a large depth.
+struct Indent {
+    width: f32,
+    reserve: f32,
+}
+
+impl<M> Widget<M, iced::Theme, iced::Renderer> for Indent {
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fixed(self.width), Length::Shrink)
+    }
+
+    fn layout(
+        &mut self,
+        _tree: &mut Tree,
+        _renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        let room = (limits.max().width - self.reserve).max(0.0);
+        layout::Node::new(Size::new(self.width.min(room), 0.0))
+    }
+
+    fn draw(
+        &self,
+        _tree: &Tree,
+        _renderer: &mut iced::Renderer,
+        _theme: &iced::Theme,
+        _style: &renderer::Style,
+        _layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+    ) {
     }
 }
 
@@ -203,12 +367,11 @@ fn chevron_style(
 mod tests {
     use super::*;
 
-    use iced::advanced::renderer::{self, Headless};
-    use iced::advanced::widget::Tree;
-    use iced::advanced::{clipboard, layout, mouse, Layout, Shell};
+    use iced::advanced::renderer::Headless;
+    use iced::advanced::{clipboard, Shell};
     use iced::widget::text::Wrapping;
     use iced::widget::{row, text};
-    use iced::{touch, Event, Point, Rectangle, Size};
+    use iced::{touch, Event};
 
     use crate::style::every_theme_and_chrome;
     use crate::style::pane_grid::PaneTheme;
@@ -221,8 +384,8 @@ mod tests {
 
     const ROOM: Size = Size::new(240.0, 38.0);
 
-    /// Inside the chevron's press area of a row at depth 0, off the glyph.
-    const BESIDE_CHEVRON: Point = Point::new(5.0, 8.0);
+    /// In the chevron's hover square of a row at depth 0, off the glyph.
+    const BESIDE_CHEVRON: Point = Point::new(8.0, 19.0);
     /// Inside the row, off the chevron and off the content.
     const IN_ROW: Point = Point::new(234.0, 8.0);
 
@@ -241,14 +404,18 @@ mod tests {
         tree: Tree,
         node: layout::Node,
         renderer: iced::Renderer,
+        room: Size,
     }
 
     impl Laid {
         fn new(element: Element<'static, Msg>) -> Self {
-            let mut element = element;
+            Self::within(element, ROOM)
+        }
+
+        fn within(mut element: Element<'static, Msg>, room: Size) -> Self {
             let renderer = headless();
             let mut tree = Tree::new(element.as_widget());
-            let limits = layout::Limits::new(Size::ZERO, ROOM);
+            let limits = layout::Limits::new(Size::ZERO, room);
             let node = element
                 .as_widget_mut()
                 .layout(&mut tree, &renderer, &limits);
@@ -257,6 +424,7 @@ mod tests {
                 tree,
                 node,
                 renderer,
+                room,
             }
         }
 
@@ -271,7 +439,7 @@ mod tests {
                 &self.renderer,
                 &mut clipboard::Null,
                 &mut shell,
-                &Rectangle::with_size(ROOM),
+                &Rectangle::with_size(self.room),
             );
             messages
         }
@@ -306,7 +474,7 @@ mod tests {
                 std::time::Instant::now(),
             ));
             self.send(redraw, cursor);
-            iced::advanced::Renderer::reset(&mut self.renderer, Rectangle::with_size(ROOM));
+            iced::advanced::Renderer::reset(&mut self.renderer, Rectangle::with_size(self.room));
             self.element.as_widget().draw(
                 &self.tree,
                 &mut self.renderer,
@@ -316,9 +484,9 @@ mod tests {
                 },
                 Layout::new(&self.node),
                 cursor,
-                &Rectangle::with_size(ROOM),
+                &Rectangle::with_size(self.room),
             );
-            let size = Size::new(ROOM.width as u32, ROOM.height as u32);
+            let size = Size::new(self.room.width as u32, self.room.height as u32);
             self.renderer
                 .screenshot(size, 1.0, ground.into_iced())
                 .as_chunks::<4>()
@@ -364,6 +532,18 @@ mod tests {
         }
     }
 
+    fn spec(depth: u16, disclosure: Disclosure) -> DisclosureRow<Msg> {
+        DisclosureRow {
+            depth,
+            disclosure,
+            selected: false,
+            focused: false,
+            height: Theme::default().sizes.list_row,
+            on_toggle: Some(Msg::Toggle),
+            on_press: Some(Msg::Press),
+        }
+    }
+
     fn name() -> Element<'static, Msg> {
         Space::new().width(40).height(16).into()
     }
@@ -372,16 +552,15 @@ mod tests {
         Laid::new(disclosure_row(
             &Theme::default(),
             Chrome::Window,
-            depth,
-            disclosure,
-            on_toggle,
+            DisclosureRow {
+                on_toggle,
+                ..spec(depth, disclosure)
+            },
             name(),
-            false,
-            false,
-            Some(Msg::Press),
         ))
     }
 
+    /// The pixel of a row `ROOM.width` wide.
     fn pixel(shot: &[[u8; 4]], x: f32, y: f32) -> [u8; 4] {
         shot[y as usize * ROOM.width as usize + x as usize]
     }
@@ -494,13 +673,8 @@ mod tests {
             Laid::new(disclosure_row(
                 &t,
                 Chrome::Window,
-                depth,
-                Disclosure::Expanded,
-                Some(Msg::Toggle),
+                spec(depth, Disclosure::Expanded),
                 icon_and_name(),
-                false,
-                false,
-                Some(Msg::Press),
             ))
         };
         for depth in 0..3 {
@@ -536,13 +710,11 @@ mod tests {
         let mut row = Laid::new(disclosure_row(
             &t,
             Chrome::Window,
-            1,
-            Disclosure::Leaf,
-            None,
+            DisclosureRow {
+                on_toggle: None,
+                ..spec(1, Disclosure::Leaf)
+            },
             content,
-            false,
-            false,
-            Some(Msg::Press),
         ));
         assert_eq!(row.node.size(), ROOM);
         let right = ROOM.width - PADDINGS.strip[1];
@@ -577,13 +749,12 @@ mod tests {
             let mut row = Laid::new(disclosure_row(
                 &t,
                 cx,
-                3,
-                Disclosure::Leaf,
-                None,
+                DisclosureRow {
+                    on_toggle: None,
+                    selected: true,
+                    ..spec(3, Disclosure::Leaf)
+                },
                 name(),
-                true,
-                false,
-                Some(Msg::Press),
             ));
             let shot = row.draw(base, None);
             let selected = g.interaction.selection.over(base);
@@ -592,13 +763,12 @@ mod tests {
             let mut row = Laid::new(disclosure_row(
                 &t,
                 cx,
-                3,
-                Disclosure::Leaf,
-                None,
+                DisclosureRow {
+                    on_toggle: None,
+                    focused: true,
+                    ..spec(3, Disclosure::Leaf)
+                },
                 name(),
-                false,
-                true,
-                Some(Msg::Press),
             ));
             let shot = row.draw(base, None);
             let ring = g.interaction.focus.over(base);
@@ -643,13 +813,11 @@ mod tests {
                         g.text.secondary
                     };
                     let mut row = Laid::new(pane.disclosure_row(
-                        0,
-                        Disclosure::Expanded,
-                        Some(Msg::Toggle),
+                        DisclosureRow {
+                            selected,
+                            ..spec(0, Disclosure::Expanded)
+                        },
                         name(),
-                        selected,
-                        false,
-                        Some(Msg::Press),
                     ));
                     let glyph = row.glyph();
                     let mut fills = Vec::new();
@@ -689,26 +857,26 @@ mod tests {
             let shot = |focused_pane: bool| {
                 let pane = PaneTheme::new(&t, cx, focused_pane);
                 Laid::new(pane.disclosure_row(
-                    1,
-                    Disclosure::Leaf,
-                    None,
+                    DisclosureRow {
+                        on_toggle: None,
+                        selected: true,
+                        focused: true,
+                        ..spec(1, Disclosure::Leaf)
+                    },
                     name(),
-                    true,
-                    true,
-                    Some(Msg::Press),
                 ))
                 .draw(base, None)
             };
             let plain = Laid::new(disclosure_row(
                 &t,
                 cx,
-                1,
-                Disclosure::Leaf,
-                None,
+                DisclosureRow {
+                    on_toggle: None,
+                    selected: true,
+                    focused: true,
+                    ..spec(1, Disclosure::Leaf)
+                },
                 name(),
-                true,
-                true,
-                Some(Msg::Press),
             ))
             .draw(base, None);
             assert_eq!(shot(true), plain, "{}", t.name);
@@ -716,6 +884,188 @@ mod tests {
             let soft = g.fill.strong.over(base);
             assert!(close_to(pixel(&unfocused, 2.0, 19.0), soft), "{}", t.name);
             assert!(close_to(pixel(&unfocused, 120.0, 0.0), soft), "{}", t.name);
+        }
+    }
+
+    /// Every height a row is meant for, with the icon size that goes with it:
+    /// the zoom steps of a file view, then the touch row.
+    fn heights() -> Vec<(f32, f32)> {
+        let s = Theme::default().sizes;
+        let mut out: Vec<(f32, f32)> = s.zoom.iter().map(|z| (z.list_row, z.list_icon)).collect();
+        out.push((s.list_row_touch, s.icon_row));
+        out
+    }
+
+    #[test]
+    fn a_row_takes_any_height_and_keeps_the_chevron_and_the_indent() {
+        let t = Theme::default();
+        for (height, icon_size) in heights() {
+            let build = |depth| {
+                let content = row![
+                    icon(&t, Icon::Folder, icon_size, iced::Color::BLACK),
+                    text("name")
+                ]
+                .spacing(t.sizes.pill_gap)
+                .align_y(Center);
+                Laid::within(
+                    disclosure_row(
+                        &t,
+                        Chrome::Window,
+                        DisclosureRow {
+                            height,
+                            ..spec(depth, Disclosure::Expanded)
+                        },
+                        content,
+                    ),
+                    Size::new(ROOM.width, 100.0),
+                )
+            };
+            let (mut parent, child) = (build(0), build(1));
+            assert_eq!(parent.node.size(), Size::new(ROOM.width, height));
+            assert_eq!(parent.chevron_cell().height, height);
+            let glyph = parent.glyph();
+            assert_eq!(glyph.width, t.sizes.icon_row, "{height}");
+            assert_eq!(glyph.center_y(), height / 2.0, "{height}");
+            let parent_icon = parent.part(1, &[0, 0]);
+            assert_eq!(parent_icon.width, icon_size);
+            assert_eq!(parent_icon.center_y(), height / 2.0, "{height}");
+            assert_eq!(child.glyph().x, parent_icon.x, "{height}");
+            assert_eq!(child.glyph().x - glyph.x, t.sizes.tree_indent);
+            for y in [0.5, height - 0.5] {
+                assert_eq!(parent.click(Point::new(0.5, y)), [Msg::Toggle], "{height}");
+                assert_eq!(parent.click(Point::new(200.0, y)), [Msg::Press], "{height}");
+            }
+        }
+    }
+
+    /// The hover fill of the chevron changes nothing outside its square, so it
+    /// leaves the ring and the row's corners alone.
+    #[test]
+    fn the_hover_fill_stays_clear_of_the_ring_and_the_corners() {
+        for (t, cx) in every_theme_and_chrome() {
+            for (height, _) in heights() {
+                let room = Size::new(ROOM.width, height);
+                let mut row = Laid::within(
+                    disclosure_row(
+                        &t,
+                        cx,
+                        DisclosureRow {
+                            height,
+                            focused: true,
+                            ..spec(0, Disclosure::Collapsed)
+                        },
+                        name(),
+                    ),
+                    room,
+                );
+                let base = t.ground(cx).surface.base;
+                let glyph = row.glyph();
+                let side = t.sizes.icon_row + 2.0 * t.sizes.gap_tight;
+                let square = Rectangle::new(
+                    Point::new(glyph.center_x() - side / 2.0, glyph.center_y() - side / 2.0),
+                    Size::new(side, side),
+                );
+                // Clear of the ring at the top, the bottom and the left.
+                let ring = t.geometry.stroke.ring;
+                assert!(square.x > ring && square.y > ring, "{height}");
+                assert!(square.y + square.height < height - ring, "{height}");
+
+                let away = row.draw(base, Some(Point::new(IN_ROW.x, 8.0)));
+                let over = row.draw(base, Some(Point::new(1.0, 1.0)));
+                let mut changed = 0;
+                for (i, (a, b)) in away.iter().zip(&over).enumerate() {
+                    if a != b {
+                        let width = room.width as usize;
+                        let at = Point::new((i % width) as f32, (i / width) as f32);
+                        assert!(square.contains(at), "{} {cx:?} {height}: {at:?}", t.name);
+                        changed += 1;
+                    }
+                }
+                assert!(changed > 100, "{} {cx:?} {height}: {changed}", t.name);
+            }
+        }
+    }
+
+    #[test]
+    fn a_large_depth_leaves_the_chevron_whole() {
+        let t = Theme::default();
+        let room = Size::new(200.0, t.sizes.list_row);
+        let whole = plain(0, Disclosure::Collapsed, Some(Msg::Toggle)).chevron_cell();
+        for depth in [7, 8, 9, 10, u16::MAX] {
+            let mut row = Laid::within(
+                disclosure_row(
+                    &t,
+                    Chrome::Window,
+                    spec(depth, Disclosure::Collapsed),
+                    name(),
+                ),
+                room,
+            );
+            assert_eq!(row.chevron_cell().size(), whole.size(), "{depth}");
+            assert_eq!(row.glyph().width, t.sizes.icon_row, "{depth}");
+            let right = row.chevron_cell().x + whole.width;
+            assert!(right <= room.width - PADDINGS.strip[1], "{depth}");
+            let at = row.glyph().center();
+            assert_eq!(row.click(at), [Msg::Toggle], "{depth}");
+            if depth <= 8 {
+                assert_eq!(row.chevron_cell().x, f32::from(depth) * t.sizes.tree_indent);
+            }
+        }
+    }
+
+    #[test]
+    fn a_live_chevron_shows_the_pointer_cursor_with_or_without_a_row_message() {
+        let interaction = |row: &Laid, at| {
+            row.element.as_widget().mouse_interaction(
+                &row.tree,
+                Layout::new(&row.node),
+                mouse::Cursor::Available(at),
+                &Rectangle::with_size(ROOM),
+                &row.renderer,
+            )
+        };
+        for on_press in [Some(Msg::Press), None] {
+            for on_toggle in [Some(Msg::Toggle), None] {
+                let row = Laid::new(disclosure_row(
+                    &Theme::default(),
+                    Chrome::Window,
+                    DisclosureRow {
+                        on_toggle,
+                        on_press,
+                        ..spec(0, Disclosure::Collapsed)
+                    },
+                    name(),
+                ));
+                let pointer = mouse::Interaction::Pointer;
+                assert_eq!(
+                    interaction(&row, BESIDE_CHEVRON) == pointer,
+                    on_toggle.is_some() || on_press.is_some()
+                );
+                assert_eq!(interaction(&row, IN_ROW) == pointer, on_press.is_some());
+            }
+        }
+    }
+
+    #[test]
+    fn a_row_without_a_message_looks_like_a_row_at_rest() {
+        for (t, cx) in every_theme_and_chrome() {
+            for (selected, focused) in [(false, false), (true, false), (false, true)] {
+                let shot = |on_press| {
+                    Laid::new(disclosure_row(
+                        &t,
+                        cx,
+                        DisclosureRow {
+                            selected,
+                            focused,
+                            on_press,
+                            ..spec(1, Disclosure::Expanded)
+                        },
+                        text("name"),
+                    ))
+                    .draw(t.ground(cx).surface.base, None)
+                };
+                assert_eq!(shot(None), shot(Some(Msg::Press)), "{} {cx:?}", t.name);
+            }
         }
     }
 }

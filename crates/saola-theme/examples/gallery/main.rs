@@ -32,7 +32,7 @@ use saola_theme::canvas::SelectionChrome;
 use saola_theme::indeterminate::indeterminate_rule;
 use saola_theme::marquee::marquee;
 use saola_theme::style::container::{DashState, ScrimKind, SessionStatus};
-use saola_theme::widget::{Disclosure, Emphasis, TabSpec};
+use saola_theme::widget::{Disclosure, DisclosureRow, Emphasis, TabSpec};
 use saola_theme::{
     avatar, chrome, convert, icon, motion, style, widget, Chrome, ColorExt, Icon, Theme,
 };
@@ -1905,19 +1905,18 @@ impl Gallery {
                     .size(t.typography.role(TypeRole::Body).size)
                     .wrapping(text::Wrapping::None),
             ]
-            .spacing(t.sizes.gap_tight)
+            .spacing(t.sizes.pill_gap)
             .align_y(iced::Center);
-            tree = tree.push(widget::disclosure_row(
-                t,
-                s,
+            let spec = DisclosureRow {
                 depth,
                 disclosure,
-                Some(Message::TreeToggled(index)),
-                content,
                 selected,
-                index == TREE_CURSOR,
-                Some(Message::TreeSelected(index)),
-            ));
+                focused: index == TREE_CURSOR,
+                height: t.sizes.list_row,
+                on_toggle: Some(Message::TreeToggled(index)),
+                on_press: Some(Message::TreeSelected(index)),
+            };
+            tree = tree.push(widget::disclosure_row(t, s, spec, content));
         }
         container(tree).width(300).into()
     }

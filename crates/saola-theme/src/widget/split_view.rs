@@ -26,9 +26,10 @@ use crate::style::pane_grid::{Divider, PaneTheme};
 /// [`PaneTheme`] to build the content with: in an unfocused pane its
 /// `text.primary` is `text.secondary`. Use it and not the theme from outside,
 /// or the pane does not dim. Style rows and tiles with
-/// [`PaneTheme::list_row`] and [`PaneTheme::selection_tile`]: a selected one
-/// is `selection` in the focused pane and `fill.strong` in the others, and
-/// the ring of the keyboard cursor shows in the focused pane only.
+/// [`PaneTheme::list_row`] and [`PaneTheme::selection_tile`], and build tree
+/// rows with [`PaneTheme::disclosure_row`]: a selected one is `selection` in
+/// the focused pane and `fill.strong` in the others, and the ring of the
+/// keyboard cursor shows in the focused pane only.
 ///
 /// **Sizes.** The divider stops where a pane would get narrower than
 /// `sizes.pane_min_width`. Give the window a minimum width that holds every

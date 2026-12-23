@@ -17,7 +17,7 @@ use saola_tokens::{Chrome, Color, Theme};
 
 use super::button::{self as button_style, SelectedLook};
 use crate::convert::ColorExt;
-use crate::widget::{self, Disclosure};
+use crate::widget::{self, DisclosureRow};
 
 /// What a divider that can be dragged is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -187,31 +187,15 @@ impl<'a> PaneTheme<'a> {
 
     /// [`crate::widget::disclosure_row`] for a tree row in this pane: a
     /// selected row looks as with [`PaneTheme::list_row`], its chevron takes
-    /// [`PaneTheme::selected_text`], and `cursor` shows its ring in the
-    /// focused pane only.
-    #[allow(clippy::too_many_arguments)]
+    /// [`PaneTheme::selected_text`], and the ring of `row.focused` shows in
+    /// the focused pane only.
     pub fn disclosure_row<'e, M: Clone + 'e>(
         &self,
-        depth: u16,
-        disclosure: Disclosure,
-        on_toggle: Option<M>,
+        mut row: DisclosureRow<M>,
         content: impl Into<Element<'e, M>>,
-        selected: bool,
-        cursor: bool,
-        on_press: Option<M>,
     ) -> Element<'e, M> {
-        widget::disclosure_row_with(
-            &self.theme,
-            self.cx,
-            self.selected,
-            depth,
-            disclosure,
-            on_toggle,
-            content.into(),
-            selected,
-            cursor && self.focused,
-            on_press,
-        )
+        row.focused &= self.focused;
+        widget::disclosure_row_with(&self.theme, self.cx, self.selected, row, content.into())
     }
 
     /// The color of text and icons on a selected row or tile of this pane:
