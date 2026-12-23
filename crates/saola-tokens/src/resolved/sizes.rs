@@ -234,6 +234,11 @@ pub struct Sizes {
     pub dialog_width: f32,
     /// Thickness of a progress bar (saola-files).
     pub progress_girth: f32,
+    /// Width of a capacity meter beside its reading, as in a status bar's
+    /// end slot. The meter itself fills the width that it is given, so the
+    /// app puts it in a container of this width. The maintainer chose the
+    /// value on 2026-12-22.
+    pub meter_width: f32,
     /// Icon tile inside a notification card (style guide §8; saola-capture's
     /// toast).
     pub icon_tile: f32,
@@ -445,6 +450,7 @@ pub const SIZES: Sizes = Sizes {
     menu_width: 250.0,
     dialog_width: 380.0,
     progress_girth: 6.0,
+    meter_width: 96.0,
     icon_tile: 36.0,
     life_rule: 3.0,
     avatar_lock: 88.0,

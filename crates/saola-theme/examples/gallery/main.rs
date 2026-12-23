@@ -2525,21 +2525,6 @@ impl Gallery {
             .align_y(iced::Center),
         );
 
-        // `status_bar`: the ambient, always-present band (hairline top, no
-        // card raise) with a neutral `capacity_meter` in the end slot. It
-        // shares `footer_strip`'s height and is replaced by it, not stacked.
-        let status_bar = widget::status_bar(
-            t,
-            s,
-            widget::text::meta(t, s, "128 items, 3 selected (4.2 MB)"),
-            row![
-                container(widget::capacity_meter(t, s, 0.62)).width(96),
-                widget::text::meta(t, s, "48 GB free"),
-            ]
-            .spacing(12)
-            .align_y(iced::Center),
-        );
-
         column![
             buttons,
             row![segmented, view_switcher].spacing(12),
@@ -2549,11 +2534,43 @@ impl Gallery {
             empty,
             empty_row,
             footer,
-            status_bar,
+            self.status_bar_specimen(s),
         ]
         .spacing(16)
         .width(Fill)
         .into()
+    }
+
+    /// `status_bar`: the ambient, always-present band (hairline top, no card
+    /// raise), which shares `footer_strip`'s height and is replaced by it, not
+    /// stacked. The first bar holds a neutral `capacity_meter`,
+    /// `sizes.meter_width` wide, in its end slot. The second is narrow and has
+    /// a long text, which ends in `…` while the end slot keeps its width.
+    fn status_bar_specimen(&self, s: Chrome) -> Element<'_, Message> {
+        let t = &self.theme;
+        let reading = row![
+            container(widget::capacity_meter(t, s, 0.62)).width(t.sizes.meter_width),
+            widget::text::meta(t, s, "48 GB free"),
+        ]
+        .spacing(t.sizes.pill_gap)
+        .align_y(iced::Center);
+        let with_meter = widget::status_bar(
+            t,
+            s,
+            "128 items, 3 selected (4.2 MB)",
+            Element::from(reading),
+        );
+        let long = widget::status_bar(
+            t,
+            s,
+            "1 item selected: Holiday photographs from the long weekend by the sea, \
+             originals and edits.tar.zst (4.2 GB)",
+            "48 GB free",
+        );
+        column![with_meter, container(long).width(420)]
+            .spacing(16)
+            .width(Fill)
+            .into()
     }
 
     /// The five text roles from `widget::text` — pre-sized, pre-fonted,

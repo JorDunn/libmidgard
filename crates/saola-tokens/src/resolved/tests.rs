@@ -952,6 +952,7 @@ fn sizes_are_the_fixed_constant_with_v1_values() {
         panel_side_min,
         panel_bottom_default,
         panel_bottom_min,
+        meter_width,
     } = SIZES;
     // Added since v1, so not in the v1 list above (style guide, "Bare-icon
     // menu").
@@ -969,6 +970,8 @@ fn sizes_are_the_fixed_constant_with_v1_values() {
     assert_eq!(panel_side_min, 180.0);
     assert_eq!(panel_bottom_default, 220.0);
     assert_eq!(panel_bottom_min, 120.0);
+    // And the capacity meter's width in a status bar (style guide §5).
+    assert_eq!(meter_width, 96.0);
     // And the file-view zoom steps (style guide §5, "Zoom steps"), in the
     // order list row, list icon, grid tile, grid label, grid gap, thumbnail.
     assert_eq!(zoom_default, 1);

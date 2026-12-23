@@ -50,6 +50,8 @@ pub use panel::{panel, Dock, PanelSpec};
 pub use split_view::split_view;
 pub use tab_bar::{tab_bar, TabSpec};
 
+use std::borrow::Cow;
+
 use iced::widget::scrollable::{Anchor, Direction, Scrollbar};
 use iced::widget::text as text_widget;
 use iced::widget::text::{IntoFragment, Wrapping};
@@ -62,7 +64,7 @@ use saola_tokens::schema::Case;
 use saola_tokens::Chrome;
 use saola_tokens::{Theme, TypeRole, PADDINGS};
 
-use crate::convert::{ui_font, ui_font_regular, ColorExt};
+use crate::convert::{font, ui_font, ui_font_regular, ColorExt};
 use crate::icon::{icon, Icon};
 use crate::overflow::{truncate, unit_budget};
 use crate::style;
@@ -156,13 +158,15 @@ fn clamp_fraction(used_fraction: f32) -> f32 {
 ///
 /// `used_fraction` is clamped to `0.0..=1.0`; `NaN` renders empty. The bar
 /// fills the available width, so give it a fixed-width container when it
-/// sits in a [`status_bar`] slot.
+/// sits in a [`status_bar`] slot: `sizes.meter_width` wide.
 ///
 /// ```no_run
 /// use saola_theme::{widget, Chrome, Theme};
 ///
 /// let t = Theme::default();
-/// let _meter: iced::widget::ProgressBar<'_> = widget::capacity_meter(&t, Chrome::Window, 0.62);
+/// let meter = widget::capacity_meter(&t, Chrome::Window, 0.62);
+/// let _in_status_bar: iced::widget::Container<'_, ()> =
+///     iced::widget::container(meter).width(t.sizes.meter_width);
 /// ```
 pub fn capacity_meter<'a>(t: &Theme, cx: Chrome, used_fraction: f32) -> ProgressBar<'a> {
     progress_bar(0.0..=1.0, clamp_fraction(used_fraction))
@@ -298,7 +302,7 @@ pub fn section_label<'a, M: 'a>(t: &Theme, cx: Chrome, label: &'a str) -> Elemen
 }
 
 /// The label as [`section_label`] shows it, after `motifs.label_case`.
-fn section_label_text<'a>(t: &Theme, label: &'a str) -> std::borrow::Cow<'a, str> {
+fn section_label_text<'a>(t: &Theme, label: &'a str) -> Cow<'a, str> {
     match t.motifs.label_case {
         Case::Upper => std::borrow::Cow::Owned(label.to_uppercase()),
         Case::None => std::borrow::Cow::Borrowed(label),
@@ -397,12 +401,85 @@ pub fn footer_strip<'a, M: 'a>(
         .into()
 }
 
+/// What one slot of a [`status_bar`] holds: plain text or an element.
+///
+/// A string turns into [`StatusSlot::Text`] and an [`Element`] into
+/// [`StatusSlot::Element`], so both can be passed to [`status_bar`] as they
+/// are. A widget has to become an `Element` first, with `Element::from`.
+pub enum StatusSlot<'a, M> {
+    /// Status text, set like [`text::meta`]: metadata size, tertiary role. It
+    /// stays on one line (a line break shows as a space), and what does not
+    /// fit ends in `…`.
+    Text(Cow<'a, str>),
+    /// Any element, placed as it is. The bar does not shorten text inside it.
+    Element(Element<'a, M>),
+}
+
+impl<'a, M> From<&'a str> for StatusSlot<'a, M> {
+    fn from(text: &'a str) -> Self {
+        Self::Text(text.into())
+    }
+}
+
+impl<M> From<String> for StatusSlot<'_, M> {
+    fn from(text: String) -> Self {
+        Self::Text(text.into())
+    }
+}
+
+impl<'a, M> From<Cow<'a, str>> for StatusSlot<'a, M> {
+    fn from(text: Cow<'a, str>) -> Self {
+        Self::Text(text)
+    }
+}
+
+impl<'a, M> From<Element<'a, M>> for StatusSlot<'a, M> {
+    fn from(element: Element<'a, M>) -> Self {
+        Self::Element(element)
+    }
+}
+
+impl<'a, M: 'a> StatusSlot<'a, M> {
+    fn into_element(self, t: &Theme, cx: Chrome) -> Element<'a, M> {
+        let text = match self {
+            Self::Text(text) => text,
+            Self::Element(element) => return element,
+        };
+        let color = t.ground(cx).text.tertiary.into_iced();
+        let title = tab_bar::Title {
+            content: tab_bar::one_line(text),
+            font: font(t, TypeRole::Meta),
+            size: t.typography.role(TypeRole::Meta).size,
+            min_width: 0.0,
+            max_width: f32::INFINITY,
+        };
+        // `Title` draws in the text color that it inherits.
+        container(Element::new(title))
+            .style(move |_| container::Style {
+                text_color: Some(color),
+                ..container::Style::default()
+            })
+            .into()
+    }
+}
+
 /// The always-present status band at the bottom of a window (item count,
 /// selection size, free space): `start` left-aligned, `end` right-aligned,
 /// full width, `sizes.ops_strip` tall in total, with a hairline top edge in
 /// the ground's `rule.hairline` role. Ambient chrome: no fill, no card raise, so
-/// it must not read as a notification. Style the slots with
-/// [`text::meta`] (metadata size, tertiary role) and [`capacity_meter`].
+/// it must not read as a notification. Each slot holds plain text or an
+/// element ([`StatusSlot`]).
+///
+/// **Too little room.** The end slot is laid out first and keeps its width.
+/// The start slot gets what is left, less a `sizes.pill_gap` gap, so the start
+/// text gives way first and ends in `…`. The end slot can take all of the band
+/// but that gap, and then the start slot gets nothing. End text that needs more
+/// ends in `…` too. An end element that needs more is laid out in that width
+/// and clipped by the band.
+///
+/// A start *element* gets the same leftover width and is clipped to it. A
+/// [`text::meta`] element wraps there and is not shortened, so pass the string
+/// for text that may be long. For a meter in a slot, see [`capacity_meter`].
 ///
 /// The band paints nothing itself, so there is no visible corner to round.
 /// Its style carries the window's inner bottom radius
@@ -412,8 +489,8 @@ pub fn footer_strip<'a, M: 'a>(
 /// vertical centering: with the saola tokens (22 px inner radius) the arc
 /// only reaches 10 px inside the edge within about 4 px of the bottom, which
 /// vertically centered metadata text never gets near. `.clip(true)` is only
-/// rectangular overflow clipping, so over-long `start`/`end` content can't
-/// spill out of the band; it does not follow the rounded corners.
+/// rectangular overflow clipping, so over-long content can't spill out of the
+/// band; it does not follow the rounded corners.
 ///
 /// **Coexisting with [`footer_strip`]:** both occupy the same
 /// `sizes.ops_strip` band, so a transient strip *replaces* the status bar
@@ -426,23 +503,25 @@ pub fn footer_strip<'a, M: 'a>(
 ///
 /// let t = Theme::default();
 /// let cx = Chrome::Window;
-/// let _bar: iced::Element<'_, ()> = widget::status_bar(
-///     &t,
-///     cx,
-///     widget::text::meta(&t, cx, "12 items, 3 selected"),
-///     widget::text::meta(&t, cx, "48 GB free"),
-/// );
+/// let _bar: iced::Element<'_, ()> =
+///     widget::status_bar(&t, cx, "12 items, 3 selected", "48 GB free");
 /// ```
 pub fn status_bar<'a, M: 'a>(
     t: &Theme,
     cx: Chrome,
-    start: impl Into<Element<'a, M>>,
-    end: impl Into<Element<'a, M>>,
+    start: impl Into<StatusSlot<'a, M>>,
+    end: impl Into<StatusSlot<'a, M>>,
 ) -> Element<'a, M> {
+    // A `Row` lays out its `Fill` children after the others, so the end slot
+    // takes its width first and the start slot gets the rest.
+    let start = container(start.into().into_element(t, cx))
+        .width(Fill)
+        .clip(true);
     // The hairline is part of the total height, so the band proper is one
     // hairline shorter.
     let band = container(
-        row![start.into(), Space::new().width(Fill), end.into()]
+        row![start, end.into().into_element(t, cx)]
+            .spacing(t.sizes.pill_gap)
             .align_y(Center)
             .width(Fill),
     )
@@ -1516,7 +1595,8 @@ mod tests {
         let _: Element<'_, ()> = empty_state_row(&t, s, "No notifications");
         let _: Element<'_, ()> = section_label(&t, s, "PLACES");
         let _: Element<'_, ()> = footer_strip(&t, s, hairline(&t, s));
-        let _: Element<'_, ()> = status_bar(&t, s, hairline(&t, s), capacity_meter(&t, s, 0.5));
+        let meter = Element::from(capacity_meter(&t, s, 0.5));
+        let _: Element<'_, ()> = status_bar(&t, s, "12 items", meter);
         let _: Element<'_, ()> = swatch(24.0, 8.0, style::container::badge(&t, cx));
         let _: Element<'_, ()> = dot(6.0, style::container::badge(&t, cx));
         let _: Element<'_, ()> = pill_button(&t, Chrome::Shell, "Save", Some(()), true);
@@ -1922,6 +2002,184 @@ mod tests {
                 bounds(child, depth - 1, out);
             }
         }
+    }
+
+    const LONG_STATUS: &str = "3 items selected in /home/someone/Pictures/Holidays/\
+        2026/the-long-weekend-by-the-sea/originals, 4.2 GB in total";
+
+    /// A status bar laid out over the software renderer.
+    struct Status {
+        element: Element<'static, ()>,
+        tree: Tree,
+        renderer: iced::Renderer,
+        theme: Theme,
+        cx: Chrome,
+    }
+
+    /// Where the two slots of a status bar ended up.
+    struct Slots {
+        start: iced::Rectangle,
+        end: iced::Rectangle,
+        /// The band's width between its two paddings.
+        room: f32,
+    }
+
+    impl Status {
+        fn new(
+            mut t: Theme,
+            cx: Chrome,
+            start: impl Into<StatusSlot<'static, ()>>,
+            end: impl Into<StatusSlot<'static, ()>>,
+        ) -> Self {
+            // iced's embedded face (the `fira-sans` dev feature), so the
+            // widths do not depend on the fonts of the machine.
+            t.typography.families.ui = "Fira Sans".to_owned();
+            t.typography.families.mono = "Fira Sans".to_owned();
+            let element = status_bar(&t, cx, start, end);
+            Self {
+                tree: Tree::new(element.as_widget()),
+                element,
+                renderer: headless(),
+                theme: t,
+                cx,
+            }
+        }
+
+        fn lay_out(&mut self, width: f32) -> Slots {
+            let limits = layout::Limits::new(iced::Size::ZERO, iced::Size::new(width, 600.0));
+            let node = self
+                .element
+                .as_widget_mut()
+                .layout(&mut self.tree, &self.renderer, &limits);
+            // Column, band, row, then the two slots.
+            let band = &node.children()[1];
+            let row = &band.children()[0];
+            let offset = |node: &layout::Node| node.bounds().position() - iced::Point::ORIGIN;
+            let origin = offset(band) + offset(row);
+            Slots {
+                start: row.children()[0].bounds() + origin,
+                end: row.children()[1].bounds() + origin,
+                room: width - self.theme.sizes.popover_padding,
+            }
+        }
+
+        /// The shortened text of the start (0) or end (1) slot, and its width.
+        fn shown(&self, slot: usize) -> (String, f32) {
+            // The containers round a slot share their content's tree.
+            tab_bar::shown_title(&self.tree.children[1].children[slot])
+        }
+
+        /// The width of `text` set on one line as status bar text.
+        fn line_width(&self, text: &str) -> f32 {
+            let mut element: Element<'_, ()> = text::meta(&self.theme, self.cx, text)
+                .wrapping(Wrapping::None)
+                .shaping(iced::widget::text::Shaping::Advanced)
+                .into();
+            lay_out(&mut element, &self.renderer).1.size().width
+        }
+    }
+
+    /// `shown` is a head of `whole` with one `…` after it.
+    fn assert_cut(shown: &str, whole: &str) {
+        assert_eq!(shown.matches('…').count(), 1, "{shown:?}");
+        let head = shown.strip_suffix('…').expect("ends in an ellipsis");
+        assert!(whole.starts_with(head) && head.len() > 5, "{shown:?}");
+    }
+
+    #[test]
+    fn status_text_that_fits_is_unchanged() {
+        for t in themes() {
+            for cx in [Chrome::Shell, Chrome::Window] {
+                let mut bar = Status::new(t.clone(), cx, "12 items", "48 GB free");
+                let slots = bar.lay_out(800.0);
+                for (i, text) in ["12 items", "48 GB free"].into_iter().enumerate() {
+                    let (shown, width) = bar.shown(i);
+                    assert_eq!(shown, text);
+                    assert!((width - bar.line_width(text)).abs() < 0.01);
+                }
+                let padding = bar.theme.sizes.popover_padding / 2.0;
+                assert_eq!(slots.start.x, padding);
+                assert!((slots.end.x + slots.end.width - (800.0 - padding)).abs() < 0.01);
+            }
+        }
+    }
+
+    #[test]
+    fn status_text_that_does_not_fit_ends_in_one_ellipsis_inside_its_slot() {
+        for t in themes() {
+            for cx in [Chrome::Shell, Chrome::Window] {
+                let mut bar = Status::new(t.clone(), cx, LONG_STATUS, "48 GB free");
+                let slots = bar.lay_out(400.0);
+                let (shown, width) = bar.shown(0);
+                assert_cut(&shown, LONG_STATUS);
+                assert!(width <= slots.start.width, "{width} in {:?}", slots.start);
+                let gap = bar.theme.sizes.pill_gap;
+                assert!(slots.start.x + slots.start.width + gap <= slots.end.x + 0.01);
+                // One line, so the band does not crop a second one.
+                let size = bar.theme.typography.role(TypeRole::Meta).size;
+                assert!(slots.start.height < 2.0 * size);
+            }
+        }
+    }
+
+    #[test]
+    fn status_bar_end_slot_keeps_its_width() {
+        let t = Theme::default();
+        let cx = Chrome::Window;
+        let meter = || {
+            Element::from(
+                row![
+                    container(capacity_meter(&t, cx, 0.62)).width(t.sizes.meter_width),
+                    text::meta(&t, cx, "48 GB free"),
+                ]
+                .spacing(t.sizes.pill_gap),
+            )
+        };
+        let natural = Status::new(t.clone(), cx, "12 items", meter())
+            .lay_out(400.0)
+            .end;
+        let kept = Status::new(t.clone(), cx, LONG_STATUS, meter())
+            .lay_out(400.0)
+            .end;
+        assert!(natural.width > t.sizes.meter_width);
+        assert_eq!(kept, natural);
+
+        let mut bar = Status::new(t.clone(), cx, LONG_STATUS, "48 GB free");
+        let slots = bar.lay_out(400.0);
+        assert!((slots.end.width - bar.line_width("48 GB free")).abs() < 0.01);
+    }
+
+    #[test]
+    fn status_text_follows_a_width_change() {
+        let mut bar = Status::new(Theme::default(), Chrome::Window, LONG_STATUS, "48 GB free");
+        bar.lay_out(400.0);
+        let narrow = bar.shown(0).0;
+        bar.lay_out(600.0);
+        let wide = bar.shown(0).0;
+        assert_cut(&wide, LONG_STATUS);
+        assert!(wide.len() > narrow.len(), "{narrow:?} then {wide:?}");
+        bar.lay_out(400.0);
+        assert_eq!(bar.shown(0).0, narrow);
+        bar.lay_out(2000.0);
+        assert_eq!(bar.shown(0).0, LONG_STATUS);
+    }
+
+    #[test]
+    fn status_bar_end_text_wider_than_the_bar_is_cut_and_the_start_gets_nothing() {
+        let mut bar = Status::new(Theme::default(), Chrome::Window, "12 items", LONG_STATUS);
+        let slots = bar.lay_out(400.0);
+        let (shown, width) = bar.shown(1);
+        assert_cut(&shown, LONG_STATUS);
+        assert!(width <= slots.end.width);
+        assert_eq!(slots.end.width, slots.room - bar.theme.sizes.pill_gap);
+        assert_eq!(slots.start.width, 0.0);
+    }
+
+    #[test]
+    fn status_text_stays_on_one_line() {
+        let mut bar = Status::new(Theme::default(), Chrome::Window, "two\nlines", "");
+        bar.lay_out(400.0);
+        assert_eq!(bar.shown(0).0, "two lines");
     }
 
     #[test]

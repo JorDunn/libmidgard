@@ -402,6 +402,7 @@ numbers into an app. All values are logical pixels.
 | Controls | `track_inset` | 4 | Segmented track padding |
 | Controls | `gap_tight` | 4 | Tightly related elements |
 | Controls | `progress_girth` | 6 | Progress bar thickness |
+| Controls | `meter_width` | 96 | Capacity meter beside its reading |
 | Lock | `avatar_lock` | 88 | Avatar |
 | Lock | `avatar_glyph` | 40 | Glyph in a placeholder avatar |
 | Lock | `field_lock` | 62 | Password field height |
@@ -466,6 +467,10 @@ A tree row is indented `tree_indent` for each level of depth: one row icon (`ico
 plus `gap_tight`, so a child's chevron lines up under its parent's icon. Depth shows by
 indent only, never by color. The maintainer chose the value on 2026-12-22. See
 [tree rows](#tree-rows).
+
+A capacity meter beside its reading, as in a [status bar](#status-bar), is `meter_width`
+wide. The meter fills the width that it is given, so put it in a container of this width.
+The maintainer chose the value on 2026-12-22.
 
 The notification centre's side padding is `island_gap`: the centre is two island gaps
 wider than a card. The gap reserved below the panel equals its top margin, so tiled
@@ -861,6 +866,19 @@ A window needs a minimum width that holds its panes and their dividers. iced doe
 hold `pane_min_width` in a narrower one: the first pane shrinks, and the last one keeps
 its width.
 
+#### Status bar
+
+The band at the bottom of a window (`widget::status_bar`): `ops_strip` tall with a
+`rule.hairline` top edge, no fill and no shadow. Each of its two slots holds plain text or
+an element (`widget::StatusSlot`). Plain text is in the `Meta` role in `text.tertiary`, on
+one line, ending in `…` when it does not fit. A capacity meter in a slot is
+[`meter_width`](#5-layout-sizes) wide.
+
+The end slot keeps its width, and the start slot gets the rest less `pill_gap`, so the
+start text gives way first. The end slot can take all of the band but that gap, and then
+the start slot shows nothing. End text that needs more ends in `…` too; an end element
+that needs more is clipped. The bar shortens plain text only, not text inside an element.
+
 #### Docked panel
 
 A docked panel sits at the start or the end of a window's content, or below it, and has a
@@ -940,7 +958,7 @@ rest are controls at rest (`widget::segmented_row`). A slider's filled part is `
 over `fill.track` (`slider::rest`). A progress bar is `active` over `fill.track`
 (`widget::progress_rule`). A capacity reading, such as disk space, is neutral,
 `fill.strong` over `fill.subtle`, because "how full" is not a live state
-(`widget::capacity_meter`).
+(`widget::capacity_meter`). Beside its reading it is `meter_width` wide.
 
 #### Pick lists, scrollbars, editors and tables
 
