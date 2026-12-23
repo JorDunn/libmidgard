@@ -14,6 +14,8 @@ cargo fmt --check                                       # CI gate
 cargo run --example gallery                             # visual preview (needs a Wayland/X11 session)
 cargo run -p midgard-theme -- export alacritty          # print an Alacritty colours config
 cargo run -p midgard-theme -- export ghostty            # print a Ghostty theme file
+cargo run -p midgard-theme -- export niri               # print a niri config file
+cargo run -p midgard-theme -- export oh-my-posh         # print an oh-my-posh shell prompt
 cargo tree -p midgard-theme -e normal                   # must show ONLY serde/toml/thiserror
 ```
 
@@ -53,12 +55,13 @@ Crates in a virtual workspace, plus a directory example:
 
 - `crates/midgard-theme` — **pure data**: colors, typography, radii, sizes, shadows, motion,
   terminal palette, with TOML I/O (serde + toml + thiserror). **Never add a GUI dependency
-  here** — the crate boundary exists so exporters (Alacritty today; GRUB and Plymouth
-  later) can read tokens without iced. `cargo tree` is the proof. In v2 it also holds theme
-  parsing and resolution, the contrast rules and theme discovery, still with no async
+  here** — the crate boundary exists so exporters (Alacritty, Ghostty, niri and
+  oh-my-posh) can read tokens without iced. `cargo tree` is the proof. In v2 it also holds
+  theme parsing and resolution, the contrast rules and theme discovery, still with no async
   runtime and no D-Bus. The exporters live in `midgard_theme::export`, one module per
-  format, and the crate's binary runs them: `midgard-theme export alacritty
-  [--theme <id>] [--mode <light|dark|auto>]`.
+  format, and the crate's binary runs them: `midgard-theme export <alacritty|ghostty|niri>
+  [--theme <id>] [--mode <light|dark|auto>]` and `midgard-theme export oh-my-posh
+  [--layout <prompt|claude>] [--theme <id>]`.
 - `crates/libmidgard` — the iced integration layer consumers import: package
   `libmidgard`, imported as `midgard`. `midgard::theme` re-exports `midgard-theme`.
   `convert.rs` bridges token types to iced types; `style/*.rs` holds the style helpers;

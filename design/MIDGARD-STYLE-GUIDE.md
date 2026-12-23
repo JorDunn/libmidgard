@@ -1521,18 +1521,34 @@ background `#0C0A00`, foreground `#E8E0CE`, cursor `#FFFFF0`, cursor_text `#0C0A
 
 #### Shell prompt
 
-The prompt (oh-my-posh with oh-my-zsh) is one line, `[user] / [path] / [git]  ❯ command`,
-with toolchain, duration and time flushed right. Colors are ANSI slots.
+`midgard-theme export oh-my-posh` writes the prompt for oh-my-posh, in zsh, bash or fish.
+It is one line: user, folder and git state as separate filled blocks, then the `❯` input
+mark. The text in a filled block takes the terminal's background color.
 
-- Angled powerline separators join the segments; the two outer ends are round caps.
-- Padding inside a segment is about one character each side.
-- Everyday states change only the git segment and the caret, so the prompt never
-  reflows: clean is a green git segment, dirty is yellow with `±n`, failed is a red caret
-  and `exit n` on the right.
-- Root turns the user segment red. SSH replaces it with `user@host` in bright blue. These
-  two states must be impossible to miss.
-- Provide a `plain` fallback with no glyphs and only the sixteen colors, for a TTY or a
-  SSH session into a machine without the font.
+- **Terminal colors only.** The prompt names ANSI slots and has no hex values, so the
+  terminal theme decides how it looks in light and dark. Bright black is never used for
+  text: it is not readable on a dark background.
+- **Shape by theme.** Blocks are rounded where `radius.control` makes a control a pill,
+  and square otherwise. A space keeps them apart.
+- **User** is white. Over SSH it is cyan and reads `user@host`. For root it is red with a
+  lightning mark, over SSH too.
+- **Folder** is blue: the path, shortened when it is deep.
+- **Git** appears in a repository. It shows the branch and how far it is ahead or behind,
+  in green when clean. Staged or unstaged changes turn it yellow and add their counts.
+- **A failed command** turns the input mark red and adds `exit n` on the right.
+- **The prompt does not reflow without need.** A state changes a color and adds only the
+  text it needs; the blocks keep their order.
+- **The right side** holds the exit code, tool versions where the folder calls for them,
+  the duration of a command that ran for more than two seconds, and the time. It is
+  hidden when the line has no room. bash shows it only with ble.sh.
+
+The prompt needs a [Nerd Font](https://www.nerdfonts.com). The bare Linux console has
+none, so it gets no Midgard prompt: keep the shell's plain one there, as the README shows.
+
+`--layout claude` writes the Claude Code status line, with the same color rule and no
+filled blocks. It shows the model, context use, and the five-hour and seven-day limits,
+each level going from green to yellow to red, with the repository on the right. Bright
+black draws only its dividers.
 
 ### B. v1 to v2 glossary
 
