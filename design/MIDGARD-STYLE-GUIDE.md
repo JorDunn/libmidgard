@@ -1052,16 +1052,24 @@ by 24 view box, so it scales with the icon: 1.5 is 1.5 px in a 24 px icon and 1 
 
 #### The mark
 
-Midgard ships two marks and can read an SVG from disk.
+Midgard ships six marks and can read an SVG from disk.
 
-- **Horns** (default, `Icon::MarkHorns`): two strokes rising and splaying. It reads as an
-  antelope at large sizes and as a scroll cue at small ones.
-- **Notch** (`Icon::MarkNotch`): a ring broken by the focused column, with a dot at the
-  break.
+- **Woven Mannaz** (default, `Icon::MarkMannaz`, `builtin:mannaz`): the M rune, whose name
+  means "human", with one diagonal passing under the other.
+- **Plain Mannaz** (`Icon::MarkMannazPlain`, `builtin:mannaz-plain`): the same rune without
+  the gap. It suits small sizes where the gap would close up.
+- **Loops** (`Icon::MarkLoops`, `builtin:loops`): two linked loops, one upright and one
+  flat. It suits a mark that should not read as a letter.
+- **Triquetra** (`Icon::MarkTriquetra`, `builtin:triquetra`): a three-cornered knot. It is
+  better at larger sizes.
+- **Horns** (`Icon::MarkHorns`, `builtin:horns`): two strokes rising and splaying. It reads
+  as an antelope at large sizes and as a scroll cue at small ones.
+- **Notch** (`Icon::MarkNotch`, `builtin:notch`): a ring broken by the focused column, with
+  a dot at the break.
 - **Custom**: any single-path SVG on a 24 by 24 view box. It takes the color and stroke
   weight of the surface.
 
-The two built-in drawings are `mark-horns.svg` and `mark-notch.svg` in
+Each built-in drawing is a `mark-*.svg` file, named after its setting, in
 `crates/libmidgard/assets/icons/`. The mark is 15 to 16 px in the bar, 46 px on boot,
 76 px on the splash and 112 px on the lock screen. No size token exists for the mark.
 
@@ -1148,7 +1156,7 @@ left   = ["mark", "window-title"]
 center = ["clock", "niri-columns"]
 right  = ["mpris", "volume", "network", "battery", "tray", "notifications"]
 
-mark = "builtin:horns"      # or "builtin:notch", "file:~/.icons/arch.svg", "none"
+mark = "builtin:mannaz"     # or another built-in mark, "file:~/.icons/arch.svg", "none"
 
 [window-title]
 max-chars = 50              # cap before the overflow mode applies
