@@ -1,0 +1,44 @@
+// The niri look of the Midgard theme "index" in dark mode.
+// Written by `midgard-theme export niri`: the next export replaces this file.
+// niri does not follow light or dark, so export again after you change either.
+
+layout {
+    border {
+        on
+        width 2
+        active-color "#ece9e3ff"
+        inactive-color "#2a2a28ff"
+        urgent-color "#ee6f85ff"
+    }
+
+    focus-ring {
+        off
+    }
+
+    shadow {
+        off
+    }
+
+    tab-indicator {
+        active-color "#ece9e3ff"
+        inactive-color "#2a2a28ff"
+        urgent-color "#ee6f85ff"
+    }
+
+    insert-hint {
+        color "#ece9e380"
+    }
+}
+
+overview {
+    backdrop-color "#111111ff"
+
+    workspace-shadow {
+        off
+    }
+}
+
+window-rule {
+    geometry-corner-radius 0
+    clip-to-geometry true
+}

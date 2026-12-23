@@ -1,24 +1,27 @@
 //! The `midgard-theme` command.
 //!
 //! `midgard-theme export <format> [--theme <id>] [--mode <light|dark|auto>]`
-//! prints a Midgard theme's terminal colors to stdout, as an Alacritty config
-//! (`alacritty`) or a Ghostty theme file (`ghostty`).
+//! prints a Midgard theme to stdout in another program's format: the terminal
+//! colors as an Alacritty config (`alacritty`) or a Ghostty theme file
+//! (`ghostty`), or the niri look as a KDL config file (`niri`).
 //!
-//! See [`alacritty::USAGE`] and [`ghostty::USAGE`]. No `clap`: two command
+//! See [`alacritty::USAGE`], [`ghostty::USAGE`] and [`niri::USAGE`]. No `clap`: two command
 //! words and two flags do not earn a new dependency (see the Boundaries
 //! section of `CLAUDE.md`).
 
 use std::process::ExitCode;
 
-use midgard_theme::export::{alacritty, ghostty};
+use midgard_theme::export::{alacritty, ghostty, niri};
 use midgard_theme::paths::Env;
 
 /// Usage text when no format has been chosen: every command there is.
 const USAGE: &str = "\
 Usage: midgard-theme export alacritty [--theme <id>] [--mode <light|dark|auto>]
        midgard-theme export ghostty [--theme <id>] [--mode <light|dark|auto>]
+       midgard-theme export niri [--theme <id>] [--mode <light|dark|auto>]
 
-Prints a theme's terminal colors to stdout, for Alacritty or Ghostty.
+Prints to stdout a theme's terminal colors, for Alacritty or Ghostty, or its
+window look, for niri.
 Add --help after the format for what the flags do.
 ";
 
@@ -32,6 +35,7 @@ fn main() -> ExitCode {
         ["export", "ghostty", rest @ ..] => {
             (ghostty::run(rest, &Env::from_process()), ghostty::USAGE)
         }
+        ["export", "niri", rest @ ..] => (niri::run(rest, &Env::from_process()), niri::USAGE),
         ["-h" | "--help", ..] | ["export", "-h" | "--help", ..] => {
             print!("{USAGE}");
             return ExitCode::SUCCESS;
