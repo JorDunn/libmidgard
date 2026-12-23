@@ -89,6 +89,65 @@ fn numbers_stay_inside_the_ranges_niri_accepts() {
     }
 }
 
+/// niri reads a whole-number radius as a 16-bit integer, so its limit is
+/// lower than a border width's.
+#[test]
+fn large_radii_and_widths_stop_at_what_niri_accepts() {
+    for too_large in [32768.0, 40000.0, 1e30, f32::INFINITY] {
+        let mut theme = Theme::index(Mode::Light);
+        theme.geometry.radius.window = too_large;
+        theme.geometry.stroke.window_border = 1e30;
+        let out = render(&theme);
+        assert!(
+            out.contains("\n    geometry-corner-radius 32767\n"),
+            "{too_large}: {out}"
+        );
+        assert!(out.contains("\n        width 65535\n"), "{out}");
+    }
+}
+
+/// Both built-in themes give `focus`, `active` and `selection` one value, so
+/// only a theme that tells them apart shows which one is read.
+#[test]
+fn the_border_and_the_tabs_take_the_focus_color() {
+    let mut theme = Theme::index(Mode::Dark);
+    let interaction = &mut theme.shell.interaction;
+    interaction.focus = Color::rgb(1, 1, 1);
+    interaction.active = Color::rgb(2, 2, 2);
+    interaction.selection = Color::rgb(3, 3, 3);
+    let out = render(&theme);
+    for section in ["border", "tab-indicator"] {
+        let body = out
+            .split_once(&format!("\n    {section} {{\n"))
+            .and_then(|(_, rest)| rest.split_once("\n    }"))
+            .expect("the section")
+            .0;
+        assert!(
+            body.contains("active-color \"#010101ff\""),
+            "{section}: {body}"
+        );
+    }
+}
+
+/// An `inactive-color` from the user's config would outlive a theme change, so
+/// the export writes the one niri would derive: three quarters of the alpha.
+/// niri has no such key for the overview's workspace shadow.
+#[test]
+fn unfocused_windows_get_niris_own_fainter_shadow() {
+    let mut theme = Theme::classic(Mode::Dark);
+    theme.shell.elevation.window.shadow = Some(Shadow {
+        color: Color::rgba(1, 2, 3, 200),
+        y: 24.0,
+        blur: 64.0,
+    });
+    let out = render(&theme);
+    assert_eq!(
+        out.matches("inactive-color \"#01020396\"").count(),
+        1,
+        "{out}"
+    );
+}
+
 #[test]
 fn fractions_are_kept() {
     let mut theme = Theme::index(Mode::Light);

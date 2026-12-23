@@ -72,6 +72,19 @@ pub fn render(theme: &Theme) -> String {
     // Half the focus color's alpha, so the window under the hint shows.
     let hint = hex(focus.with_alpha(focus.a.div_ceil(2)));
     let shadow = shadow_lines(ground.elevation.window.shadow);
+    // niri's own unfocused shadow, written so that one from the user's config
+    // does not outlive a theme change. The overview's shadow has no such key.
+    let inactive_shadow = ground
+        .elevation
+        .window
+        .shadow
+        .map(|s| {
+            // Three quarters of the alpha, as niri derives it, rounded.
+            let alpha = (u16::from(s.color.a) * 3 + 2) / 4;
+            let color = hex(s.color.with_alpha(alpha as u8));
+            format!("        inactive-color \"{color}\"\n")
+        })
+        .unwrap_or_default();
     let mode = match theme.mode {
         Mode::Light => "light",
         Mode::Dark => "dark",
@@ -93,7 +106,7 @@ layout {{
     }}
 
     shadow {{
-{shadow}    }}
+{shadow}{inactive_shadow}    }}
 
     tab-indicator {{
 {colors}    }}
@@ -120,7 +133,8 @@ window-rule {{
         width = within(theme.geometry.stroke.window_border, 0.0, 65535.0),
         // niri ignores the backdrop's alpha.
         backdrop = hex(ground.surface.base.with_alpha(255)),
-        radius = within(theme.geometry.radius.window, 0.0, 65535.0),
+        // Lower than a width's: niri reads a whole radius as a 16-bit integer.
+        radius = within(theme.geometry.radius.window, 0.0, 32767.0),
     )
 }
 

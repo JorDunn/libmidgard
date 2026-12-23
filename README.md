@@ -134,11 +134,20 @@ include "midgard.kdl"
 
 Save the file first: niri reports an error for an include of a missing file.
 
-The position of the line decides what wins. The theme replaces what you set above the
-line, and what you set below it replaces the theme. That includes window rules: the
-export has a rule that sets the corner radius of every window, so put a rule with a
-radius of its own below the line. A gradient that you set above the line for a border or
-tab color gives way to the theme's color.
+Between top-level sections, the position of the line decides what wins. The theme
+replaces what you set above the line, and what you set below it replaces the theme. A
+gradient that you set above the line for a border or tab color gives way to the theme's
+color.
+
+Some settings beat the theme wherever they are:
+
+- `border`, `focus-ring`, `shadow` or `tab-indicator` in a window rule, for the windows
+  that the rule matches.
+- A `layout` block inside `output` or `workspace`.
+- `backdrop-color` inside `output`, for the overview of that output.
+
+Between window rules, the position counts again. The export has a rule that sets the
+corner radius of every window, so put a rule with a radius of its own below the line.
 
 The export sets nothing else. Gaps, struts, keys, outputs, `prefer-no-csd` and the
 wallpaper stay yours.

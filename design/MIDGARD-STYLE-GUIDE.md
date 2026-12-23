@@ -1056,7 +1056,7 @@ by 24 view box, so it scales with the icon: 1.5 is 1.5 px in a 24 px icon and 1 
   | `layout.border`: width and active color | `stroke.window_border`, `interaction.focus` |
   | border inactive and urgent colors | `rule.hairline`, `status.danger` |
   | `layout.focus-ring` | off |
-  | `layout.shadow` | `elevation.window`; off when the theme has none |
+  | `layout.shadow` | `elevation.window`, unfocused windows at three quarters of its alpha; off when the theme has none |
   | `layout.tab-indicator` colors | as the border |
   | `layout.insert-hint` color | `interaction.focus` at half its alpha |
   | `overview` backdrop | `surface.base` |

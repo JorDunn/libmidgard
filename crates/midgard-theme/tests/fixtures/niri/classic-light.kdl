@@ -21,6 +21,7 @@ layout {
         spread 0
         offset x=0 y=24
         color "#0c0a0080"
+        inactive-color "#0c0a0060"
     }
 
     tab-indicator {
