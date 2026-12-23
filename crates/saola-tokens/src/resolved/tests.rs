@@ -945,6 +945,8 @@ fn sizes_are_the_fixed_constant_with_v1_values() {
         tab_max_width,
         split_handle,
         pane_min_width,
+        zoom,
+        zoom_default,
     } = SIZES;
     // Added since v1, so not in the v1 list above (style guide, "Bare-icon
     // menu").
@@ -955,6 +957,28 @@ fn sizes_are_the_fixed_constant_with_v1_values() {
     // And these (style guide §5, split view sizes).
     assert_eq!(split_handle, 8.0);
     assert_eq!(pane_min_width, 240.0);
+    // And the file-view zoom steps (style guide §5, "Zoom steps"), in the
+    // order list row, list icon, grid tile, grid label, grid gap, thumbnail.
+    assert_eq!(zoom_default, 1);
+    assert_eq!(
+        zoom.map(|z| (
+            [
+                z.list_row,
+                z.list_icon,
+                z.grid_tile,
+                z.grid_label,
+                z.grid_gap
+            ],
+            z.thumb_px
+        )),
+        [
+            ([30.0, 16.0, 72.0, 34.0, 8.0], 256),
+            ([38.0, 16.0, 96.0, 34.0, 12.0], 256),
+            ([44.0, 24.0, 128.0, 34.0, 12.0], 256),
+            ([52.0, 32.0, 160.0, 34.0, 16.0], 512),
+            ([64.0, 48.0, 224.0, 34.0, 16.0], 512),
+        ]
+    );
     let now = [
         panel_pill,
         panel_bar,
@@ -1028,6 +1052,41 @@ fn sizes_are_the_fixed_constant_with_v1_values() {
     ];
     for ((name, want), got) in v1.iter().zip(now) {
         assert_eq!(got, *want, "{name}");
+    }
+}
+
+#[test]
+fn a_zoom_step_index_is_clamped_to_the_last_step() {
+    let last = SIZES.zoom.len() - 1;
+    for (i, step) in SIZES.zoom.iter().enumerate() {
+        assert_eq!(SIZES.zoom_step(i), step);
+    }
+    for i in [last + 1, 100, usize::MAX] {
+        assert_eq!(SIZES.zoom_step(i), &SIZES.zoom[last]);
+    }
+}
+
+#[test]
+fn the_default_zoom_step_equals_the_normal_sizes() {
+    // The step repeats five sizes as literals; this keeps the two in step.
+    let z = SIZES.zoom_step(SIZES.zoom_default);
+    assert_eq!(z.list_row, SIZES.list_row);
+    assert_eq!(z.list_icon, SIZES.icon_row);
+    assert_eq!(z.grid_tile, SIZES.grid_tile);
+    assert_eq!(z.grid_label, SIZES.grid_tile_label);
+    assert_eq!(z.grid_gap, SIZES.grid_tile_gap);
+}
+
+#[test]
+fn zoom_steps_never_shrink() {
+    for pair in SIZES.zoom.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        assert!(b.list_row >= a.list_row, "{a:?} then {b:?}");
+        assert!(b.list_icon >= a.list_icon, "{a:?} then {b:?}");
+        assert!(b.grid_tile >= a.grid_tile, "{a:?} then {b:?}");
+        assert!(b.grid_label >= a.grid_label, "{a:?} then {b:?}");
+        assert!(b.grid_gap >= a.grid_gap, "{a:?} then {b:?}");
+        assert!(b.thumb_px >= a.thumb_px, "{a:?} then {b:?}");
     }
 }
 

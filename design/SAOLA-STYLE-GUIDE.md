@@ -307,8 +307,9 @@ above zero, and reserves its space whether or not the control has focus.
 
 `sizes.hit_target_bar` is the minimum target in the bar. `sizes.hit_target_touch` is the
 minimum for touch and for the lock screen and greeter. `sizes.list_row` is under the
-touch minimum, so a finger-driven list uses `sizes.list_row_touch`. Screen edges and
-gestures are in [TOUCH.md](TOUCH.md).
+touch minimum, so a finger-driven list uses `sizes.list_row_touch`. The 30 row of the
+first [zoom step](#zoom-steps) is for a pointer only. Screen edges and gestures are in
+[TOUCH.md](TOUCH.md).
 
 #### Reduced motion
 
@@ -410,6 +411,28 @@ numbers into an app. All values are logical pixels.
 | Blur | `scrim_blur_launcher` | 4 | Behind the launcher |
 | Blur | `scrim_blur_overview` | 6 | Behind the overview |
 | Blur | `scrim_blur_modal` | 7 | Behind a dialog |
+
+#### Zoom steps
+
+A file view has five zoom steps, smallest first. They are `sizes.zoom`, and
+`sizes.zoom_step(i)` reads one; an index past the last step gives the last step.
+`sizes.zoom_default` is 1. The maintainer chose the values on 2026-12-22.
+
+| Step | `list_row` | `list_icon` | `grid_tile` | `grid_label` | `grid_gap` | `thumb_px` |
+|---|---|---|---|---|---|---|
+| 0 | 30 | 16 | 72 | 34 | 8 | 256 |
+| 1 (default) | 38 | 16 | 96 | 34 | 12 | 256 |
+| 2 | 44 | 24 | 128 | 34 | 12 | 256 |
+| 3 | 52 | 32 | 160 | 34 | 16 | 512 |
+| 4 | 64 | 48 | 224 | 34 | 16 | 512 |
+
+`thumb_px` is the size in pixels of the thumbnail to request. The other columns are
+layout sizes. Step 1 equals `list_row`, `icon_row`, `grid_tile`, `grid_tile_label` and
+`grid_tile_gap`.
+
+A file view may leave the normal row height (`list_row`) and row icon size (`icon_row`)
+through these steps. Only file views do. The 30 row of step 0 is for a pointer only; a
+touch list uses `sizes.list_row_touch`.
 
 #### Panel margins
 
