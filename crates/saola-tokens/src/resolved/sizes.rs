@@ -166,6 +166,11 @@ pub struct Sizes {
     /// Narrowest width of one pane in a split view. The maintainer chose the
     /// value on 2026-12-22.
     pub pane_min_width: f32,
+    /// Horizontal indent for each depth level of a tree row. It is one row
+    /// icon ([`Sizes::icon_row`]) plus [`Sizes::gap_tight`], so a child's
+    /// chevron lines up under its parent's icon. Depth shows by this indent
+    /// only, never by color. The maintainer chose the value on 2026-12-22.
+    pub tree_indent: f32,
     /// Height of the compact clock pill inside the ledger bar.
     pub panel_pill_clock: f32,
     /// Top margin of the panel from the screen edge, in both panel styles.
@@ -360,6 +365,7 @@ pub const SIZES: Sizes = Sizes {
     tab_max_width: 240.0,
     split_handle: 8.0,
     pane_min_width: 240.0,
+    tree_indent: 20.0,
     panel_pill_clock: 32.0,
     panel_margin_ledger_top: 18.0,
     bar_element_gap: 14.0,
