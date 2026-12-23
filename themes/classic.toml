@@ -1,4 +1,4 @@
-# Saola theme file, schema 2. Classic is Saola v1: ink shell, ivory windows,
+# Midgard theme file, schema 2. Classic is Saola v1: ink shell, ivory windows,
 # one terracotta accent. Values come from v1 (`Theme::saola()` as of
 # saola-tokens 0.10) and spec section 4.3; where the spec changed a v1 value,
 # the line says so.

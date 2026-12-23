@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
 members = [
-  "crates/saola-tokens",
-  "crates/saola-theme",
+  "crates/midgard-theme",
+  "crates/libmidgard",
 ]
 
 [workspace.package]
@@ -14,13 +14,13 @@ toml = "0.9"
 thiserror = "2"
 # "svg" and "canvas" are lib features (not left to consumers like the
 # renderer choice): the shared icon module embeds and draws SVG assets
-# (`iced::widget::svg` only exists with "svg" on), and `saola_theme::canvas`
-# (the selection-chrome token bridge) and `saola_theme::indeterminate` (the
+# (`iced::widget::svg` only exists with "svg" on), and `midgard::canvas`
+# (the selection-chrome token bridge) and `midgard::indeterminate` (the
 # §7 indeterminate progress rule's `canvas::Program`) are frame drawing that
 # needs the "canvas" widget API. "advanced" exposes `iced::advanced` for
-# `saola_theme::marquee`'s custom `Widget` impl (the §5 sweep needs the
+# `midgard::marquee`'s custom `Widget` impl (the §5 sweep needs the
 # renderer's own paragraph measurement — `Plain<Paragraph>` — which iced
-# gates behind it). "image-without-codecs" exists for `saola_theme::avatar`:
+# gates behind it). "image-without-codecs" exists for `midgard::avatar`:
 # it enables the `image` *widget* (the photo arm draws through it) while
 # deliberately leaving image *decoding* out — decoding stays with consumers,
 # who must hand this crate a pre-decoded `Handle::from_rgba` anyway (the

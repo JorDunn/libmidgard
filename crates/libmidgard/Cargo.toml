@@ -1,0 +1,76 @@
+[package]
+name = "libmidgard"
+version = "0.20.1"
+edition = "2021"
+license.workspace = true
+
+[lib]
+# The package is `libmidgard`; apps import it as `midgard`.
+name = "midgard"
+
+[features]
+# Off by default. Adds `midgard::live` (spec section 5): the watcher over
+# the theme selection and the system appearance, the iced `Subscription` over
+# it, and the system `color-scheme` write. An app without a session bus can
+# still use it with `WatchOptions { portal: false, .. }`. The crates it turns
+# on are allowed in the `live` code only (CLAUDE.md, Boundaries).
+#
+# `iced/tokio`: `live` turns on zbus's `tokio` feature, which then holds for
+# the whole build. The `linux-theme-detection` feature of iced and of
+# iced_layershell (on by default in both) reads the color scheme over zbus at
+# start, so iced must run on Tokio too, or the app panics with "there is no
+# reactor running".
+live = ["dep:zbus", "dep:inotify", "dep:tokio", "dep:futures-core", "iced/tokio"]
+
+[dependencies]
+midgard-theme = { path = "../midgard-theme", version = "0.10.0" }
+iced = { workspace = true }
+# The next four are optional and belong to `live` only. The set is the one the
+# owner approved in the v2 spec (section 5.1). zbus drops its default async-io
+# runtime and runs on tokio, as saola-panel does.
+zbus = { version = "5", default-features = false, features = ["tokio"], optional = true }
+# `stream` adapts the inotify fd through tokio's AsyncFd.
+inotify = { version = "0.11", default-features = false, features = ["stream"], optional = true }
+# `rt` builds the watcher's own single-thread runtime, `net` and `time` give it
+# an I/O reactor and the debounce timer, `sync` carries events between tasks
+# and out to the consumer's stream.
+tokio = { version = "1", features = ["rt", "net", "time", "sync"], optional = true }
+futures-core = { version = "0.3", optional = true }
+# unicode-width (2026-08-10): `overflow::truncate`'s budget is width units,
+# not `char`s — a full-width CJK glyph is ~1.0 em against ~0.55 em for
+# average Latin, so a character cap renders ~2x too wide on CJK (measured in
+# saola-files: ~145 px of text in a 96 px grid tile). This crate is the
+# unicode-rs org's UAX #11 East Asian Width table: `no_std`, zero transitive
+# dependencies, and already in the lock file as a transitive dependency of
+# iced's text stack, so it adds no new build.
+# Alternatives considered: (a) a hand-rolled EAW table — the ranges are
+# large and move with every Unicode release, i.e. standing maintenance debt
+# for data someone else already maintains; (b) measuring with the renderer,
+# which is exact but needs a custom `Widget` (iced cannot measure text from
+# `view()`) — `marquee`'s whole machinery, for what the style guide
+# deliberately specs as an approximate, human-reasonable knob.
+# Deliberately NOT in midgard-theme: that crate's dependency tree is
+# constrained to serde/toml/thiserror (CLAUDE.md; `cargo tree` is the proof).
+unicode-width = "0.2"
+
+[dev-dependencies]
+# `fira-sans` embeds a face in iced, so layout tests that measure text do not
+# depend on the fonts of the machine.
+iced = { version = "0.14", features = ["debug", "fira-sans"] }
+# This crate itself, with `live` on: the gallery follows the theme and writes
+# the color scheme, so the plain `cargo run --example gallery` must have it,
+# and `cargo test` and `clippy --all-targets` then cover the `live` code. No
+# `version`, so `cargo package` drops the line from the published manifest;
+# an app never sees a dev-dependency. The build without `live` is checked
+# separately (CI, `cargo clippy -p libmidgard`).
+libmidgard = { path = ".", features = ["live"] }
+# Not a new crate: `p2p` lets a test serve a fake session bus (a zbus server
+# connection on a private socket) with a fake dconf writer on it.
+zbus = { version = "5", default-features = false, features = ["tokio", "p2p"] }
+
+# Run the gallery's unit tests (`examples/gallery/main.rs` and
+# `appearance.rs`) in `cargo test`.
+[[example]]
+name = "gallery"
+path = "examples/gallery/main.rs"
+test = true

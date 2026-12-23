@@ -1,4 +1,4 @@
-# Saola theme file, schema 2. The schema number changes only for a breaking
+# Midgard theme file, schema 2. The schema number changes only for a breaking
 # change to this format (section 2.5).
 schema = 2
 id = "index"                     # must match the file stem
@@ -89,7 +89,7 @@ c2 = "@sage"
 c3 = "@blue"
 
 [grounds.light.scrim]
-tint = "@white"                  # every scrim is this color at Saola's alpha ladder
+tint = "@white"                  # every scrim is this color at Midgard's alpha ladder
 # per-scrim alpha overrides are allowed, e.g. lock_awake = 0.62
 lock_rest = [0.40, 0.40, 0.40]   # (proposed) so the clock clears 3:1 on a black wallpaper (section 4.4)
 
@@ -225,7 +225,7 @@ family = "ui"
 size = 13.5
 weight = 500
 
-[type.bar]         # panel and bar text; Saola floor is 13 px
+[type.bar]         # panel and bar text; Midgard floor is 13 px
 family = "ui"
 size = 13
 weight = 500
@@ -276,7 +276,7 @@ inset = 0          # inset panels
 card = 0           # notification cards
 popover = 0
 popover_wide = 0
-window = 0         # Saola-drawn window corners and niri's corner radius
+window = 0         # Midgard-drawn window corners and niri's corner radius
 selection = 0      # capture selection rectangle
 indicator = 999    # status dots and category dots stay round
 avatar = 2
@@ -284,15 +284,15 @@ avatar = 2
 [geometry.stroke]
 hairline = 1
 rule_strong = 1
-ring = 2           # focus ring width; Saola floor is 2
+ring = 2           # focus ring width; Midgard floor is 2
 ring_offset = 2    # positive = drawn outside the widget with a gap (site: outline-offset 3px)
-window_border = 2  # niri focus border; Saola floor is 2 (it is the focus indicator)
+window_border = 2  # niri focus border; Midgard floor is 2 (it is the focus indicator)
 control_border = 1 # buttons at rest get a hairline outline in Index
 checkbox_border = 1
 icon = 1.5         # Lucide stroke width, as on the site
 
 # ----------------------------------------------------------------- motion --
-# Only the themeable part. Saola fixes what may animate and the behaviour
+# Only the themeable part. Midgard fixes what may animate and the behaviour
 # timings (section 3.5).
 [motion]
 hover = { duration = 120, easing = "ease-out" }                   # (proposed)
