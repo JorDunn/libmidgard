@@ -98,7 +98,7 @@ impl Default for Terminal {
             cursor: Color::rgb(0xFF, 0xFF, 0xF0),
             cursor_text: Color::rgb(0x0C, 0x0A, 0x00),
             // Terracotta at 30% — exporters targeting formats without alpha
-            // (Alacritty) pre-composite this over `background` with
+            // (Alacritty, Ghostty) pre-composite this over `background` with
             // `Color::over`.
             selection: Color::rgba(0xC6, 0x71, 0x39, 77), // 0.30
             normal: AnsiColors::default(),

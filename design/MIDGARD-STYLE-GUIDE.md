@@ -1128,7 +1128,8 @@ follow. The code that changes `mode` saves `theme.toml` and then calls
 never writes. GTK 4 and Qt 6.5 or later follow only with the GTK or GNOME portal backend
 (`xdg-desktop-portal-gtk` or `xdg-desktop-portal-gnome`). GTK 3 apps do not follow.
 
-`midgard-theme export alacritty` takes `--theme` and `--mode` and prints the terminal colors.
+`midgard-theme export alacritty` and `midgard-theme export ghostty` take `--theme` and
+`--mode` and print the terminal colors.
 
 #### `panel.toml`
 
@@ -1423,9 +1424,9 @@ Both themes use a line height of 1.25.
 ### A. Terminal palettes
 
 Each theme has one palette per mode. The terminal selection is translucent; the
-Alacritty exporter composites it over the background. Classic keeps terracotta out of
-the sixteen ANSI slots: if it were "red", every listing would shout the accent. Slot 1
-is a warm brick.
+Alacritty and Ghostty exporters composite it over the background. Classic keeps
+terracotta out of the sixteen ANSI slots: if it were "red", every listing would shout
+the accent. Slot 1 is a warm brick.
 
 #### Index light
 

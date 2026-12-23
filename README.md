@@ -59,7 +59,8 @@ the system color scheme. The gallery restyles when the file or the system settin
 
 - **`midgard-theme`**: the design tokens and theme files as pure data (serde and TOML, no
   GUI dependencies). It also holds the exporters: `midgard-theme export alacritty` prints an
-  Alacritty `colors.*` config for a theme and mode.
+  Alacritty `colors.*` config for a theme and mode, and `midgard-theme export ghostty`
+  prints a [Ghostty theme file](#ghostty-colors).
 - **`libmidgard`**: style helpers for [iced](https://iced.rs) 0.14. This is what Midgard
   apps import. Its `live` feature watches `theme.toml`, the active theme file and the
   system appearance, hands out resolved themes, and writes the system color scheme.
@@ -92,6 +93,27 @@ and follow `live::subscription()`. The app then restyles without a restart. `liv
 turns on iced's `tokio` feature, so iced's default executor is the Tokio one. An app that
 sets its own executor has to use a Tokio one.
 
+## Ghostty colors
+
+Save the light and the dark colors of your theme as two Ghostty themes:
+
+```bash
+mkdir -p ~/.config/ghostty/themes
+midgard-theme export ghostty --mode light > ~/.config/ghostty/themes/midgard-light
+midgard-theme export ghostty --mode dark > ~/.config/ghostty/themes/midgard-dark
+```
+
+Then select both in your Ghostty config:
+
+```
+theme = light:midgard-light,dark:midgard-dark
+```
+
+Ghostty now follows the system light and dark setting by itself. When you change the
+desktop theme, run the two export commands again and reload Ghostty's config
+(`ctrl+shift+,` on Linux). On Linux, `window-theme = ghostty` also colors Ghostty's own
+title bar from the terminal colors.
+
 ## Coming from 0.x
 
 The desktop was called Saola up to 0.x and is now called Midgard. Nothing reads the old
@@ -105,6 +127,7 @@ names, so change all of these:
 | package `saola-tokens`, `saola_tokens` | package `midgard-theme`, `midgard_theme` |
 | `~/.config/saola/` | `~/.config/midgard/` |
 | `SAOLA_CONFIG_DIR` | `MIDGARD_CONFIG_DIR` |
+| command `saola-export-alacritty` | `midgard-theme export alacritty` |
 
 Move your settings folder yourself. The data and system folders follow the same pattern,
 for example `/usr/share/midgard/themes`. The API also changed in 2.0: the

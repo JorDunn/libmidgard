@@ -29,6 +29,7 @@ fn text(bytes: &[u8]) -> &str {
 }
 
 const USAGE_LINE: &str = "Usage: midgard-theme export alacritty [--theme <id>]";
+const GHOSTTY_LINE: &str = "midgard-theme export ghostty [--theme <id>]";
 
 #[test]
 fn export_alacritty_prints_the_config() {
@@ -49,6 +50,48 @@ fn export_alacritty_prints_the_config() {
         include_str!("fixtures/alacritty/classic-dark.toml")
     );
     assert_eq!(text(&out.stderr), "");
+}
+
+#[test]
+fn export_ghostty_prints_the_theme_file() {
+    let out = midgard_theme(
+        "export-ghostty",
+        &["export", "ghostty", "--theme", "classic", "--mode", "dark"],
+    );
+    assert!(out.status.success());
+    assert_eq!(
+        text(&out.stdout),
+        include_str!("fixtures/ghostty/classic-dark")
+    );
+    assert_eq!(text(&out.stderr), "");
+}
+
+#[test]
+fn the_top_level_usage_lists_both_exporters() {
+    for args in [&["--help"][..], &["-h"], &["export", "--help"]] {
+        let out = midgard_theme("top", args);
+        assert!(out.status.success(), "{args:?}");
+        let stdout = text(&out.stdout);
+        assert!(stdout.starts_with(USAGE_LINE), "{args:?}: {stdout}");
+        assert!(stdout.contains(GHOSTTY_LINE), "{args:?}: {stdout}");
+    }
+}
+
+#[test]
+fn each_exporter_names_its_own_command() {
+    for (name, other) in [("alacritty", "ghostty"), ("ghostty", "alacritty")] {
+        let usage = format!("Usage: midgard-theme export {name} [--theme <id>]");
+        let out = midgard_theme("own-help", &["export", name, "--help"]);
+        assert!(out.status.success(), "{name}");
+        assert!(text(&out.stdout).starts_with(&usage), "{name}");
+        assert!(!text(&out.stdout).contains(other), "{name}");
+
+        let out = midgard_theme("own-error", &["export", name, "--mode", "sepia"]);
+        assert!(!out.status.success(), "{name}");
+        assert_eq!(text(&out.stdout), "", "{name}");
+        assert!(text(&out.stderr).contains(&usage), "{name}");
+        assert!(!text(&out.stderr).contains(other), "{name}");
+    }
 }
 
 #[test]

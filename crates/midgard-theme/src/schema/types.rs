@@ -374,7 +374,7 @@ pub struct Motifs {
     pub label_case: Option<Case>,
 }
 
-/// `[terminals.<name>]`: a terminal palette for the Alacritty exporter.
+/// `[terminals.<name>]`: a terminal palette for the terminal exporters.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Terminal {
     pub background: Option<Color>,
