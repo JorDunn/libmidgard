@@ -32,7 +32,7 @@ use saola_theme::canvas::SelectionChrome;
 use saola_theme::indeterminate::indeterminate_rule;
 use saola_theme::marquee::marquee;
 use saola_theme::style::container::{DashState, ScrimKind, SessionStatus};
-use saola_theme::widget::{Emphasis, TabSpec};
+use saola_theme::widget::{Disclosure, DisclosureRow, Emphasis, TabSpec};
 use saola_theme::{
     avatar, chrome, convert, icon, motion, style, widget, Chrome, ColorExt, Icon, Theme,
 };
@@ -58,6 +58,20 @@ const SPLIT_RIGHT: &[(Icon, &str, &str)] = &[
     (Icon::File, "river.jpg", "3.4 MB"),
     (Icon::File, "map.svg", "88 KB"),
 ];
+
+/// The rows of the tree specimen, in order: depth, name, and whether the row
+/// holds the rows below it that are deeper.
+const TREE: &[(u16, &str, bool)] = &[
+    (0, "Home", true),
+    (1, "Projects", true),
+    (2, "saola-theme", false),
+    (2, "notes-from-the-long-meeting-about-everything.md", false),
+    (1, "Pictures", true),
+    (2, "Holiday", false),
+    (0, "Trash", false),
+];
+/// The row of [`TREE`] that shows the keyboard cursor.
+const TREE_CURSOR: usize = 3;
 
 /// One `Id` per chrome specimen, so "clear" refocuses the field that was
 /// clicked rather than whichever shares the id.
@@ -167,6 +181,10 @@ enum Message {
     /// `theme.toml`, the active theme file or the system colour scheme
     /// changed (or was refused).
     Appearance(saola_appearance::AppearanceEvent),
+    /// A chevron of the tree specimen was pressed.
+    TreeToggled(usize),
+    /// A row of the tree specimen was pressed.
+    TreeSelected(usize),
 }
 
 struct Gallery {
@@ -198,6 +216,9 @@ struct Gallery {
     view_selected: usize,
     /// The open tab of the tab bar specimens.
     tab_selected: usize,
+    /// The folded and the selected rows of the tree specimens.
+    tree_folded: Vec<usize>,
+    tree_selected: usize,
     /// The panes of the split view specimens, and the one with the focus.
     split: pane_grid::State<&'static [(Icon, &'static str, &'static str)]>,
     split_focused: pane_grid::Pane,
@@ -250,6 +271,8 @@ impl Gallery {
             segment_selected: 0,
             view_selected: 0,
             tab_selected: 0,
+            tree_folded: vec![4],
+            tree_selected: 2,
             split,
             split_focused: left,
             combo_box_state: combo_box::State::new(PICK_LIST_OPTIONS.to_vec()),
@@ -287,6 +310,15 @@ impl Gallery {
             Message::SegmentSelected(index) => self.segment_selected = index,
             Message::ViewSelected(index) => self.view_selected = index,
             Message::TabSelected(index) => self.tab_selected = index,
+            Message::TreeToggled(index) => {
+                match self.tree_folded.iter().position(|i| *i == index) {
+                    Some(at) => {
+                        self.tree_folded.remove(at);
+                    }
+                    None => self.tree_folded.push(index),
+                }
+            }
+            Message::TreeSelected(index) => self.tree_selected = index,
             Message::PaneFocused(pane) => self.split_focused = pane,
             Message::SplitResized(event) => self.split.resize(event.split, event.ratio),
             Message::ThemePicked(id) => {
@@ -508,6 +540,9 @@ impl Gallery {
                 text("Rows, tiles & menus").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.rows_column(primary)),
                 self.labeled_surface_row(secondary, self.rows_column(secondary)),
+                text("Tree").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(primary, self.tree_column(primary)),
+                self.labeled_surface_row(secondary, self.tree_column(secondary)),
                 text("Bar row").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.bar_row_specimen(primary)),
                 self.labeled_surface_row(secondary, self.bar_row_specimen(secondary)),
@@ -1834,6 +1869,56 @@ impl Gallery {
         )
         .padding(t.sizes.notification_centre_padding)
         .into()
+    }
+
+    /// `widget::disclosure_row`: a three-level tree with expanded, collapsed
+    /// and leaf rows, one selected and one with the keyboard cursor's ring.
+    /// The chevrons fold, and a press on a row selects it.
+    fn tree_column(&self, s: Chrome) -> Element<'_, Message> {
+        let t = &self.theme;
+        let g = t.ground(s);
+        let mut tree = column![].spacing(t.sizes.gap_tight);
+        // The depth of the folded row whose rows are being left out.
+        let mut hidden = None;
+        for (index, &(depth, name, folder)) in TREE.iter().enumerate() {
+            if hidden.is_some_and(|above| depth > above) {
+                continue;
+            }
+            let folded = self.tree_folded.contains(&index);
+            hidden = folded.then_some(depth);
+            let (disclosure, glyph) = match (folder, folded) {
+                (false, _) if name == "Trash" => (Disclosure::Leaf, Icon::Trash2),
+                (false, _) => (Disclosure::Leaf, Icon::File),
+                (true, true) => (Disclosure::Collapsed, Icon::Folder),
+                (true, false) => (Disclosure::Expanded, Icon::FolderOpen),
+            };
+            let selected = index == self.tree_selected;
+            let tint = if selected {
+                g.interaction.on_selection
+            } else {
+                g.text.primary
+            };
+            let content = row![
+                icon(t, glyph, t.sizes.icon_row, tint.into_iced()),
+                text(name)
+                    .font(convert::ui_font(t))
+                    .size(t.typography.role(TypeRole::Body).size)
+                    .wrapping(text::Wrapping::None),
+            ]
+            .spacing(t.sizes.pill_gap)
+            .align_y(iced::Center);
+            let spec = DisclosureRow {
+                depth,
+                disclosure,
+                selected,
+                focused: index == TREE_CURSOR,
+                height: t.sizes.list_row,
+                on_toggle: Some(Message::TreeToggled(index)),
+                on_press: Some(Message::TreeSelected(index)),
+            };
+            tree = tree.push(widget::disclosure_row(t, s, spec, content));
+        }
+        container(tree).width(300).into()
     }
 
     /// The file-manager kit: `button::list_row` rest/selected/focused side

@@ -454,8 +454,8 @@ chose the two sizes on 2026-12-22.
 
 A tree row is indented `tree_indent` for each level of depth: one row icon (`icon_row`)
 plus `gap_tight`, so a child's chevron lines up under its parent's icon. Depth shows by
-indent only, never by color. The maintainer chose the value on 2026-12-22. `saola-theme`
-does not do this yet: it has the size, but no tree row.
+indent only, never by color. The maintainer chose the value on 2026-12-22. See
+[tree rows](#tree-rows).
 
 The notification centre's side padding is `island_gap`: the centre is two island gaps
 wider than a card. The gap reserved below the panel equals its top margin, so tiled
@@ -741,6 +741,37 @@ selected, including its metadata (`button::list_row`). In a pane of a
 (`button::menu_row`, `widget::menu_row`). Breadcrumbs are `widget::breadcrumb`. A list
 with nothing to show uses `widget::empty_state` or `widget::empty_state_row`.
 
+#### Tree rows
+
+A tree row is a list row with an indent and a chevron (`widget::disclosure_row`). It
+takes the list row's states, the selection and the cursor ring included. The app sets its
+height: `list_row`, the `list_row` of a [zoom step](#zoom-steps), or `list_row_touch`.
+The chevron stays `icon_row` and the indent `tree_indent` at every height.
+
+From the left: the left padding of `PADDINGS.strip`, the
+[indent](#5-layout-sizes), the chevron, `gap_tight`, then the content. Content that
+starts with an icon, of any size, puts a child's chevron under the left edge of its
+parent's icon. The name follows the icon at `pill_gap`, as in other rows.
+
+The chevron points right on a folded row and down on an open one. A row with nothing
+under it has no chevron and keeps its space. The chevron is `text.secondary`, and
+`on_selection` on a selected row. In a pane of a [split view](#split-view) without the
+keyboard focus, the chevron of a selected row is the undimmed `text.primary` instead.
+
+Pressing the chevron folds or opens the row and does not select it. Its press area is the
+full row height, from the left padding to the content: 30 wide, under the
+[touch minimum](#touch). Under the pointer it takes a fill at `radius.control`: a square
+`gap_tight` wider than the glyph on every side, clear of the ring and the row's corners.
+The fill is `fill.default` on hover and `fill.strong` when pressed. On a selected row it
+is `on_selection` at 0.12 and 0.22, and in an unfocused pane `text.primary` at the same
+two steps.
+
+Depth shows by the indent only. The fill and the ring span the whole row. A name that
+does not fit is clipped, and never widens the row. The indent stops growing where it
+would squeeze the chevron: in a row 200 wide that is past depth 8. In a
+[split view](#split-view), take the row from the pane's theme
+(`PaneTheme::disclosure_row`).
+
 #### Tab bar
 
 A window's tab bar sits under its header. It is a row of tabs `gap_tight` apart, then a
@@ -810,7 +841,7 @@ There can be one selected row or tile in each pane:
 
 So the selected row of the focused pane is the only strong color in the window, and it
 shows which file the keyboard acts on. Style the rows with the pane's own theme
-(`PaneTheme::list_row`, `selection_tile` and `selected_text`). The keyboard cursor, which
+(`PaneTheme::list_row`, `disclosure_row`, `selection_tile` and `selected_text`). The keyboard cursor, which
 is the [ring](#focus) on one row, shows in the focused pane only.
 
 A window needs a minimum width that holds its panes and their dividers. iced does not

@@ -38,10 +38,13 @@
 //! Text roles (pre-sized, pre-fonted, pre-colored `Text` constructors) live
 //! in the [`text`] submodule.
 
+mod disclosure_row;
 mod split_view;
 mod tab_bar;
 pub mod text;
 
+pub(crate) use disclosure_row::build as disclosure_row_with;
+pub use disclosure_row::{disclosure_row, Disclosure, DisclosureRow};
 pub use split_view::split_view;
 pub use tab_bar::{tab_bar, TabSpec};
 
@@ -1311,12 +1314,11 @@ fn search_field_inner<'a, M: Clone + 'a>(
 /// with a selected/focused identity, so `selected`/`focused` are both
 /// `false`.
 ///
-/// There is no `Icon::ChevronDown` asset — only [`Icon::ChevronRight`] — so
-/// the flip is a `Svg::rotation` (`iced_widget::svg::Svg::rotation`,
-/// `Rotation::Floating` via its `From<f32>` impl) rather than a second
-/// glyph: `0.0` collapsed (pointing at the group, closed), a quarter turn
-/// clockwise when expanded (pointing down at the revealed rows). Floating
-/// rotation keeps the glyph's own layout box unrotated, so it doesn't
+/// The flip is a `Svg::rotation` (`iced_widget::svg::Svg::rotation`,
+/// `Rotation::Floating` via its `From<f32>` impl) of [`Icon::ChevronRight`]
+/// rather than a swap to [`Icon::ChevronDown`]: `0.0` collapsed (pointing at
+/// the group, closed), a quarter turn clockwise when expanded (pointing down
+/// at the revealed rows). Floating rotation keeps the glyph's own layout box unrotated, so it doesn't
 /// nudge the row's height or the chip's position as it turns.
 ///
 /// The notification centre lives on the shell (style guide §7), so
