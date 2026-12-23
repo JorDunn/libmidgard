@@ -60,8 +60,9 @@ the system color scheme. The gallery restyles when the file or the system settin
 - **`midgard-theme`**: the design tokens and theme files as pure data (serde and TOML, no
   GUI dependencies). It also holds the exporters: `midgard-theme export alacritty` prints an
   Alacritty `colors.*` config for a theme and mode, `midgard-theme export ghostty`
-  prints a [Ghostty theme file](#ghostty-colors), and `midgard-theme export niri` prints
-  the [window look for niri](#niri).
+  prints a [Ghostty theme file](#ghostty-colors), `midgard-theme export niri` prints
+  the [window look for niri](#niri), and `midgard-theme export oh-my-posh` prints a
+  [shell prompt and a Claude Code status line](#shell-prompt-and-claude-code-status-line).
 - **`libmidgard`**: style helpers for [iced](https://iced.rs) 0.14. This is what Midgard
   apps import. Its `live` feature watches `theme.toml`, the active theme file and the
   system appearance, hands out resolved themes, and writes the system color scheme.
@@ -154,6 +155,112 @@ wallpaper stay yours.
 
 niri does not follow the system light and dark setting. After you change the theme or the
 mode, run the export again. niri sees the new file and reloads by itself.
+
+## Shell prompt and Claude Code status line
+
+[oh-my-posh](https://ohmyposh.dev) can draw your shell prompt and the Claude Code status
+line in your terminal's colors. Save both configs:
+
+```bash
+mkdir -p ~/.config/oh-my-posh
+midgard-theme export oh-my-posh > ~/.config/oh-my-posh/midgard.toml
+midgard-theme export oh-my-posh --layout claude > ~/.config/oh-my-posh/midgard-claude.toml
+```
+
+Then add one line to your shell's config:
+
+```bash
+# ~/.zshrc
+eval "$(oh-my-posh init zsh --config ~/.config/oh-my-posh/midgard.toml)"
+
+# ~/.bashrc
+eval "$(oh-my-posh init bash --config ~/.config/oh-my-posh/midgard.toml)"
+
+# ~/.config/fish/config.fish
+oh-my-posh init fish --config ~/.config/oh-my-posh/midgard.toml | source
+```
+
+bash shows the right side of the prompt (exit code, tool versions, duration and time)
+only with [ble.sh](https://github.com/akinomyoga/ble.sh).
+
+For the status line, add this to `~/.claude/settings.json`:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "oh-my-posh claude --max-columns-less 4 --config ~/.config/oh-my-posh/midgard-claude.toml"
+  }
+}
+```
+
+Claude Code keeps 4 columns of the line for itself, so `--max-columns-less 4` stops it
+from cutting off the end. When the line does not fit, the repository part on the right is
+hidden.
+
+The configs name only the terminal's colors, so there is no `--mode`: light and dark come
+from the terminal, for example from the [Ghostty themes](#ghostty-colors) above. The
+theme decides the shape of the prompt's blocks, rounded or square. After you change the
+theme, run the export commands again. The status line uses the new file at its next
+update. A shell that is already running keeps the old prompt, so open a new one.
+
+Both use [Nerd Font](https://www.nerdfonts.com) glyphs, so set your terminal to such a
+font. The bare Linux console has no such font. To keep its plain prompt, run the init
+line only elsewhere:
+
+```bash
+[ "$TERM" != linux ] && eval "$(oh-my-posh init zsh --config ~/.config/oh-my-posh/midgard.toml)"
+```
+
+In fish:
+
+```fish
+test "$TERM" != linux; and oh-my-posh init fish --config ~/.config/oh-my-posh/midgard.toml | source
+```
+
+### Your own changes
+
+The next export replaces both files, so keep your changes in a file of your own that
+builds on one of them. Save this as `~/.config/oh-my-posh/mine.toml` and use it in the
+init line in place of `midgard.toml`:
+
+```toml
+version = 4
+extends = "midgard.toml"
+
+[[blocks]]
+type = "rprompt"
+
+# Change a segment: give its type, and only the keys that differ.
+[[blocks.segments]]
+type = "time"
+options = { time_format = "15:04:05" }
+
+# Add a segment. It goes after the others in its block.
+[[blocks.segments]]
+type = "shell"
+style = "plain"
+foreground = "magenta"
+template = " {{ .Name }}"
+```
+
+A block is found by its `type` and `alignment`, a segment by its `alias` or else its
+`type`. If you add several segments to one block, their order is not fixed. The status
+line's segments have the aliases `model`, `context`, `five-hour` and `seven-day`:
+
+```toml
+version = 4
+extends = "midgard-claude.toml"
+
+[[blocks]]
+type = "prompt"
+alignment = "left"
+
+[[blocks.segments]]
+type = "claude"
+alias = "model"
+template = "<cyan>{{ .Model.DisplayName }}</>"
+```
 
 ## Coming from 0.x
 

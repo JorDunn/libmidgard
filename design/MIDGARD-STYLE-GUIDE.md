@@ -1157,6 +1157,10 @@ never writes. GTK 4 and Qt 6.5 or later follow only with the GTK or GNOME portal
 `midgard-theme export alacritty` and `midgard-theme export ghostty` take `--theme` and
 `--mode` and print the terminal colors. `midgard-theme export niri` takes the same flags
 and prints the [niri look](#niri).
+`midgard-theme export oh-my-posh` takes `--theme` and `--layout` and prints a shell prompt
+or a Claude Code status line. Both name the terminal's colors, so they have no `--mode`.
+The theme gives only the shape of the prompt's blocks: rounded where `radius.control` makes
+a control a pill, square otherwise.
 
 #### `panel.toml`
 
