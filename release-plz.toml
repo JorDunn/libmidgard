@@ -4,8 +4,9 @@
 [workspace]
 # Consumed as a git dependency; not published to crates.io (yet).
 publish = false
-# Pre-1.0, `feat:` bumps the minor (0.1 -> 0.2), not the patch — consumers pin
-# minor versions of the theme, so additive API belongs in a minor release.
+# Additive API belongs in a minor release, never a patch: consumers pin release
+# tags. Without this, a `feat:` before 1.0 (the 0.x hotfix lane) bumps only the
+# patch. From 1.0 on it changes nothing.
 features_always_increment_minor = true
 # Determine the current released version from git tags, not crates.io — these
 # crates aren't published there, so registry-based detection always concluded
