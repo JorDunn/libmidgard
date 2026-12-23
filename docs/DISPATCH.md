@@ -1,6 +1,6 @@
 # Dispatch
 
-Repo-specific settings for running the board on saola-theme. The loop, the
+Repo-specific settings for running the board on libmidgard. The loop, the
 task and release lifecycle, the ready queue and concurrency belong to the
 github-orchestrator, github-issues and github-pullrequests skills; this file
 holds only the facts that differ per repo.
@@ -9,10 +9,10 @@ holds only the facts that differ per repo.
 
 -   Owner: JorDunn
 -   Project: 2
--   Repo: JorDunn/saola-theme
+-   Repo: JorDunn/libmidgard
 
 The "Saola" user Project (<https://github.com/users/JorDunn/projects/2>)
-spans several Saola repos. Never create a second project. The owner is a
+spans several Midgard repos. Never create a second project. The owner is a
 personal account in legacy mode: epics and bugs are the `epic` and `bug`
 labels, not issue types.
 
@@ -29,24 +29,24 @@ labels, not issue types.
 ```bash
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo clippy -p saola-theme -- -D warnings   # the library without the `live` feature
+cargo clippy -p libmidgard -- -D warnings   # the library without the `live` feature
 cargo test --workspace
-cargo build -p saola-theme --example gallery
-cargo tree -p saola-tokens -e normal   # must show only serde, toml and thiserror
+cargo build -p libmidgard --example gallery
+cargo tree -p midgard-theme -e normal   # must show only serde, toml and thiserror
 ```
 
 ## Labels
 
 | Label          | Meaning                                                                                   |
 | -------------- | ----------------------------------------------------------------------------------------- |
-| `lock:tokens`  | Changes a token struct, `Theme::saola()` or a `themes/*.toml` file.                     |
+| `lock:tokens`  | Changes a token struct or a `themes/*.toml` file.                                         |
 | `lock:icons`   | Changes the `Icon` enum or its assets.                                                    |
-| `area:tokens`  | Token structs, `Theme::saola()`, TOML I/O. Informational.                                 |
+| `area:tokens`  | Token structs, TOML I/O. Informational.                                                   |
 | `area:style`   | iced style helpers and widgets. Informational.                                            |
 | `area:icons`   | `Icon` enum and glyph assets. Informational.                                              |
 | `area:gallery` | Gallery example and specimens. Informational.                                             |
 | `area:docs`    | Documentation and style guide. Informational.                                             |
-| `area:export`  | Exporters (`saola_tokens::export`). Informational.                                        |
+| `area:export`  | Exporters (`midgard_theme::export`). Informational.                                       |
 | `area:ci`      | CI, release rig, repo workflow. Informational.                                            |
 
 Two branches that each add a token touch the same token structs and the
@@ -56,7 +56,7 @@ same `themes/*.toml` files, so they conflict. That is what
 ## Needs human
 
 -   a fourth colour, or any new style-guide exception;
--   a new dependency in any crate, and any GUI dependency in `saola-tokens`;
+-   a new dependency in any crate, and any GUI dependency in `midgard-theme`;
 -   any change to the "Design language" or "Boundaries" sections of
     `CLAUDE.md`.
 -   content: a token value with no design source.
@@ -115,7 +115,7 @@ this lane by hand; the board loop never dispatches it.
     (#67); until then release triggers open nothing and changes collect on
     `dev`. After 2.0 ships the hold ends and the normal `dev` → `main` flow
     applies. The hotfix lane (Procedures) stays available either way.
--   Consumers pin saola-theme by release tag, so a change reaches them when
+-   Consumers pin libmidgard by release tag, so a change reaches them when
     its tag exists. `theme-request` issues close at merge (`Closes #n`). A
     request a consumer needs before 2.0 goes through the hotfix lane, since
     a merge into `dev` does not ship until 2.0.
@@ -126,7 +126,9 @@ this lane by hand; the board loop never dispatches it.
 -   release-plz runs `cargo package --workspace` at the last tag, so every
     workspace path dependency must carry a `version` next to its `path`. A
     path-only dependency poisons the next tag and breaks every later
-    release-pr run (commit 957ee68).
+    release-pr run (commit 957ee68). The one exception is `libmidgard`'s
+    dev-dependency on itself, which deliberately has no `version`: cargo
+    drops it from the packaged manifest.
 -   The release sequence: Jordan merges the `dev` → `main` release PR with a
     merge commit. Each push to `main` then makes release-plz open or update
     its `chore: release` PR on `main` (per-crate version bumps and

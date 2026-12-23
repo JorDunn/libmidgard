@@ -1,8 +1,8 @@
-# saola-theme
+# libmidgard
 
-The design system for **Saola**, a Linux desktop environment written in Rust.
+The design system for **Midgard**, a Linux desktop environment written in Rust.
 
-This is the one place the Saola look is defined. The panel, greeter, launcher, and
+This is the one place the Midgard look is defined. The panel, greeter, launcher, and
 notifications all pull their colors, typography, shapes, and widget styles from here —
 so the whole desktop stays a single coherent thing instead of a collection of apps that
 happen to ship together.
@@ -11,7 +11,7 @@ happen to ship together.
 
 ## The look
 
-Saola's look is a theme. A theme is one TOML file. It sets the colors, the type, the
+Midgard's look is a theme. A theme is one TOML file. It sets the colors, the type, the
 shapes and the motion.
 
 - **Modes.** Every theme has a light mode and a dark mode.
@@ -29,7 +29,7 @@ Two themes are built in:
 Some things are the same in every theme: the role names, the layout sizes, what may
 animate, and a visible focus ring.
 
-You pick the theme and mode in `~/.config/saola/theme.toml`:
+You pick the theme and mode in `~/.config/midgard/theme.toml`:
 
 ```toml
 schema = 2
@@ -37,8 +37,8 @@ theme = "index"   # "index", "classic" or the id of your own theme
 mode = "auto"     # "auto", "light" or "dark"
 ```
 
-The [style guide](design/SAOLA-STYLE-GUIDE.md) holds the design rules. The
-[v2 spec](docs/saola-v2/SPEC.md) holds the technical design. The built-in themes are
+The [style guide](design/MIDGARD-STYLE-GUIDE.md) holds the design rules. The
+[v2 spec](docs/midgard-v2/SPEC.md) holds the technical design. The built-in themes are
 [`themes/index.toml`](themes/index.toml) and [`themes/classic.toml`](themes/classic.toml).
 
 ## See it
@@ -57,10 +57,10 @@ the system color scheme. The gallery restyles when the file or the system settin
 
 ## What's inside
 
-- **`saola-tokens`**: the design tokens and theme files as pure data (serde and TOML, no
-  GUI dependencies). It also holds the exporters: `saola-tokens export alacritty` prints an
+- **`midgard-theme`**: the design tokens and theme files as pure data (serde and TOML, no
+  GUI dependencies). It also holds the exporters: `midgard-theme export alacritty` prints an
   Alacritty `colors.*` config for a theme and mode.
-- **`saola-theme`**: style helpers for [iced](https://iced.rs) 0.14. This is what Saola
+- **`libmidgard`**: style helpers for [iced](https://iced.rs) 0.14. This is what Midgard
   apps import. Its `live` feature watches `theme.toml`, the active theme file and the
   system appearance, hands out resolved themes, and writes the system color scheme.
 
@@ -71,13 +71,13 @@ Pin a release tag:
 ```toml
 [dependencies]
 iced = "0.14"
-saola-theme = { git = "https://github.com/JorDunn/saola-theme", tag = "saola-theme-v2.0.0", version = "2.0.0", features = ["live"] }
+libmidgard = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.0.0", version = "2.0.0", features = ["live"] }
 ```
 
 ```rust
 use iced::widget::button;
-use saola_theme::tokens::Mode;
-use saola_theme::{style, Chrome, Theme};
+use midgard::theme::Mode;
+use midgard::{style, Chrome, Theme};
 
 let theme = Theme::index(Mode::Dark);
 let wifi: iced::widget::Button<'_, ()> =
@@ -87,15 +87,33 @@ let wifi: iced::widget::Button<'_, ()> =
 Every style helper takes the theme and the chrome context it renders in. The API docs
 cover the rest.
 
-The `live` feature adds `saola_theme::live`. Take the first theme from `live::initial()`
+The `live` feature adds `midgard::live`. Take the first theme from `live::initial()`
 and follow `live::subscription()`. The app then restyles without a restart. `live` also
 turns on iced's `tokio` feature, so iced's default executor is the Tokio one. An app that
 sets its own executor has to use a Tokio one.
 
+## Coming from 0.x
+
+The desktop was called Saola up to 0.x and is now called Midgard. Nothing reads the old
+names, so change all of these:
+
+| 0.x | 2.0 |
+|---|---|
+| package `saola-theme` | package `libmidgard` |
+| `use saola_theme::...` | `use midgard::...` |
+| `saola_theme::tokens` | `midgard::theme` |
+| package `saola-tokens`, `saola_tokens` | package `midgard-theme`, `midgard_theme` |
+| `~/.config/saola/` | `~/.config/midgard/` |
+| `SAOLA_CONFIG_DIR` | `MIDGARD_CONFIG_DIR` |
+
+Move your settings folder yourself. The data and system folders follow the same pattern,
+for example `/usr/share/midgard/themes`. The API also changed in 2.0: the
+[migration guide](docs/midgard-v2/SPEC.md#8-app-migration-guide) has the steps.
+
 ## Versions
 
-Apps pin a release tag and move it when they choose. From 2.0, `saola-theme` and
-`saola-tokens` follow semantic versioning: removing or renaming a role or a helper is a
+Apps pin a release tag and move it when they choose. From 2.0, `libmidgard` and
+`midgard-theme` follow semantic versioning: removing or renaming a role or a helper is a
 major release.
 
 ## License
