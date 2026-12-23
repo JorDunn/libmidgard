@@ -1,0 +1,146 @@
+# Colors are the terminal's own names, so the terminal theme decides how they
+# look. "transparent" text on a filled block takes the terminal's background
+# color. darkGray is not readable on a dark background: do not put text in it.
+
+version = 4
+final_space = true
+
+[[blocks]]
+type = "prompt"
+alignment = "left"
+
+# user, and host over SSH; red and marked for root
+[[blocks.segments]]
+type = "session"
+style = "diamond"
+leading_diamond = "@LEADING@"
+trailing_diamond = "@TRAILING@"
+foreground = "transparent"
+background = "white"
+background_templates = [
+  "{{ if .Root }}red{{ end }}",
+  "{{ if .SSHSession }}cyan{{ end }}",
+]
+template = " {{ if .Root }}\uF0E7 {{ end }}{{ .UserName }}{{ if .SSHSession }}@{{ .HostName }}{{ end }} "
+
+[[blocks.segments]]
+type = "path"
+style = "diamond"
+leading_diamond = "@LEADING@"
+trailing_diamond = "@TRAILING@"
+foreground = "transparent"
+background = "blue"
+template = " \uF07B {{ .Path }} "
+
+[blocks.segments.options]
+style = "agnoster_short"
+max_depth = 3
+home_icon = "~"
+folder_separator_icon = "/"
+
+# green when clean, yellow with changes
+[[blocks.segments]]
+type = "git"
+style = "diamond"
+leading_diamond = "@LEADING@"
+trailing_diamond = "@TRAILING@"
+foreground = "transparent"
+background = "green"
+background_templates = [
+  "{{ if or .Working.Changed .Staging.Changed }}yellow{{ end }}",
+]
+template = """ {{ .HEAD }}\
+{{ if .BranchStatus }} {{ .BranchStatus }}{{ end }}\
+{{ if .Staging.Changed }} \uF046 {{ .Staging.String }}{{ end }}\
+{{ if .Working.Changed }} \uF044 {{ .Working.String }}{{ end }} """
+
+[blocks.segments.options]
+fetch_status = true
+branch_icon = "\uE0A0 "
+branch_identical_icon = ""
+
+# the input mark, red after a failed command
+[[blocks.segments]]
+type = "status"
+style = "plain"
+foreground = "default"
+foreground_templates = ["{{ if gt .Code 0 }}red{{ end }}"]
+template = "\u276F"
+
+[blocks.segments.options]
+always_enabled = true
+
+# The right side. bash shows it only with ble.sh.
+[[blocks]]
+type = "rprompt"
+overflow = "hide"
+
+[[blocks.segments]]
+type = "status"
+style = "plain"
+foreground = "red"
+template = "{{ if gt .Code 0 }}exit {{ .Code }}{{ end }}"
+
+[blocks.segments.options]
+always_enabled = true
+
+[[blocks.segments]]
+type = "node"
+style = "plain"
+foreground = "cyan"
+template = " node {{ .Full }}"
+
+[blocks.segments.options]
+display_mode = "files"
+fetch_package_manager = false
+home_enabled = false
+
+[[blocks.segments]]
+type = "python"
+style = "plain"
+foreground = "cyan"
+template = " py {{ .Full }}{{ if .Venv }} ({{ .Venv }}){{ end }}"
+
+[blocks.segments.options]
+display_mode = "files"
+fetch_virtual_env = true
+home_enabled = false
+
+[[blocks.segments]]
+type = "rust"
+style = "plain"
+foreground = "cyan"
+template = " rust {{ .Full }}"
+
+[blocks.segments.options]
+display_mode = "files"
+home_enabled = false
+
+[[blocks.segments]]
+type = "go"
+style = "plain"
+foreground = "cyan"
+template = " go {{ .Full }}"
+
+[blocks.segments.options]
+display_mode = "files"
+home_enabled = false
+
+[[blocks.segments]]
+type = "executiontime"
+style = "plain"
+foreground = "yellow"
+template = " {{ .FormattedMs }}"
+
+[blocks.segments.options]
+threshold = 2000
+style = "austin"
+
+[[blocks.segments]]
+type = "time"
+style = "plain"
+foreground = "default"
+template = " {{ .CurrentDate | date .Format }}"
+
+[blocks.segments.options]
+time_format = "15:04"

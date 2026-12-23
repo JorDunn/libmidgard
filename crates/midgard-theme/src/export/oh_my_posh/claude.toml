@@ -1,0 +1,96 @@
+# Colors are the terminal's own names, so the terminal theme decides how they
+# look. darkGray is not readable on a dark background: it is for the dividers
+# only. Levels are green, then yellow, then red.
+
+version = 4
+
+[[blocks]]
+type = "prompt"
+alignment = "left"
+
+[[blocks.segments]]
+type = "claude"
+alias = "model"
+style = "plain"
+foreground = "default"
+template = "<blue>\U000F0BC9</> <cyan>{{ .Model.DisplayName }}</>"
+
+# context use: yellow above 30 %, red above 50 %
+[[blocks.segments]]
+type = "claude"
+alias = "context"
+style = "plain"
+foreground = "default"
+template = """\
+{{ $c := "green" }}\
+{{ if gt (int .TokenUsagePercent) 50 }}{{ $c = "red" }}\
+{{ else if gt (int .TokenUsagePercent) 30 }}{{ $c = "yellow" }}{{ end }} \
+<darkGray>|</> \U000F0B38 <{{ $c }}>{{ .TokenUsagePercent }}%</> \
+<darkGray>-</> <{{ $c }}>{{ .FormattedTokens }}</>"""
+
+# 5 hour limit: use is yellow above 60 %, red above 85 %; the time to the reset
+# is green from 3 h, yellow from 1 h, red below
+[[blocks.segments]]
+type = "claude"
+alias = "five-hour"
+style = "plain"
+foreground = "default"
+template = """\
+{{ if .RateLimits }}{{ if .RateLimits.FiveHour }}{{ if .RateLimits.FiveHour.UsedPercentage }}\
+{{ $c := "green" }}\
+{{ if gt (int .FiveHourUsage) 85 }}{{ $c = "red" }}\
+{{ else if gt (int .FiveHourUsage) 60 }}{{ $c = "yellow" }}{{ end }} \
+<darkGray>|</> \U000F051F <{{ $c }}>{{ .FiveHourUsage }}%</>\
+{{ if .RateLimits.FiveHour.ResetsAt }}\
+{{ $m := int .FiveHourResetsIn.Minutes }}{{ if lt $m 0 }}{{ $m = 0 }}{{ end }}\
+{{ $r := "red" }}\
+{{ if ge $m 180 }}{{ $r = "green" }}{{ else if ge $m 60 }}{{ $r = "yellow" }}{{ end }} \
+<darkGray>-</> <{{ $r }}>{{ div $m 60 }}h {{ mod $m 60 }}m</>\
+{{ end }}{{ end }}{{ end }}{{ end }}"""
+
+# 7 day limit: use as above; the time to the reset is green from 48 h, yellow
+# from 24 h, red below
+[[blocks.segments]]
+type = "claude"
+alias = "seven-day"
+style = "plain"
+foreground = "default"
+template = """\
+{{ if .RateLimits }}{{ if .RateLimits.SevenDay }}{{ if .RateLimits.SevenDay.UsedPercentage }}\
+{{ $c := "green" }}\
+{{ if gt (int .SevenDayUsage) 85 }}{{ $c = "red" }}\
+{{ else if gt (int .SevenDayUsage) 60 }}{{ $c = "yellow" }}{{ end }} \
+<darkGray>|</> \U000F00ED <{{ $c }}>{{ .SevenDayUsage }}%</>\
+{{ if .RateLimits.SevenDay.ResetsAt }}\
+{{ $h := int .SevenDayResetsIn.Hours }}{{ if lt $h 0 }}{{ $h = 0 }}{{ end }}\
+{{ $r := "red" }}\
+{{ if ge $h 48 }}{{ $r = "green" }}{{ else if ge $h 24 }}{{ $r = "yellow" }}{{ end }} \
+<darkGray>-</> <{{ $r }}>{{ div $h 24 }}d {{ mod $h 24 }}h</>\
+{{ end }}{{ end }}{{ end }}{{ end }}"""
+
+# the repository, on the right
+[[blocks]]
+type = "prompt"
+alignment = "right"
+overflow = "hide"
+
+[[blocks.segments]]
+type = "git"
+style = "plain"
+foreground = "default"
+template = """\
+{{ $base := regexReplaceAll "([.]git)?/?$" .UpstreamURL "" }}\
+\U000F02A4 <cyan>{{ if $base }}{{ url (regexReplaceAll "^.*[:/]([^/:]+/[^/]+)$" $base "${1}") $base }}{{ else }}{{ .RepoName }}{{ end }}</> \
+<darkGray>|</> <magenta>\U000F062C</> <green>{{ if $base }}{{ url .HEAD (printf "%s/tree/%s" $base .Ref) }}{{ else }}{{ .HEAD }}{{ end }}</>\
+{{ if .BranchStatus }} <cyan>{{ .BranchStatus }}</>{{ end }} \
+<darkGray>|</> <magenta>\U000F0718</> <yellow>{{ if $base }}{{ url (.Commit.Sha | trunc 7) (printf "%s/commit/%s" $base .Commit.Sha) }}{{ else }}{{ .Commit.Sha | trunc 7 }}{{ end }}</>\
+{{ if or .Staging.Changed .Working.Changed (gt .StashCount 0) }} <darkGray>|</>\
+{{ if .Staging.Changed }} <green>{{ .Staging.String }}</>{{ end }}\
+{{ if .Working.Changed }} <red>{{ .Working.String }}</>{{ end }}\
+{{ if gt .StashCount 0 }} <magenta>\U000F003C {{ .StashCount }}</>{{ end }}\
+{{ end }}"""
+
+[blocks.segments.options]
+branch_icon = ""
+fetch_status = true
+fetch_upstream_icon = true

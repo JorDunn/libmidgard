@@ -31,6 +31,7 @@ fn text(bytes: &[u8]) -> &str {
 const USAGE_LINE: &str = "Usage: midgard-theme export alacritty [--theme <id>]";
 const GHOSTTY_LINE: &str = "midgard-theme export ghostty [--theme <id>]";
 const NIRI_LINE: &str = "midgard-theme export niri [--theme <id>]";
+const OH_MY_POSH_LINE: &str = "midgard-theme export oh-my-posh [--layout <prompt|claude>]";
 
 #[test]
 fn export_alacritty_prints_the_config() {
@@ -82,6 +83,30 @@ fn export_niri_prints_the_config() {
 }
 
 #[test]
+fn export_oh_my_posh_prints_the_layout() {
+    let out = midgard_theme("export-omp", &["export", "oh-my-posh"]);
+    assert!(out.status.success());
+    assert!(text(&out.stdout).contains("type = \"session\""));
+    assert_eq!(text(&out.stderr), "");
+
+    let out = midgard_theme(
+        "export-omp-claude",
+        &["export", "oh-my-posh", "--layout", "claude"],
+    );
+    assert!(out.status.success());
+    assert!(text(&out.stdout).contains("type = \"claude\""));
+
+    let out = midgard_theme("omp-mode", &["export", "oh-my-posh", "--mode", "dark"]);
+    assert!(!out.status.success());
+    assert_eq!(text(&out.stdout), "");
+    let stderr = text(&out.stderr);
+    assert!(
+        stderr.starts_with("midgard-theme: unexpected argument \"--mode\"\nUsage: "),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn the_top_level_usage_lists_every_exporter() {
     for args in [&["--help"][..], &["-h"], &["export", "--help"]] {
         let out = midgard_theme("top", args);
@@ -90,6 +115,7 @@ fn the_top_level_usage_lists_every_exporter() {
         assert!(stdout.starts_with(USAGE_LINE), "{args:?}: {stdout}");
         assert!(stdout.contains(GHOSTTY_LINE), "{args:?}: {stdout}");
         assert!(stdout.contains(NIRI_LINE), "{args:?}: {stdout}");
+        assert!(stdout.contains(OH_MY_POSH_LINE), "{args:?}: {stdout}");
     }
 }
 

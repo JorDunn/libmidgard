@@ -1,8 +1,8 @@
 //! Exporters: a resolved theme written out in another program's format.
 //!
-//! Each format is a module of its own, [`alacritty`], [`ghostty`] and
-//! [`niri`], with its `render`, `USAGE` and `run`. The `midgard-theme export
-//! <format>` command runs them. What the formats share is here: the `--theme`
+//! Each format is a module of its own, [`alacritty`], [`ghostty`], [`niri`] and
+//! [`oh_my_posh`], with its `render`, `USAGE` and `run`. The `midgard-theme
+//! export <format>` command runs them. What the formats share is here: the `--theme`
 //! and `--mode` flags, reading `theme.toml`, the notices and errors, and
 //! blending a translucent color for a format with no alpha.
 
@@ -27,6 +27,7 @@ does not ask the desktop for its colour scheme.
 pub mod alacritty;
 pub mod ghostty;
 pub mod niri;
+pub mod oh_my_posh;
 
 /// Pre-composite a translucent token colour onto `background`, for a format
 /// with no alpha. Every terminal exporter uses this one rule.
@@ -123,8 +124,8 @@ pub struct Exported {
 /// `--theme` that fails to load is an error instead: the user asked for that
 /// theme by name.
 ///
-/// `render` is the format: [`alacritty::render`], [`ghostty::render`] or
-/// [`niri::render`].
+/// `render` is the format: [`alacritty::render`], [`ghostty::render`],
+/// [`niri::render`] or one layout of [`oh_my_posh::render`].
 pub fn export(args: &Args, env: &Env, render: fn(&Theme) -> String) -> Result<Exported, CliError> {
     let mut notices = Vec::new();
     let mut selection = match Selection::read(env) {
