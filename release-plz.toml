@@ -17,6 +17,10 @@ git_only = true
 semver_check = false
 # Per-crate GitHub release + tag ({package}-v{version}) for each new version.
 git_release_enable = true
+# Cut tags only when a `chore: release` PR merges, as docs/DISPATCH.md says.
+# Without this, a push to `main` that brings a new crate tags the crate at
+# once: before its changelog exists, and with an empty GitHub release.
+release_always = false
 # One CHANGELOG.md per crate, in each crate's directory (release-plz default).
 changelog_update = true
 
@@ -53,3 +57,8 @@ name = "libmidgard"
 version_group = "midgard"
 # Lists the theme commits under `libmidgard` too, where apps read.
 changelog_include = ["midgard-theme"]
+
+# On its own: no `version_group`, so a breaking change to the settings API does
+# not force a new major version of `libmidgard`.
+[[package]]
+name = "midgard-config"

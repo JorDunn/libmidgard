@@ -130,6 +130,13 @@ it.
     `chore:`) that changes a crate's files still gives both a patch. A change
     to `themes/*.toml` alone releases nothing: release-plz does not follow
     the crate's symlinks to those files.
+-   `midgard-config` has its own version, tags (`midgard-config-v...`) and
+    changelog. A change to it releases only that crate. A release of the
+    other two gives it a patch with no changelog section, because it depends
+    on `midgard-theme`.
+-   Tags are cut only when a `chore: release` PR merges (`release_always =
+    false`). The first release of a new crate goes through that PR too: it
+    keeps the version in the crate's `Cargo.toml` and gets its changelog.
 -   release-plz runs `cargo package --workspace` at the last tag, so every
     workspace path dependency must carry a `version` next to its `path`. A
     path-only dependency poisons the next tag and breaks every later
@@ -155,5 +162,6 @@ it.
 -   **A missing tag or release.** Only Jordan deletes a tag or a release, or
     creates a release by hand. If the `release` job fails, rerun it
     (`gh run rerun <run-id> --failed`): it skips a tag that exists and
-    creates the missing one. A rerun does not create a release for a tag
-    that already exists.
+    creates the missing one. It must be the run of the merged `chore:
+    release` PR: a later push to `main` creates no tag. A rerun does not
+    create a release for a tag that already exists.
