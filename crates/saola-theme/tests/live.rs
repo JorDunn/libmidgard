@@ -1,5 +1,5 @@
 //! `live::stream` turns an edit of `theme.toml` into a theme event, with no
-//! session bus and no display. Run with `--features live`.
+//! session bus and no display. Needs the `live` feature.
 #![cfg(feature = "live")]
 
 use std::path::PathBuf;

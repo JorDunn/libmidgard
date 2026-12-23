@@ -43,7 +43,8 @@
 //! The design rules these follow are in `design/SAOLA-STYLE-GUIDE.md`.
 //! With the `live` feature, `saola_theme::live` follows the theme selection
 //! (`theme.toml`) and the system color scheme, so an app restyles without a
-//! restart.
+//! restart, and `saola_theme::live::system` writes the system color scheme
+//! after a mode switch.
 
 pub mod avatar;
 pub mod canvas;

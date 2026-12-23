@@ -1,53 +1,11 @@
-//! `saola-appearance`: follow the Saola theme selection and the system
-//! appearance, and hand out resolved themes (spec section 5).
-//!
-//! Two entry points:
-//!
-//! - [`current`] reads everything once, synchronously, for an app's first
-//!   frame. The settings portal gets at most 250 ms.
-//! - [`watch`] returns a [`Stream`] of [`AppearanceEvent`]s: one each time
-//!   the resolved theme actually changes.
-//!
-//! The watcher never polls. It sleeps on inotify (the config directory for
-//! `theme.toml`, and the active user theme's directory) and on the portal's
-//! `SettingChanged` signal. The first event opens a 100 ms debounce window;
-//! then the selection and theme are read once, resolved, and compared with
-//! the last theme, so a save that changes nothing emits nothing.
-//!
-//! The watcher only reads. Writing the system `color-scheme`, so GTK and Qt
-//! apps follow a Saola light/dark switch, is the [`system`] module's job,
-//! and only the code that saves a new mode calls it.
-//!
-//! The crate has no iced dependency, so a daemon or an exporter can follow
-//! the theme too. Path, selection and loading rules all come from
-//! `saola-tokens`.
-//!
-//! # Using it in an iced app
-//!
-//! An app that depends on this crate directly, and keeps the
-//! `linux-theme-detection` feature of iced or of `iced_layershell` (both on by
-//! default), must turn on iced's `tokio` feature:
-//!
-//! ```toml
-//! iced = { version = "0.14", features = ["tokio"] }
-//! ```
-//!
-//! This crate turns on zbus's `tokio` feature, and Cargo applies it to the
-//! whole build, including the zbus that iced and `iced_layershell` use to read
-//! the color scheme at start. That zbus then needs a Tokio runtime, which
-//! iced's default executor provides only with the `tokio` feature. Without it
-//! the app panics with "there is no reactor running". An app that sets its own
-//! executor has to use a Tokio one. The `live` feature of `saola-theme` turns
-//! the feature on itself.
-
-mod portal;
-pub mod system;
-mod watcher;
+//! The two entry points, [`current`] and [`watch`], and what they share with
+//! the watcher. The module docs of [`crate::live`] describe them.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::portal;
 use futures_core::Stream;
 use saola_tokens::paths::Env;
 use saola_tokens::Theme;
@@ -80,7 +38,7 @@ impl Default for WatchOptions {
 
 impl WatchOptions {
     /// The process environment, with the config-dir override applied.
-    fn env(&self) -> Env {
+    pub(super) fn env(&self) -> Env {
         let mut env = Env::from_process();
         if let Some(dir) = &self.config_dir {
             env.saola_config_dir = Some(dir.clone().into_os_string());
@@ -122,20 +80,20 @@ pub fn current(o: &WatchOptions) -> Loaded {
 /// so the stream can be polled from any executor. Dropping the stream stops
 /// the thread.
 pub fn watch(o: WatchOptions) -> impl Stream<Item = AppearanceEvent> + Send + Unpin + 'static {
-    watcher::spawn(o)
+    super::watcher::spawn(o)
 }
 
 /// The files read for one load: the catalog and the selection.
 #[derive(Debug)]
-struct Snapshot {
-    catalog: Catalog,
-    selection: Selection,
+pub(super) struct Snapshot {
+    pub(super) catalog: Catalog,
+    pub(super) selection: Selection,
     /// Why `theme.toml` could not be read; `selection` is then the default.
     selection_error: Option<ThemeError>,
 }
 
 impl Snapshot {
-    fn read(env: &Env) -> Snapshot {
+    pub(super) fn read(env: &Env) -> Snapshot {
         let (selection, selection_error) = match Selection::read(env) {
             Ok(s) => (s, None),
             Err(e) => (Selection::default(), Some(e)),
@@ -149,7 +107,7 @@ impl Snapshot {
 
     /// Load the selected theme. A broken selection file loads the default
     /// selection and reports the selection's error.
-    fn load(self, system: &SystemAppearance) -> Loaded {
+    pub(super) fn load(self, system: &SystemAppearance) -> Loaded {
         let mut loaded = load_with(&self.catalog, &self.selection, system);
         if let Some(e) = self.selection_error {
             loaded.error = Some(e);

@@ -5,26 +5,33 @@ edition = "2021"
 license.workspace = true
 
 [features]
-# Off by default. Adds `saola_theme::live`: an iced `Subscription` over
-# `saola-appearance`'s stream (spec section 5.1). An app without a session
-# bus can still use it with `WatchOptions { portal: false, .. }`.
+# Off by default. Adds `saola_theme::live` (spec section 5): the watcher over
+# the theme selection and the system appearance, the iced `Subscription` over
+# it, and the system `color-scheme` write. An app without a session bus can
+# still use it with `WatchOptions { portal: false, .. }`. The crates it turns
+# on are allowed in the `live` code only (CLAUDE.md, Boundaries).
 #
-# `iced/tokio`: saola-appearance turns on zbus's `tokio` feature, which then
-# holds for the whole build. The `linux-theme-detection` feature of iced and of
+# `iced/tokio`: `live` turns on zbus's `tokio` feature, which then holds for
+# the whole build. The `linux-theme-detection` feature of iced and of
 # iced_layershell (on by default in both) reads the color scheme over zbus at
 # start, so iced must run on Tokio too, or the app panics with "there is no
 # reactor running".
-live = ["dep:saola-appearance", "iced/tokio"]
+live = ["dep:zbus", "dep:inotify", "dep:tokio", "dep:futures-core", "iced/tokio"]
 
 [dependencies]
 saola-tokens = { path = "../saola-tokens", version = "0.10.0" }
 iced = { workspace = true }
-# Optional, behind `live`. A workspace crate named in the signed-off v2 spec
-# (section 5.1), not a new third-party dependency. path + version, not
-# path-only: release-plz runs `cargo package --workspace` at the last tag and
-# a path-only dependency breaks it (CLAUDE.md, Releases). The 2.0 release
-# task (#67) must check that this version matches saola-appearance's.
-saola-appearance = { path = "../saola-appearance", version = "2.0.0", optional = true }
+# The next four are optional and belong to `live` only. The set is the one the
+# owner approved in the v2 spec (section 5.1). zbus drops its default async-io
+# runtime and runs on tokio, as saola-panel does.
+zbus = { version = "5", default-features = false, features = ["tokio"], optional = true }
+# `stream` adapts the inotify fd through tokio's AsyncFd.
+inotify = { version = "0.11", default-features = false, features = ["stream"], optional = true }
+# `rt` builds the watcher's own single-thread runtime, `net` and `time` give it
+# an I/O reactor and the debounce timer, `sync` carries events between tasks
+# and out to the consumer's stream.
+tokio = { version = "1", features = ["rt", "net", "time", "sync"], optional = true }
+futures-core = { version = "0.3", optional = true }
 # unicode-width (2026-08-10): `overflow::truncate`'s budget is width units,
 # not `char`s — a full-width CJK glyph is ~1.0 em against ~0.55 em for
 # average Latin, so a character cap renders ~2x too wide on CJK (measured in
@@ -45,14 +52,17 @@ unicode-width = "0.2"
 [dev-dependencies]
 # `fira-sans` embeds a face in iced, so layout tests that measure text do not
 # depend on the fonts of the machine.
-# `tokio`: the gallery has iced's default features and saola-appearance (below)
-# with or without `live`, so it needs what `live` turns on above, and why.
-iced = { version = "0.14", features = ["debug", "fira-sans", "tokio"] }
-# The gallery's mode picker calls `saola_appearance::system` and its "follow
-# system" watcher uses `saola_appearance::watch`, with or without the `live`
-# feature. A workspace crate named in the v2 spec (section 5.1), not a new
-# third-party dependency; path + version as for the optional dependency.
-saola-appearance = { path = "../saola-appearance", version = "2.0.0" }
+iced = { version = "0.14", features = ["debug", "fira-sans"] }
+# This crate itself, with `live` on: the gallery follows the theme and writes
+# the color scheme, so the plain `cargo run --example gallery` must have it,
+# and `cargo test` and `clippy --all-targets` then cover the `live` code. No
+# `version`, so `cargo package` drops the line from the published manifest;
+# an app never sees a dev-dependency. The build without `live` is checked
+# separately (CI, `cargo clippy -p saola-theme`).
+saola-theme = { path = ".", features = ["live"] }
+# Not a new crate: `p2p` lets a test serve a fake session bus (a zbus server
+# connection on a private socket) with a fake dconf writer on it.
+zbus = { version = "5", default-features = false, features = ["tokio", "p2p"] }
 
 # Run the gallery's unit tests (`examples/gallery/main.rs` and
 # `appearance.rs`) in `cargo test`.

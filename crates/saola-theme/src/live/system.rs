@@ -337,7 +337,7 @@ mod tests {
     /// x86_64, little-endian) on a throwaway bus, never the real session.
     /// `tests/fixtures/capture-dconf-change.sh` produced this file and
     /// produces it again byte for byte.
-    const DCONF_CHANGES: &str = include_str!("../tests/fixtures/dconf-change.txt");
+    const DCONF_CHANGES: &str = include_str!("../../tests/fixtures/dconf-change.txt");
 
     /// The bytes of `Change <n>` in the fixture.
     fn dconf_change(n: usize) -> Vec<u8> {

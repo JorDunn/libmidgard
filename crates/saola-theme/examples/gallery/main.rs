@@ -12,7 +12,7 @@
 //! or follow system) and a chrome toggle. A pick saves `theme.toml` in the
 //! user's config directory; a mode pick then writes the system colour
 //! scheme too. The window follows `theme.toml` and the system colour scheme
-//! through `saola-appearance`'s watcher (also behind `--features live`).
+//! through the watcher in `saola_theme::live`.
 
 // Rust directory examples resolve modules relative to this file exactly
 // like a binary crate's `src/main.rs` would, so `mod pages;` here pulls in
@@ -209,7 +209,7 @@ enum Message {
     DndToggled(bool),
     /// `theme.toml`, the active theme file or the system colour scheme
     /// changed (or was refused).
-    Appearance(saola_appearance::AppearanceEvent),
+    Appearance(saola_theme::live::AppearanceEvent),
     /// A chevron of the tree specimen was pressed.
     TreeToggled(usize),
     /// A row of the tree specimen was pressed.
@@ -372,7 +372,7 @@ impl Gallery {
                     let selection = self.selection.clone();
                     return Task::perform(
                         async move {
-                            match saola_appearance::system::sync_color_scheme(&selection).await {
+                            match saola_theme::live::system::sync_color_scheme(&selection).await {
                                 Ok(None) => "Follow system: system colour scheme left alone".into(),
                                 Ok(Some(outcome)) => {
                                     format!("System colour scheme: {outcome:?}")
@@ -3050,7 +3050,7 @@ impl<Message> canvas::Program<Message> for SelectionDemo {
 #[cfg(test)]
 mod tests {
     /// At start, iced reads the system color scheme over zbus.
-    /// `saola-appearance` puts zbus on Tokio for the whole build, so iced must
+    /// The `live` feature puts zbus on Tokio for the whole build, so iced must
     /// run on Tokio too, or the gallery panics with "there is no reactor
     /// running". The executor's type shows which one this build has, with no
     /// display and no session bus.

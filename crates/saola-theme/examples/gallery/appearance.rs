@@ -7,7 +7,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use saola_appearance::AppearanceEvent;
+use saola_theme::live::{self, AppearanceEvent};
 use saola_theme::Theme;
 use saola_tokens::paths::Env;
 use saola_tokens::{Loaded, Mode, Preference, Selection, SystemAppearance};
@@ -123,27 +123,13 @@ pub fn handle_event(event: AppearanceEvent) -> EventOutcome {
 }
 
 /// The theme to start from: the portal and `theme.toml`, as an app would.
-#[cfg(feature = "live")]
 pub fn initial_theme() -> Arc<Theme> {
-    saola_theme::live::initial()
+    live::initial()
 }
 
-#[cfg(not(feature = "live"))]
-pub fn initial_theme() -> Arc<Theme> {
-    Arc::new(saola_appearance::current(&saola_appearance::WatchOptions::default()).theme)
-}
-
-/// Watcher events. With feature `live` this goes through
-/// `saola_theme::live`; without it the gallery uses `saola-appearance`
-/// directly, so "follow system" works either way.
-#[cfg(feature = "live")]
+/// Watcher events, so "follow system" and file edits restyle the gallery.
 pub fn subscription() -> iced::Subscription<AppearanceEvent> {
-    saola_theme::live::subscription()
-}
-
-#[cfg(not(feature = "live"))]
-pub fn subscription() -> iced::Subscription<AppearanceEvent> {
-    iced::Subscription::run(|| saola_appearance::watch(saola_appearance::WatchOptions::default()))
+    live::subscription()
 }
 
 #[cfg(test)]
