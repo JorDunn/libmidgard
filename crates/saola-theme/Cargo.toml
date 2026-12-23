@@ -10,9 +10,10 @@ license.workspace = true
 # bus can still use it with `WatchOptions { portal: false, .. }`.
 #
 # `iced/tokio`: saola-appearance turns on zbus's `tokio` feature, which then
-# holds for the whole build. iced's `linux-theme-detection` (a default
-# feature) reads the color scheme over zbus at start, so iced must run on
-# Tokio too, or the app panics with "there is no reactor running".
+# holds for the whole build. The `linux-theme-detection` feature of iced and of
+# iced_layershell (on by default in both) reads the color scheme over zbus at
+# start, so iced must run on Tokio too, or the app panics with "there is no
+# reactor running".
 live = ["dep:saola-appearance", "iced/tokio"]
 
 [dependencies]
@@ -53,8 +54,8 @@ iced = { version = "0.14", features = ["debug", "fira-sans", "tokio"] }
 # third-party dependency; path + version as for the optional dependency.
 saola-appearance = { path = "../saola-appearance", version = "2.0.0" }
 
-# Run the gallery's unit tests (`examples/gallery/appearance.rs`) in
-# `cargo test`.
+# Run the gallery's unit tests (`examples/gallery/main.rs` and
+# `appearance.rs`) in `cargo test`.
 [[example]]
 name = "gallery"
 path = "examples/gallery/main.rs"
