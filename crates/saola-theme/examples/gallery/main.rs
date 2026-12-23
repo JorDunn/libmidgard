@@ -2191,7 +2191,8 @@ impl Gallery {
 
     /// `widget::split_view` (style guide §8): two file lists, each with its
     /// second row selected. The left pane has the keyboard focus until you
-    /// press in the right one; the other pane is dimmed. Drag the divider.
+    /// press in the right one; the other pane is dimmed and its selected row
+    /// is softer. Drag the divider.
     /// Every color in a row comes from the theme that `view` is given.
     fn split_view_specimen(&self, s: Chrome) -> Element<'_, Message> {
         let split = widget::split_view(
@@ -2204,7 +2205,7 @@ impl Gallery {
                 let rows = files.iter().enumerate().map(|(i, (glyph, name, size))| {
                     let selected = i == 1;
                     let (label, meta) = if selected {
-                        (g.interaction.on_selection, g.interaction.on_selection)
+                        (t.selected_text(), t.selected_text())
                     } else {
                         (g.text.primary, g.text.tertiary)
                     };
@@ -2220,7 +2221,7 @@ impl Gallery {
                         .spacing(t.sizes.pill_gap)
                         .align_y(iced::Center),
                     ))
-                    .style(style::button::list_row(t, s, selected, false))
+                    .style(t.list_row(selected, false))
                     .width(Fill)
                     .height(t.sizes.list_row)
                     .padding(PADDINGS.strip)

@@ -7,7 +7,7 @@ use iced::{Element, Fill, Rectangle, Renderer};
 use saola_tokens::{Chrome, Theme};
 
 use crate::style;
-use crate::style::pane_grid::Divider;
+use crate::style::pane_grid::{Divider, PaneTheme};
 
 /// A split view: panes side by side with a divider between them that the
 /// pointer can drag.
@@ -22,12 +22,13 @@ use crate::style::pane_grid::Divider;
 /// ([`style::pane_grid::divider`]), and nothing moves. The panes end where the
 /// gap starts, so a press on the divider never reaches a row or a scrollbar.
 ///
-/// **The focused pane** is marked by dimming the others. `view` gets the theme
-/// to build the content with: in an unfocused pane its `text.primary` is
-/// `text.secondary` ([`style::pane_grid::content_theme`] lists what does not
-/// dim). Use that theme and not the one from outside, or the rows of an
-/// unfocused pane do not dim. Draw the keyboard cursor, a row's focus ring, in
-/// the focused pane only.
+/// **The focused pane** is marked by dimming the others. `view` gets the
+/// [`PaneTheme`] to build the content with: in an unfocused pane its
+/// `text.primary` is `text.secondary`. Use it and not the theme from outside,
+/// or the pane does not dim. Style rows and tiles with
+/// [`PaneTheme::list_row`] and [`PaneTheme::selection_tile`]: a selected one
+/// is `selection` in the focused pane and `fill.strong` in the others, and
+/// the ring of the keyboard cursor shows in the focused pane only.
 ///
 /// **Sizes.** The divider stops where a pane would get narrower than
 /// `sizes.pane_min_width`. Give the window a minimum width that holds every
@@ -46,7 +47,7 @@ use crate::style::pane_grid::Divider;
 ///
 /// ```no_run
 /// use iced::widget::{button, pane_grid};
-/// use saola_theme::{style, widget, Chrome, Theme};
+/// use saola_theme::{widget, Chrome, Theme};
 ///
 /// #[derive(Clone)]
 /// enum Message {
@@ -66,7 +67,7 @@ use crate::style::pane_grid::Divider;
 ///     left,
 ///     |t, _pane, folder| {
 ///         button(*folder)
-///             .style(style::button::list_row(t, cx, false, false))
+///             .style(t.list_row(*folder == "Home", false))
 ///             .on_press(Message::Open)
 ///     },
 ///     Message::Focus,
@@ -78,7 +79,7 @@ pub fn split_view<'a, T, M, E>(
     cx: Chrome,
     state: &'a pane_grid::State<T>,
     focused: Pane,
-    view: impl Fn(&Theme, Pane, &'a T) -> E,
+    view: impl Fn(&PaneTheme<'_>, Pane, &'a T) -> E,
     on_focus: impl Fn(Pane) -> M + 'a,
     on_resize: impl Fn(ResizeEvent) -> M + 'a,
 ) -> Element<'a, M>
@@ -90,7 +91,7 @@ where
     let min_size = t.sizes.pane_min_width;
     let grid = PaneGrid::new(state, |pane, data, _| {
         let is_focused = pane == focused;
-        let theme = style::pane_grid::content_theme(t, cx, is_focused);
+        let theme = PaneTheme::new(t, cx, is_focused);
         // Not `Content::style`: iced draws its background and border only, and
         // drops its text color.
         pane_grid::Content::new(
@@ -289,7 +290,7 @@ mod tests {
             cx: Chrome,
             state: &'a pane_grid::State<&'static str>,
             focused: Pane,
-            view: impl Fn(&Theme, Pane, &'a &'static str) -> E,
+            view: impl Fn(&PaneTheme<'_>, Pane, &'a &'static str) -> E,
         ) -> Self {
             let renderer = iced::futures::executor::block_on(<Renderer as Headless>::new(
                 iced::Font::DEFAULT,

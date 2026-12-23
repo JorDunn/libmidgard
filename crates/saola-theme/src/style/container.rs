@@ -479,7 +479,7 @@ pub(crate) fn focus_frame_round(
 ///
 /// This reaches only text without a color of its own. A list row sets its own,
 /// so build the content of the pane with
-/// [`crate::style::pane_grid::content_theme`] too.
+/// [`crate::style::pane_grid::PaneTheme`] too.
 /// [`crate::widget::split_view`] does both. In a `pane_grid` of your own, put
 /// a `container` with this style inside the `pane_grid::Content`: iced ignores
 /// the text color of `Content::style`.

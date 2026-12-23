@@ -1,6 +1,6 @@
 //! Split view styles: the [`divider`] between two panes, the
 //! `iced::widget::pane_grid` style built from it ([`rest`]), and the theme
-//! that dims an unfocused pane ([`content_theme`]).
+//! that dims an unfocused pane ([`PaneTheme`]).
 //!
 //! **iced has no divider at rest.** `pane_grid::Style` colors the split under
 //! the pointer, the split that is being dragged and the region under a
@@ -8,11 +8,14 @@
 //! [`rest`]: [`crate::widget::split_view`] draws it.
 
 use std::borrow::Cow;
+use std::ops::Deref;
 
+use iced::widget::button::{self, Status};
 use iced::widget::pane_grid::{Highlight, Line, Style};
 use iced::Background;
-use saola_tokens::{Chrome, Theme};
+use saola_tokens::{Chrome, Color, Theme};
 
+use super::button::{self as button_style, SelectedLook};
 use crate::convert::ColorExt;
 
 /// What a divider that can be dragged is doing.
@@ -73,17 +76,18 @@ pub fn rest(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
     }
 }
 
-/// The theme to build a pane's content with: `t` itself for the pane with the
-/// keyboard focus, and a copy with `text.primary` lowered to `text.secondary`
-/// for any other pane.
+/// The theme to build the content of one pane with. In the pane with the
+/// keyboard focus it is the window's theme. In any other pane `text.primary`
+/// is lowered to `text.secondary`, and a selected row is softer.
 ///
-/// A container's text color reaches only text that sets no color of its own,
-/// and `button::list_row`, `widget::text::body` and most other helpers set
-/// `text.primary`. Built with this theme they all dim, and so does an icon
-/// that you tint with its `text.primary`.
+/// It dereferences to [`Theme`], so it goes wherever a helper takes one.
+/// [`crate::widget::split_view`] makes it for you.
 ///
-/// The rule is the role: whatever draws in `text.primary` dims, and nothing
-/// else changes.
+/// **Text.** A container's text color reaches only text that sets no color of
+/// its own, and `button::list_row`, `widget::text::body` and most other
+/// helpers set `text.primary`. Built with this theme they all dim, and so does
+/// an icon that you tint with its `text.primary`. The rule is the role:
+/// whatever draws in `text.primary` dims, and no other role changes.
 ///
 /// - **Dims:** the name in a row or tile that is not selected
 ///   (`button::list_row`, `selection_tile`, `menu_row`), `button::bare` and
@@ -91,45 +95,131 @@ pub fn rest(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
 ///   `text_input::search` and `text_input::prompt`, the options of an open
 ///   `pick_list::menu`, the title of the active `tab::tab`, `text::body`, and
 ///   text inside a container such as `container::card` or `container::inset`.
-/// - **Does not dim:** a selected row, tile or segment (`selection` with
-///   `on_selection`); what is labelled in `control.rest_text`, which is
-///   `button::rest`, a segment at rest, `text_input::rest`,
-///   `text_editor::rest`, and the fields of a pick list and a combo box;
-///   anything `active`; accent text; status and category colors; disabled
-///   text; and the text tiers below `text.primary`, such as `button::muted`.
+/// - **Does not dim:** a selected segment, breadcrumb or hovered menu row
+///   (`selection` with `on_selection`); what is labelled in
+///   `control.rest_text`, which is `button::rest`, a segment at rest,
+///   `text_input::rest`, `text_editor::rest`, and the fields of a pick list
+///   and a combo box; anything `active`; accent text; status and category
+///   colors; disabled text; and the text tiers below `text.primary`, such as
+///   `button::muted`.
 ///
 /// The other context's ground does not change either.
 ///
-/// [`crate::widget::split_view`] calls this for you.
+/// **Selected rows and tiles.** Style them with [`PaneTheme::list_row`] and
+/// [`PaneTheme::selection_tile`], and color the icon and the metadata of a
+/// selected one with [`PaneTheme::selected_text`]. `button::list_row` knows
+/// nothing of panes and keeps the full `selection` in all of them. The softer
+/// look is not a change to the `selection` role, because segments, breadcrumbs
+/// and menus read that role too and stay as they are.
 ///
 /// ```
-/// use saola_theme::{style, Chrome, Theme};
+/// use saola_theme::style::pane_grid::PaneTheme;
+/// use saola_theme::{Chrome, Theme};
 ///
 /// let t = Theme::default();
-/// let cx = Chrome::Window;
-/// let pane = style::pane_grid::content_theme(&t, cx, false);
-/// let _row = style::button::list_row(&pane, cx, false, false);
+/// let pane = PaneTheme::new(&t, Chrome::Window, false);
+/// let _row = pane.list_row(true, false);
 /// assert_eq!(pane.window.text.primary, t.window.text.secondary);
+/// assert_eq!(pane.selected_text(), t.window.text.primary);
 /// ```
-pub fn content_theme(t: &Theme, cx: Chrome, focused: bool) -> Cow<'_, Theme> {
-    if focused {
-        return Cow::Borrowed(t);
+#[derive(Debug, Clone)]
+pub struct PaneTheme<'a> {
+    theme: Cow<'a, Theme>,
+    cx: Chrome,
+    focused: bool,
+    selected: SelectedLook,
+}
+
+impl<'a> PaneTheme<'a> {
+    /// The theme of a pane in `cx`. `focused` says whether the pane has the
+    /// keyboard focus.
+    pub fn new(t: &'a Theme, cx: Chrome, focused: bool) -> Self {
+        let g = t.ground(cx);
+        if focused {
+            return Self {
+                theme: Cow::Borrowed(t),
+                cx,
+                focused,
+                selected: SelectedLook::selection(g),
+            };
+        }
+        let mut dimmed = t.clone();
+        let text = match cx {
+            Chrome::Shell => &mut dimmed.shell.text,
+            Chrome::Window => &mut dimmed.window.text,
+        };
+        text.primary = text.secondary;
+        Self {
+            theme: Cow::Owned(dimmed),
+            cx,
+            focused,
+            selected: SelectedLook::soft(g),
+        }
     }
-    let mut dimmed = t.clone();
-    let text = match cx {
-        Chrome::Shell => &mut dimmed.shell.text,
-        Chrome::Window => &mut dimmed.window.text,
-    };
-    text.primary = text.secondary;
-    Cow::Owned(dimmed)
+
+    /// [`crate::style::button::list_row`] for a row in this pane.
+    ///
+    /// In an unfocused pane a selected row takes `fill.strong` with the
+    /// `text.primary` of the focused pane. The fill is translucent, so
+    /// `fill.subtle` on hover and `fill.default` on press lie over it.
+    ///
+    /// `cursor` is the keyboard cursor. Its ring shows in the focused pane
+    /// only; an unfocused pane ignores it.
+    pub fn list_row(
+        &self,
+        selected: bool,
+        cursor: bool,
+    ) -> impl Fn(&iced::Theme, Status) -> button::Style + Clone {
+        self.selectable(selected, cursor, self.theme.geometry.radius.row)
+    }
+
+    /// [`crate::style::button::selection_tile`] for a tile in this pane; see
+    /// [`PaneTheme::list_row`].
+    pub fn selection_tile(
+        &self,
+        selected: bool,
+        cursor: bool,
+    ) -> impl Fn(&iced::Theme, Status) -> button::Style + Clone {
+        self.selectable(selected, cursor, self.theme.geometry.radius.tile)
+    }
+
+    /// The color of text and icons on a selected row or tile of this pane:
+    /// `interaction.on_selection` in the focused pane, and the `text.primary`
+    /// of the focused pane in any other.
+    pub fn selected_text(&self) -> Color {
+        self.selected.text
+    }
+
+    fn selectable(
+        &self,
+        selected: bool,
+        cursor: bool,
+        radius: f32,
+    ) -> impl Fn(&iced::Theme, Status) -> button::Style + Clone {
+        button_style::selectable(
+            &self.theme,
+            self.cx,
+            selected,
+            cursor && self.focused,
+            radius,
+            false,
+            self.selected,
+        )
+    }
+}
+
+impl Deref for PaneTheme<'_> {
+    type Target = Theme;
+
+    fn deref(&self) -> &Theme {
+        &self.theme
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::style::{button, container, every_theme_and_chrome};
-    use iced::widget::button::Status;
-    use saola_tokens::Color;
 
     const STATUSES: [Status; 4] = [
         Status::Active,
@@ -188,7 +278,7 @@ mod tests {
     #[test]
     fn the_focused_pane_keeps_the_theme() {
         for (t, cx) in every_theme_and_chrome() {
-            assert!(*content_theme(&t, cx, true) == t, "{} {cx:?}", t.name);
+            assert!(*PaneTheme::new(&t, cx, true) == t, "{} {cx:?}", t.name);
         }
     }
 
@@ -202,10 +292,10 @@ mod tests {
             }
             let at = format!("{} {:?} {cx:?}", t.name, t.mode);
             assert!(expected != t, "{at}");
-            let dimmed = content_theme(&t, cx, false);
+            let dimmed = PaneTheme::new(&t, cx, false);
             assert!(*dimmed == expected, "{at}");
             // A second pass changes nothing.
-            assert!(*content_theme(&dimmed, cx, false) == expected, "{at}");
+            assert!(*PaneTheme::new(&dimmed, cx, false) == expected, "{at}");
         }
     }
 
@@ -214,7 +304,7 @@ mod tests {
         let th = iced::Theme::Dark;
         for (t, cx) in every_theme_and_chrome() {
             let secondary = t.ground(cx).text.secondary.into_iced();
-            let dimmed = content_theme(&t, cx, false);
+            let dimmed = PaneTheme::new(&t, cx, false);
             for status in STATUSES {
                 for (style, plain, selected, selected_plain) in [
                     (
@@ -242,7 +332,7 @@ mod tests {
     #[test]
     fn dimmed_text_keeps_its_contrast_on_every_fill_of_a_row() {
         for (t, cx) in every_theme_and_chrome() {
-            let dimmed = content_theme(&t, cx, false);
+            let dimmed = PaneTheme::new(&t, cx, false);
             let g = dimmed.ground(cx);
             let base = g.surface.base;
             for under in [
@@ -270,7 +360,98 @@ mod tests {
         }
     }
 
-    /// Every case that [`content_theme`]'s docs and the style guide list.
+    fn flat(c: Color) -> Option<Background> {
+        Some(Background::Color(c.into_iced()))
+    }
+
+    #[test]
+    fn rows_of_the_focused_pane_are_plain_list_rows() {
+        let th = iced::Theme::Dark;
+        for (t, cx) in every_theme_and_chrome() {
+            let pane = PaneTheme::new(&t, cx, true);
+            assert_eq!(pane.selected_text(), t.ground(cx).interaction.on_selection);
+            for selected in [false, true] {
+                for cursor in [false, true] {
+                    for status in STATUSES {
+                        assert_eq!(
+                            pane.list_row(selected, cursor)(&th, status),
+                            button::list_row(&t, cx, selected, cursor)(&th, status)
+                        );
+                        assert_eq!(
+                            pane.selection_tile(selected, cursor)(&th, status),
+                            button::selection_tile(&t, cx, selected, cursor)(&th, status)
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_selected_row_of_an_unfocused_pane_is_the_strong_fill_without_a_ring() {
+        let th = iced::Theme::Dark;
+        for (t, cx) in every_theme_and_chrome() {
+            let at = format!("{} {:?} {cx:?}", t.name, t.mode);
+            let g = t.ground(cx);
+            let strong = g.fill.strong;
+            let pane = PaneTheme::new(&t, cx, false);
+            assert_eq!(pane.selected_text(), g.text.primary, "{at}");
+            for (status, fill) in [
+                (Status::Active, strong),
+                (Status::Hovered, g.fill.subtle.over(strong)),
+                (Status::Pressed, g.fill.default.over(strong)),
+                (Status::Disabled, strong),
+            ] {
+                for cursor in [false, true] {
+                    let row = pane.list_row(true, cursor)(&th, status);
+                    let tile = pane.selection_tile(true, cursor)(&th, status);
+                    for (style, radius) in
+                        [(row, t.geometry.radius.row), (tile, t.geometry.radius.tile)]
+                    {
+                        assert_eq!(style.background, flat(fill), "{at} {status:?}");
+                        assert_eq!(style.text_color, g.text.primary.into_iced(), "{at}");
+                        assert_eq!(style.border, crate::style::border_none(radius), "{at}");
+                    }
+                    // A row that is not selected dims and has no ring either.
+                    assert_eq!(
+                        pane.list_row(false, cursor)(&th, status),
+                        button::list_row(&pane, cx, false, false)(&th, status),
+                        "{at}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_soft_selected_row_reads_and_stands_apart_from_a_hovered_row() {
+        for (t, cx) in every_theme_and_chrome() {
+            let at = format!("{} {:?} {cx:?}", t.name, t.mode);
+            let g = t.ground(cx);
+            let pane = PaneTheme::new(&t, cx, false);
+            // Rows lie on the ground or in a sunken panel.
+            for ground in [g.surface.base, g.surface.sunken.over(g.surface.base)] {
+                let soft = g.fill.strong.over(ground);
+                let hover = g.fill.subtle.over(soft);
+                let press = g.fill.default.over(soft);
+                for fill in [soft, hover, press] {
+                    let ratio = contrast(pane.selected_text(), fill);
+                    assert!(ratio >= 4.5, "{at}: text {ratio:.2}");
+                }
+                let step = contrast(hover, soft);
+                assert!(step > 1.05, "{at}: hover {step:.3}");
+                let step = contrast(press, hover);
+                assert!(step > 1.02, "{at}: press {step:.3}");
+                // Against the fills of a row that is not selected.
+                let step = contrast(soft, g.fill.subtle.over(ground));
+                assert!(step > 1.15, "{at}: against hover {step:.3}");
+                let step = contrast(soft, g.fill.default.over(ground));
+                assert!(step > 1.05, "{at}: against press {step:.3}");
+            }
+        }
+    }
+
+    /// Every case that [`PaneTheme`]'s docs and the style guide list.
     #[test]
     fn text_primary_dims_and_every_other_role_keeps_its_color() {
         use crate::style::{
@@ -323,11 +504,11 @@ mod tests {
             ("inset", |t, cx| container::inset(t, cx)(&TH).text_color),
         ];
         let keeps: [(&str, Text); 11] = [
-            ("selected row", |t, cx| {
-                Some(button::list_row(t, cx, true, false)(&TH, REST).text_color)
+            ("current breadcrumb", |t, cx| {
+                Some(button::breadcrumb(t, cx, true)(&TH, REST).text_color)
             }),
-            ("selected tile", |t, cx| {
-                Some(button::selection_tile(t, cx, true, false)(&TH, REST).text_color)
+            ("hovered menu row", |t, cx| {
+                Some(button::menu_row(t, cx, true)(&TH, Status::Hovered).text_color)
             }),
             ("selected segment", |t, cx| {
                 Some(segmented::segment(t, cx, true)(&TH, REST).text_color)
@@ -361,7 +542,7 @@ mod tests {
         for (t, cx) in every_theme_and_chrome() {
             let at = format!("{} {:?} {cx:?}", t.name, t.mode);
             let text = &t.ground(cx).text;
-            let dimmed = content_theme(&t, cx, false);
+            let dimmed = PaneTheme::new(&t, cx, false);
             for (name, color) in dims {
                 assert_eq!(color(&t, cx), Some(text.primary.into_iced()), "{at} {name}");
                 assert_eq!(

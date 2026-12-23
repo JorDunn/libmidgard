@@ -706,7 +706,8 @@ The caret takes the text color.
 #### Lists, menus and grids
 
 A row is `radius.row`, transparent at rest, and `selection` with `on_selection` when
-selected, including its metadata (`button::list_row`). A grid tile is the same at
+selected, including its metadata (`button::list_row`). In a pane of a
+[split view](#split-view) without the keyboard focus it is softer. A grid tile is the same at
 `radius.tile` (`button::selection_tile`). In a menu, hover previews the selection
 (`button::menu_row`, `widget::menu_row`). Breadcrumbs are `widget::breadcrumb`. A list
 with nothing to show uses `widget::empty_state` or `widget::empty_state_row`.
@@ -722,9 +723,9 @@ new-tab button (`widget::tab_bar`; the styles are `tab::tab` and `tab::close`).
 | Active | `fill.strong`, `text.primary`, the same on hover and press |
 | Focused | The [ring](#focus), inside the tab in every theme |
 
-The active tab never takes `selection`. In the window's content, `selection` stays with
-the selected rows below the tab bar: one, or one in each pane of a
-[split view](#split-view).
+The active tab never takes `selection`. The selected row in the content below it stays
+the only strong color in the window. In a [split view](#split-view) that is the selected
+row of the focused pane.
 
 A tab is `radius.control` and as wide as its title needs, within the
 [two widths](#5-layout-sizes). The title is in `BodyStrong`, on one line, and ends in `…`
@@ -760,20 +761,28 @@ The pane with the keyboard focus looks normal, and the others are dimmed: their
 `text.primary` drops to `text.secondary`. There is no ring around a pane and no
 `selection` on it.
 
-The rule is the role: everything that draws in `text.primary` dims, and nothing else
-changes.
+For text, the rule is the role: everything that draws in `text.primary` dims, and no
+other text changes.
 
 - Dimmed: the names in rows and tiles that are not selected, body text and icons in
   `text.primary`, a label-only button, the label of a toggle, checkbox or radio, the
   typed text of the search field and the prompt, and the active tab's title.
-- Not dimmed: a selected row, tile or segment, a control labelled in
+- Not dimmed: a selected segment or breadcrumb, a control labelled in
   `control.rest_text` (a button at rest, a form field, a pick list), anything `active`,
   accent text, status and category colors, and text that is already `text.secondary` or
   lower.
 
-Each pane is a list of its own, so there can be one selected row in each pane, and it
-keeps its look in both. The keyboard cursor, which is the [ring](#focus) on one row,
-shows in the focused pane only.
+There can be one selected row or tile in each pane:
+
+| Selected row or tile | Recipe |
+|---|---|
+| In the focused pane | `selection` with `on_selection`, as in any list |
+| In any other pane | `fill.strong` with the undimmed `text.primary`, icon and metadata included; `fill.subtle` on hover and `fill.default` on press lie over it |
+
+So the selected row of the focused pane is the only strong color in the window, and it
+shows which file the keyboard acts on. Style the rows with the pane's own theme
+(`PaneTheme::list_row`, `selection_tile` and `selected_text`). The keyboard cursor, which
+is the [ring](#focus) on one row, shows in the focused pane only.
 
 A window needs a minimum width that holds its panes and their dividers. iced does not
 hold `pane_min_width` in a narrower one: the first pane shrinks, and the last one keeps
