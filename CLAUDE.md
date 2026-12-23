@@ -40,13 +40,12 @@ on a PR, CI also runs `pr-title`.
 - A release is a `dev` → `main` PR, merged by Jordan with a merge commit (so each task's
   squash commit reaches the changelog). release-plz then opens its `chore: release` PR on
   `main`; the dispatcher squash-merges it once its checks are green and then brings `dev`
-  level with `main`.
-- **Until 2.0 ships, `dev` is not released** (decided 2026-12-19): no `dev` → `main`
-  release PR opens before the v2 release task (#67). An urgent 0.x fix, or a
-  theme-request a consumer needs sooner, goes through the hotfix lane: a
+  level with `main` (`docs/DISPATCH.md`, "Levelling `dev`").
+- **Hotfix lane.** An urgent fix to the released version (or a theme-request a consumer
+  cannot wait for), when `dev` holds work that is not ready to release, goes through a
   `hotfix/<issue>-<slug>` branch off `main`, squash-merged into `main` and released from
-  there, then `main` merged back into `dev` with a merge commit. Details: the "Hotfix
-  lane" procedure in `docs/DISPATCH.md`.
+  there; then `dev` is levelled with `main`. Details: the "Hotfix lane" procedure in
+  `docs/DISPATCH.md`.
 - Dispatching, review, merge and release mechanics: `docs/DISPATCH.md`.
 
 ## Architecture
@@ -78,8 +77,7 @@ Target: **stable iced 0.14** (`iced_layershell` 0.19.x tracks it).
 ## Design language (binding — not suggestions)
 
 These are the Midgard v2 rules. The full design is `docs/midgard-v2/SPEC.md`, and the visual
-rules are in `design/MIDGARD-STYLE-GUIDE.md`. The released 0.x line on `main` has its own
-rules in `main`'s copy of this file; follow those for a hotfix.
+rules are in `design/MIDGARD-STYLE-GUIDE.md`.
 
 - **Themes and modes.** There are two built-in themes, Index (the default) and Classic
   (the original ink, ivory and terracotta look). Every theme ships a light and a dark mode.
@@ -176,14 +174,11 @@ rules in `main`'s copy of this file; follow those for a hotfix.
 - Releases run from `main` only. The `dev` → `main` release PR is merged with a merge
   commit by Jordan; every push to `main` makes release-plz open or update its
   `chore: release` PR there, and merging that PR pushes the tags.
-  Pre-1.0, a breaking change bumps the minor version (Cargo semantics), and so does a
-  plain `feat:` (`features_always_increment_minor` in `release-plz.toml`).
+  A breaking change bumps the major version, a `feat:` the minor and a `fix:` the patch.
 - Never bump versions in Cargo.toml or edit CHANGELOG.md files by hand — the release-plz
   release PR does both. `libmidgard` and `midgard-theme` share one version, so a change in
   either releases both. Config lives in `release-plz.toml`; the workflow is
-  `.github/workflows/release-plz.yml`. The one exception is the 2.0 release:
-  `docs/DISPATCH.md`, "The 2.0 release", sets both versions with `release-plz set-version`
-  and writes the 2.0.0 changelog sections with a script, on a PR into `dev`.
+  `.github/workflows/release-plz.yml`.
 - release-plz runs in `git_only` mode (versions come from git tags, not crates.io) and
   runs `cargo package --workspace` at the last tag — so every workspace path dependency
   must carry a `version` alongside its `path` (a new crate depending on
