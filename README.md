@@ -189,10 +189,14 @@ For the status line, add this to `~/.claude/settings.json`:
 {
   "statusLine": {
     "type": "command",
-    "command": "oh-my-posh claude --config ~/.config/oh-my-posh/midgard-claude.toml"
+    "command": "oh-my-posh claude --max-columns-less 4 --config ~/.config/oh-my-posh/midgard-claude.toml"
   }
 }
 ```
+
+Claude Code keeps 4 columns of the line for itself, so `--max-columns-less 4` stops it
+from cutting off the end. When the line does not fit, the repository part on the right is
+hidden.
 
 The configs name only the terminal's colors, so there is no `--mode`: light and dark come
 from the terminal, for example from the [Ghostty themes](#ghostty-colors) above. The
