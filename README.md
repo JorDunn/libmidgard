@@ -1,29 +1,45 @@
-# saola-theme
+# libmidgard
 
-The design system for **Saola**, a Linux desktop environment written in Rust.
+The design system for **Midgard**, a Linux desktop environment written in Rust.
 
-This is the one place the Saola look is defined. The panel, greeter, launcher, and
+This is the one place the Midgard look is defined. The panel, greeter, launcher, and
 notifications all pull their colors, typography, shapes, and widget styles from here —
 so the whole desktop stays a single coherent thing instead of a collection of apps that
 happen to ship together.
 
-<!-- screenshot: gallery, Widgets page, ink surface -->
+<!-- screenshot: gallery, Widgets page, shell chrome -->
 
 ## The look
 
-Saola is built from three colors — and only three:
+Midgard's look is a theme. A theme is one TOML file. It sets the colors, the type, the
+shapes and the motion.
 
-- **Ink** `#0C0A00` — every shell surface
-- **Paper** `#FFFFF0` — a control at rest
-- **Terracotta** `#C67139` — on, selected, focused, live
+- **Modes.** Every theme has a light mode and a dark mode.
+- **Contexts.** A widget sits in shell chrome (panel, launcher, lock screen) or inside an
+  app window. A theme may draw the two differently.
+- **Roles.** Widgets ask for a role, such as `control.rest`, `interaction.active` or
+  `text.secondary`. They never ask for a color.
 
-One rule ties them together: an ivory fill is a control at rest, a terracotta fill is
-something switched on. There is no dark mode and no light mode — instead, every element
-knows which *surface* it sits on (ink or paper) and derives its text, dividers, and
-hover states from the identity colors by alpha. Everything is a pill or an over-rounded
-rectangle, and keyboard focus is always a terracotta ring.
+Two themes are built in:
 
-The canonical definition of all of this lives in `design/saola-tokens.json`.
+- **Index** (the default): monochrome, square, hairlines, IBM Plex Sans and Mono.
+- **Classic**: the Saola v1 look. Ink, ivory and one terracotta accent, pills and large
+  radii.
+
+Some things are the same in every theme: the role names, the layout sizes, what may
+animate, and a visible focus ring.
+
+You pick the theme and mode in `~/.config/midgard/theme.toml`:
+
+```toml
+schema = 2
+theme = "index"   # "index", "classic" or the id of your own theme
+mode = "auto"     # "auto", "light" or "dark"
+```
+
+The [style guide](design/MIDGARD-STYLE-GUIDE.md) holds the design rules. The
+[v2 spec](docs/midgard-v2/SPEC.md) holds the technical design. The built-in themes are
+[`themes/index.toml`](themes/index.toml) and [`themes/classic.toml`](themes/classic.toml).
 
 ## See it
 
@@ -31,43 +47,245 @@ The canonical definition of all of this lives in `design/saola-tokens.json`.
 cargo run --example gallery
 ```
 
-The gallery is a live specimen book: every color token, the IBM Plex type scale, the
-radius and size system, and every styled widget. A surface toggle in the sidebar
-re-renders each page in the other context — the same theme, on ink or on paper, at
-runtime.
+The gallery needs a Wayland or X11 session. It has five pages: Widgets, Colors,
+Typography, Spacing and Matrix. Matrix shows Index and Classic, light and dark, with
+shell and window side by side.
+
+The sidebar picks the theme and the mode, and toggles between shell and window. Picking
+a theme or mode is real: it saves your `theme.toml`, and a light or dark pick also sets
+the system color scheme. The gallery restyles when the file or the system setting changes.
 
 ## What's inside
 
-- **`saola-tokens`** — the design tokens as pure data (serde + TOML, zero GUI
-  dependencies), so the same identity can be exported to GRUB, Plymouth, or
-  terminal configs.
-- **`saola-theme`** — style helpers for [iced](https://iced.rs) 0.14. This is what
-  Saola apps import.
-- **`saola-export-alacritty`** — the first such exporter: prints an Alacritty
-  `colors.*` config for a theme.
+- **`midgard-theme`**: the design tokens and theme files as pure data (serde and TOML, no
+  GUI dependencies). It also holds the exporters: `midgard-theme export alacritty` prints an
+  Alacritty `colors.*` config for a theme and mode, `midgard-theme export ghostty`
+  prints a [Ghostty theme file](#ghostty-colors), `midgard-theme export niri` prints
+  the [window look for niri](#niri), and `midgard-theme export oh-my-posh` prints a
+  [shell prompt and a Claude Code status line](#shell-prompt-and-claude-code-status-line).
+- **`libmidgard`**: style helpers for [iced](https://iced.rs) 0.14. This is what Midgard
+  apps import. Its `live` feature watches `theme.toml`, the active theme file and the
+  system appearance, hands out resolved themes, and writes the system color scheme.
 
 ## Use it
 
+Pin a release tag:
+
 ```toml
 [dependencies]
-saola-theme = { git = "https://github.com/JorDunn/saola-theme", branch = "main" }
+iced = "0.14"
+libmidgard = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.0.0", version = "2.0.0", features = ["live"] }
 ```
 
 ```rust
-use saola_theme::{style, Surface, Theme};
 use iced::widget::button;
+use midgard::theme::Mode;
+use midgard::{style, Chrome, Theme};
 
-let theme = Theme::saola();
-let wifi = button("Wi-Fi").style(style::button::rest(&theme, Surface::Ink));
+let theme = Theme::index(Mode::Dark);
+let wifi: iced::widget::Button<'_, ()> =
+    button("Wi-Fi").style(style::button::rest(&theme, Chrome::Shell));
 ```
 
-Every style helper takes the theme and the surface it's rendering on; the API docs on
-each module cover the rest.
+Every style helper takes the theme and the chrome context it renders in. The API docs
+cover the rest.
 
-## Status
+The `live` feature adds `midgard::live`. Take the first theme from `live::initial()`
+and follow `live::subscription()`. The app then restyles without a restart. `live` also
+turns on iced's `tokio` feature, so iced's default executor is the Tokio one. An app that
+sets its own executor has to use a Tokio one.
 
-Pre-1.0 — the first piece of Saola, built ahead of the desktop itself. Expect the API
-to keep moving while the shell components take shape around it.
+## Ghostty colors
+
+Save the light and the dark colors of your theme as two Ghostty themes:
+
+```bash
+mkdir -p ~/.config/ghostty/themes
+midgard-theme export ghostty --mode light > ~/.config/ghostty/themes/midgard-light
+midgard-theme export ghostty --mode dark > ~/.config/ghostty/themes/midgard-dark
+```
+
+Then select both in your Ghostty config:
+
+```
+theme = light:midgard-light,dark:midgard-dark
+```
+
+Ghostty now follows the system light and dark setting by itself. When you change the
+desktop theme, run the two export commands again and reload Ghostty's config
+(`ctrl+shift+,` on Linux). On Linux, `window-theme = ghostty` also colors Ghostty's own
+title bar from the terminal colors.
+
+## niri
+
+niri 25.11 or later can take its window look from your theme: the border, the shadow,
+the window corners, the tab and insert hint colors and the overview. Save it next to your
+niri config:
+
+```bash
+midgard-theme export niri > ~/.config/niri/midgard.kdl
+```
+
+Then add this line at the end of `~/.config/niri/config.kdl`, at the top level, outside
+every block:
+
+```kdl
+include "midgard.kdl"
+```
+
+Save the file first: niri reports an error for an include of a missing file.
+
+Between top-level sections, the position of the line decides what wins. The theme
+replaces what you set above the line, and what you set below it replaces the theme. A
+gradient that you set above the line for a border or tab color gives way to the theme's
+color.
+
+Some settings beat the theme wherever they are:
+
+- `border`, `focus-ring`, `shadow` or `tab-indicator` in a window rule, for the windows
+  that the rule matches.
+- A `layout` block inside `output` or `workspace`.
+- `backdrop-color` inside `output`, for the overview of that output.
+
+Between window rules, the position counts again. The export has a rule that sets the
+corner radius of every window, so put a rule with a radius of its own below the line.
+
+The export sets nothing else. Gaps, struts, keys, outputs, `prefer-no-csd` and the
+wallpaper stay yours.
+
+niri does not follow the system light and dark setting. After you change the theme or the
+mode, run the export again. niri sees the new file and reloads by itself.
+
+## Shell prompt and Claude Code status line
+
+[oh-my-posh](https://ohmyposh.dev) can draw your shell prompt and the Claude Code status
+line in your terminal's colors. Save both configs:
+
+```bash
+mkdir -p ~/.config/oh-my-posh
+midgard-theme export oh-my-posh > ~/.config/oh-my-posh/midgard.toml
+midgard-theme export oh-my-posh --layout claude > ~/.config/oh-my-posh/midgard-claude.toml
+```
+
+Then add one line to your shell's config:
+
+```bash
+# ~/.zshrc
+eval "$(oh-my-posh init zsh --config ~/.config/oh-my-posh/midgard.toml)"
+
+# ~/.bashrc
+eval "$(oh-my-posh init bash --config ~/.config/oh-my-posh/midgard.toml)"
+
+# ~/.config/fish/config.fish
+oh-my-posh init fish --config ~/.config/oh-my-posh/midgard.toml | source
+```
+
+bash shows the right side of the prompt (exit code, tool versions, duration and time)
+only with [ble.sh](https://github.com/akinomyoga/ble.sh).
+
+For the status line, add this to `~/.claude/settings.json`:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "oh-my-posh claude --max-columns-less 4 --config ~/.config/oh-my-posh/midgard-claude.toml"
+  }
+}
+```
+
+Claude Code keeps 4 columns of the line for itself, so `--max-columns-less 4` stops it
+from cutting off the end. When the line does not fit, the repository part on the right is
+hidden.
+
+The configs name only the terminal's colors, so there is no `--mode`: light and dark come
+from the terminal, for example from the [Ghostty themes](#ghostty-colors) above. The
+theme decides the shape of the prompt's blocks, rounded or square. After you change the
+theme, run the export commands again. The status line uses the new file at its next
+update. A shell that is already running keeps the old prompt, so open a new one.
+
+Both use [Nerd Font](https://www.nerdfonts.com) glyphs, so set your terminal to such a
+font. The bare Linux console has no such font. To keep its plain prompt, run the init
+line only elsewhere:
+
+```bash
+[ "$TERM" != linux ] && eval "$(oh-my-posh init zsh --config ~/.config/oh-my-posh/midgard.toml)"
+```
+
+In fish:
+
+```fish
+test "$TERM" != linux; and oh-my-posh init fish --config ~/.config/oh-my-posh/midgard.toml | source
+```
+
+### Your own changes
+
+The next export replaces both files, so keep your changes in a file of your own that
+builds on one of them. Save this as `~/.config/oh-my-posh/mine.toml` and use it in the
+init line in place of `midgard.toml`:
+
+```toml
+version = 4
+extends = "midgard.toml"
+
+[[blocks]]
+type = "rprompt"
+
+# Change a segment: give its type, and only the keys that differ.
+[[blocks.segments]]
+type = "time"
+options = { time_format = "15:04:05" }
+
+# Add a segment. It goes after the others in its block.
+[[blocks.segments]]
+type = "shell"
+style = "plain"
+foreground = "magenta"
+template = " {{ .Name }}"
+```
+
+A block is found by its `type` and `alignment`, a segment by its `alias` or else its
+`type`. If you add several segments to one block, their order is not fixed. The status
+line's segments have the aliases `model`, `context`, `five-hour` and `seven-day`:
+
+```toml
+version = 4
+extends = "midgard-claude.toml"
+
+[[blocks]]
+type = "prompt"
+alignment = "left"
+
+[[blocks.segments]]
+type = "claude"
+alias = "model"
+template = "<cyan>{{ .Model.DisplayName }}</>"
+```
+
+## Coming from 0.x
+
+The desktop was called Saola up to 0.x and is now called Midgard. Nothing reads the old
+names, so change all of these:
+
+| 0.x | 2.0 |
+|---|---|
+| package `saola-theme` | package `libmidgard` |
+| `use saola_theme::...` | `use midgard::...` |
+| `saola_theme::tokens` | `midgard::theme` |
+| package `saola-tokens`, `saola_tokens` | package `midgard-theme`, `midgard_theme` |
+| `~/.config/saola/` | `~/.config/midgard/` |
+| `SAOLA_CONFIG_DIR` | `MIDGARD_CONFIG_DIR` |
+| command `saola-export-alacritty` | `midgard-theme export alacritty` |
+
+Move your settings folder yourself. The data and system folders follow the same pattern,
+for example `/usr/share/midgard/themes`. The API also changed in 2.0: the
+[migration guide](docs/midgard-v2/SPEC.md#8-app-migration-guide) has the steps.
+
+## Versions
+
+Apps pin a release tag and move it when they choose. From 2.0, `libmidgard` and
+`midgard-theme` follow semantic versioning: removing or renaming a role or a helper is a
+major release.
 
 ## License
 

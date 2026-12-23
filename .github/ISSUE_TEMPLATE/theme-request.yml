@@ -17,7 +17,7 @@ body:
       label: Design source
       description: >-
         Where each value comes from — a style-guide section, a concept mockup
-        measurement, or a `design/saola-tokens.json` entry. A value with no
+        measurement, or an entry in a `themes/*.toml` file. A value with no
         design source waits on the maintainer.
     validations:
       required: true

@@ -1,0 +1,19 @@
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2.75"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <!-- Mannaz, the M rune: two staves, each with a diagonal to the other. The
+       diagonals cross, and the second is cut there so that it passes under
+       the first. -->
+  <path d="M5 21V3L19 15.5" />
+  <path d="M19 21V3" />
+  <!-- Flat ends, so the cut is square. Both outer ends lie on a stave. -->
+  <path stroke-linecap="butt" d="M19 3L13.9 7.55M10.1 10.95L5 15.5" />
+</svg>

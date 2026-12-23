@@ -2,8 +2,9 @@
 
 **Date:** 2026-12-12
 **Status:** accepted in outline by the owner; details in
-[`docs/saola-v2/SPEC.md`](../saola-v2/SPEC.md). Q1 to Q11 all decided by the owner on
+[`docs/midgard-v2/SPEC.md`](../midgard-v2/SPEC.md). Q1 to Q11 all decided by the owner on
 2026-12-19 (recorded on issue #48); owner decisions complete.
+**Since:** `saola-appearance` is now `saola_theme::live`, behind the `live` feature (issue #140).
 
 ## Context
 
@@ -18,7 +19,8 @@ default, and the desktop should follow the system's light/dark preference live.
 - Saola v2 is a major version of this repo: `saola-tokens` and `saola-theme` go to
   2.0.0. No new repo.
 - A theme may change colors, type, geometry, elevation and motion. Saola fixes role
-  names, layout sizes, accessibility rules and behaviour.
+  names, layout sizes and behaviour. Contrast is not fixed: it is measured and reported
+  (see "Contrast is advisory" below).
 - Every theme ships a light and a dark mode; modes replace `Surface`. v1's shell
   versus window idea survives as the `Chrome` context.
 - Fixed interaction roles (focus, active, selection) and status roles (info, success,
@@ -47,8 +49,10 @@ default, and the desktop should follow the system's light/dark preference live.
 3. **A theme is grounds plus a mode map.** Each mode maps the shell and window
    contexts to named grounds, so Classic light is exactly v1's default and Classic
    dark is v1's ink-window preference.
-4. **Accessibility is enforced at load.** A theme that breaks a hard contrast rule is
-   refused and the previous theme stays; reduced motion is applied by the resolver.
+4. **Contrast is advisory at load.** A theme that fails a contrast rule loads with a
+   warning (superseding the first draft, which refused it; see below). Schema and parse
+   errors still refuse and the previous theme stays. Reduced motion is applied by the
+   resolver.
 5. **Index interaction is monochrome**, and Classic's terracotta darkens to `#A85A28`
    because `#C67139` under ivory labels is 3.57:1 (both accepted by the owner on
    2026-12-19, Q1 and Q3).
@@ -86,6 +90,33 @@ Answers to the spec's open questions, recorded on issue #48:
   fixes and requests a consumer needs sooner take a hotfix lane off `main`, and `main`
   is merged back into `dev` with a merge commit after each one.
 - The 2.0.0 release keeps waiting on T15 (recording the nodetwo.io token file path).
+
+## Contrast is advisory (2026-12-19)
+
+The owner decided that contrast, colours and similar choices belong to the theme
+author. The rules A1 to A14 stay as code in `saola-tokens::rules`, but they are
+advisory: a theme that fails one loads with a warning that names the rule and the
+measured contrast, and is never refused. This applies to every theme, **including the
+built-in Index and Classic**. Their signed-off values (Q3 `#A85A28`, V39 0.57, the
+lock-screen scrim alphas) stay as the authors' choices, and nothing enforces them.
+Saola fixes role names, sizes and behaviour. The owner declined two alternatives:
+built-in themes still having to pass every rule, and reopening Q3 and V39. Recorded on
+issue #48; task #72 amended the spec, and T7 (#55) now reports warnings.
+
+## Control hover and press derive by compositing (2026-12-19)
+
+Spec section 3.1 first derived `control.rest_hover` as `fill.subtle` laid over
+`control.rest` when the rest fill is opaque, and as plain `fill.subtle` when it is not
+(`rest_pressed` the same with `fill.default`). Over a translucent rest that made a
+control hover weaker than it rests: Classic `ink-window` (rest ivory 0.12) would hover
+at ivory 0.07 and press at 0.12, and Classic `paper` (rest ink 0.08) at ink 0.04 and
+0.08. The owner accepted the resolver's rule instead: the fill step is always laid over
+the rest fill with `Color::over`. Over `none` this equals the old rule, and over any
+translucent rest it reads stronger than rest. It does not reproduce v1's exact alphas
+(v1 stepped up its ladder: 0.16 and 0.16 on ink windows, 0.14 and 0.14 on paper), so
+Classic writes `rest_hover` and `rest_pressed` explicitly in all three grounds. The
+alternative "step to the next fill on the ladder" was not taken. Recorded on PR #80
+(task #52), which amended the spec.
 
 ## Consequences
 

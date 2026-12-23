@@ -14,9 +14,10 @@ Closes #
 
 - [ ] `cargo fmt --check`
 - [ ] `cargo clippy --workspace --all-targets -- -D warnings`
+- [ ] `cargo clippy -p libmidgard -- -D warnings`
 - [ ] `cargo test --workspace`
-- [ ] `cargo build -p saola-theme --example gallery`
-- [ ] `cargo tree -p saola-tokens -e normal` shows only serde/toml/thiserror
+- [ ] `cargo build -p libmidgard --example gallery`
+- [ ] `cargo tree -p midgard-theme -e normal` shows only serde/toml/thiserror
 
 ## Visual check (run by the orchestrator after merge)
 

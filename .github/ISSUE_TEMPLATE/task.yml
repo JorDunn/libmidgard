@@ -36,7 +36,7 @@ body:
       description: >-
         Prefer native "blocked by" links. Where a link cannot be made, add
         one line per blocker in exactly this form.
-      placeholder: "Blocked by: JorDunn/saola-theme#N"
+      placeholder: "Blocked by: JorDunn/libmidgard#N"
   - type: textarea
     id: notes
     attributes:

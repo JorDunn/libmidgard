@@ -1,0 +1,327 @@
+# Midgard theme file, schema 2. The schema number changes only for a breaking
+# change to this format (section 2.5).
+schema = 2
+id = "index"                     # must match the file stem
+name = "Index"
+description = "Monochrome, square, hairlines. Plex Sans and Mono."
+default_mode = "light"           # used when mode = "auto" and the system has no preference
+
+[families]
+ui = "IBM Plex Sans"
+display = "IBM Plex Sans"        # Index has no serif: display roles use the sans
+mono = "IBM Plex Mono"
+
+# Named raw colors. Roles below reference these as "@name" or "@name/alpha".
+# Values come from the nodetwo.io Index mockup's :root and .dark blocks, except
+# light terracotta, which is the site's shipped --code value (src/styles/site.css;
+# darker than the mockup's #B5583A so it clears 4.5:1 on the panel tone too).
+[palette]
+white = "#FFFFFF"
+black = "#000000"
+mute = "#4D4D4D"
+faint = "#707070"
+hair = "#DEDEDE"
+panel = "#F7F7F6"
+night = "#111111"
+bone = "#ECE9E3"
+night-mute = "#B3AFA8"
+night-faint = "#8F8B85"
+night-hair = "#2A2A28"
+night-panel = "#151514"
+terracotta = "#AD5438"
+terracotta-night = "#D98A6C"
+sage = "#56745A"
+sage-night = "#9CB89E"
+blue = "#3D6A8F"
+blue-night = "#7FA6C6"
+
+# ---------------------------------------------------------------- grounds --
+# A ground is every color role for one background tone. Index has two.
+
+[grounds.light.surface]
+base = "@white"                  # the ground itself: window background, panel bar
+raised = "@white"                # popovers, menus, cards, dialogs (flat: an outline separates them)
+sunken = "@panel"                # wells, inset panels, sidebars, code blocks
+
+[grounds.light.text]
+primary = "@black"
+secondary = "@mute"
+tertiary = "@faint"              # metadata; still body-contrast (4.5:1)
+placeholder = "@faint"
+disabled = "#A8A8A8"             # (proposed) exempt from contrast, never the only cue
+
+[grounds.light.rule]
+hairline = "@hair"               # dividers, card and popover outlines
+strong = "@black"                # the 1px rule above a section, as on the site
+
+[grounds.light.fill]
+subtle = "@black/0.04"           # hover on a bare element, zebra rows   (proposed)
+default = "@black/0.08"          # pressed bare element, chips             (proposed)
+strong = "@black/0.14"           # strongest neutral fill                  (proposed)
+track = "@hair"                  # slider and progress tracks
+
+[grounds.light.control]
+rest = "none"                    # a control at rest: no fill...
+rest_text = "@black"
+border = "#8A8A8A"               # ...field, checkbox, radio and toggle boundary, 3:1 (proposed)
+# rest_hover and rest_pressed are derived (section 3.1)
+
+[grounds.light.interaction]
+focus = "@black"                 # keyboard focus ring
+active = "@black"                # on / live / primary action fill
+on_active = "@white"
+selection = "@black"             # selected row, tile, segment
+on_selection = "@white"
+text_highlight = "@black"        # selected text in an input, as the site's ::selection
+on_text_highlight = "@white"
+accent_text = "@black"           # hint text and links (underlined)
+
+[grounds.light.status]
+info = "@blue"
+success = "@sage"
+warning = "#8A6100"              # (proposed) amber
+danger = "#B0173F"               # (proposed) crimson, held about 30 ΔE from terracotta
+# on_info, on_success, on_warning, on_danger are derived from surface.base
+
+[grounds.light.category]         # free slots an app gives meaning to
+c1 = "@terracotta"
+c2 = "@sage"
+c3 = "@blue"
+
+[grounds.light.scrim]
+tint = "@white"                  # every scrim is this color at Midgard's alpha ladder
+# per-scrim alpha overrides are allowed, e.g. lock_awake = 0.62
+lock_rest = [0.40, 0.40, 0.40]   # (proposed) so the clock clears 3:1 on a black wallpaper (section 4.4)
+
+[grounds.light.elevation.popover]
+shadow = "none"
+outline = "@hair"
+[grounds.light.elevation.overlay]  # dialogs, launcher, notification cards
+shadow = { color = "@black/0.16", y = 12, blur = 32 }   # (proposed)
+outline = "@hair"
+[grounds.light.elevation.window]
+shadow = "none"
+outline = "none"
+
+# The dark ground: same keys, night values.
+[grounds.dark.surface]
+base = "@night"
+raised = "@night"
+sunken = "@night-panel"
+
+[grounds.dark.text]
+primary = "@bone"
+secondary = "@night-mute"
+tertiary = "@night-faint"
+placeholder = "@night-faint"
+disabled = "#5C5955"             # (proposed)
+
+[grounds.dark.rule]
+hairline = "@night-hair"
+strong = "@bone"
+
+[grounds.dark.fill]
+subtle = "@bone/0.06"            # (proposed)
+default = "@bone/0.10"           # (proposed)
+strong = "@bone/0.16"            # (proposed)
+track = "@night-hair"
+
+[grounds.dark.control]
+rest = "none"
+rest_text = "@bone"
+border = "#6E6A64"               # (proposed)
+
+[grounds.dark.interaction]
+focus = "@bone"
+active = "@bone"
+on_active = "@night"
+selection = "@bone"
+on_selection = "@night"
+text_highlight = "@bone"
+on_text_highlight = "@night"
+accent_text = "@bone"
+
+[grounds.dark.status]
+info = "@blue-night"
+success = "@sage-night"
+warning = "#D9B25F"              # (proposed)
+danger = "#EE6F85"               # (proposed)
+
+[grounds.dark.category]
+c1 = "@terracotta-night"
+c2 = "@sage-night"
+c3 = "@blue-night"
+
+[grounds.dark.scrim]
+tint = "@night"
+lock_awake = 0.64                # raised from 0.62 so the prompt clears 4.5:1 on a white wallpaper
+lock_rest = [0.55, 0.55, 0.55]   # (proposed) so the clock clears 3:1 on a white wallpaper (section 4.4)
+
+[grounds.dark.elevation.popover]
+shadow = "none"
+outline = "@night-hair"
+[grounds.dark.elevation.overlay]
+shadow = { color = "@black/0.55", y = 12, blur = 32 }   # (proposed)
+outline = "@night-hair"
+[grounds.dark.elevation.window]
+shadow = "none"
+outline = "none"
+
+# ------------------------------------------------------------------ modes --
+[modes.light]
+shell = "light"
+window = "light"
+terminal = "light"
+
+[modes.dark]
+shell = "dark"
+window = "dark"
+terminal = "dark"
+
+# ------------------------------------------------------------------- type --
+# family is a key of [families]; case is "none" or "upper"; tracking is in em
+# (stored, not rendered by iced 0.14).
+[type.clock]       # lock and greeter clock
+family = "display"
+size = 168
+weight = 500
+tracking = -0.035
+
+[type.title]       # screen title ("Starting niri…")
+family = "display"
+size = 44
+weight = 500
+tracking = -0.03
+
+[type.heading]     # panel heading
+family = "display"
+size = 22
+weight = 500
+tracking = -0.01
+
+[type.dialog_title] # dialog title: one step above heading, as in v1 (proposed)
+family = "display"
+size = 24
+weight = 500
+tracking = -0.01
+
+[type.section]     # section heading in a window; takes the § marker in Index
+family = "display"
+size = 20
+weight = 500
+
+[type.input_large] # launcher field
+family = "ui"
+size = 22
+weight = 400
+
+[type.body]
+family = "ui"
+size = 13.5
+weight = 400
+
+[type.body_strong] # row titles
+family = "ui"
+size = 13.5
+weight = 500
+
+[type.bar]         # panel and bar text; Midgard floor is 13 px
+family = "ui"
+size = 13
+weight = 500
+
+[type.secondary]
+family = "ui"
+size = 12.5
+weight = 400
+
+[type.meta]        # dates, sizes, counts: mono in Index
+family = "mono"
+size = 12
+weight = 400
+
+[type.label]       # section label
+family = "mono"
+size = 11
+weight = 400
+case = "none"
+tracking = 0.02
+
+[type.keycap]
+family = "mono"
+size = 11
+weight = 500
+
+[type.code]        # paths, hex, D-Bus names
+family = "mono"
+size = 12.5
+weight = 400
+
+[type.date]        # lock-screen date line, avatar initials
+family = "ui"
+size = 22
+weight = 400
+
+[type.metrics]
+line_height = 1.25
+
+# --------------------------------------------------------------- geometry --
+[geometry.radius]
+control = 2        # buttons, chips, fields, toggle tracks, segmented controls
+row = 0            # list rows, menu rows
+checkbox = 2
+knob = 1           # toggle knob, slider handle
+tile = 2           # grid tiles, icon tiles, keycaps
+inset = 0          # inset panels
+card = 0           # notification cards
+popover = 0
+popover_wide = 0
+window = 0         # Midgard-drawn window corners and niri's corner radius
+selection = 0      # capture selection rectangle
+indicator = 999    # status dots and category dots stay round
+avatar = 2
+
+[geometry.stroke]
+hairline = 1
+rule_strong = 1
+ring = 2           # focus ring width; Midgard floor is 2
+ring_offset = 2    # positive = drawn outside the widget with a gap (site: outline-offset 3px)
+window_border = 2  # niri focus border; Midgard floor is 2 (it is the focus indicator)
+control_border = 1 # buttons at rest get a hairline outline in Index
+checkbox_border = 1
+icon = 1.5         # Lucide stroke width, as on the site
+
+# ----------------------------------------------------------------- motion --
+# Only the themeable part. Midgard fixes what may animate and the behaviour
+# timings (section 3.5).
+[motion]
+hover = { duration = 120, easing = "ease-out" }                   # (proposed)
+popover = { duration = 120, easing = "ease-out", travel = 4, scale = 1.0 }  # (proposed)
+wake = { duration = 300, easing = "ease-out", scale = 1.0 }       # (proposed)
+toast_in = { duration = 250, easing = "ease-out" }                # (proposed)
+toast_out = { duration = 600, easing = "linear" }                 # (proposed)
+flash = { duration = 150, easing = "linear" }
+
+# ----------------------------------------------------------------- motifs --
+[motifs]
+section_mark = "§"   # prefixed to numbered section headings: "§2 Display"
+label_case = "none"
+
+# -------------------------------------------------------------- terminals --
+[terminals.light]
+background = "#FFFFFF"
+foreground = "#000000"
+cursor = "#000000"
+cursor_text = "#FFFFFF"
+selection = "#0000002E"
+normal = { black = "#000000", red = "#B3261E", green = "#4F6B53", yellow = "#7A5600", blue = "#3D6A8F", magenta = "#8A4F6A", cyan = "#2F6E6A", white = "#4D4D4D" }
+bright = { black = "#707070", red = "#A0331F", green = "#56745A", yellow = "#8A6100", blue = "#335E80", magenta = "#7A4560", cyan = "#2A625E", white = "#707070" }
+
+[terminals.dark]
+background = "#111111"
+foreground = "#ECE9E3"
+cursor = "#ECE9E3"
+cursor_text = "#111111"
+selection = "#ECE9E333"
+normal = { black = "#111111", red = "#F08A7E", green = "#9CB89E", yellow = "#D9B25F", blue = "#7FA6C6", magenta = "#C99AB0", cyan = "#8CBDB6", white = "#B3AFA8" }
+bright = { black = "#5C5955", red = "#F6A59B", green = "#B4CDB6", yellow = "#E6C67F", blue = "#9DBCD6", magenta = "#DBB3C5", cyan = "#A8D0CA", white = "#ECE9E3" }

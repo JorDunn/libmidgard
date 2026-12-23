@@ -1,10 +1,10 @@
-# Saola Touch Edges
+# Midgard Touch Edges
 
-Who owns each screen edge on a touch device, and what a finger on that edge does. Saola
-components vendor this file next to the style guide. Like the style guide, it is the
+Who owns each screen edge on a touch device, and what a finger on that edge does. Midgard
+components link to this file; they do not copy it. Like the style guide, it is the
 source of truth: if an implementation disagrees with it, the implementation is wrong.
 
-All sizes are logical pixels and are theme tokens (`sizes.*` in `saola-tokens`). Read
+All sizes are logical pixels and are theme tokens (`sizes.*` in `midgard-theme`). Read
 them from the theme. Do not copy the numbers into a consumer.
 
 ---
@@ -50,7 +50,7 @@ when the keyboard is open, and a thicker strip would eat the keyboard's space ba
 
 Travel is measured within one touch grab, from the touch-down point to the current
 point. The two thresholds do not overlap (`tap_tolerance` < `swipe_threshold`, and a
-test in `saola-tokens` keeps it that way).
+test in `midgard-theme` keeps it that way).
 
 | Gesture | Condition | Action |
 |---|---|---|
@@ -64,7 +64,7 @@ The dead band between the two thresholds is deliberate. A short drag is not a sl
 tap and not a weak swipe; guessing either way opens something the user did not ask
 for.
 
-The launcher opens and dismisses on `motion.popover` (style guide §5). There is no
+The launcher opens and dismisses on `motion.popover` (style guide §6). There is no
 separate launcher motion token.
 
 ---
@@ -76,7 +76,7 @@ separate launcher motion token.
 | `io.saola.Keyboard1` (`Toggle`) | saola-keyboard | `saola-keyboard/docs/keyboard-spec.md` |
 | `io.saola.Launcher1` (`Toggle`, `Show`, `Hide`; `Visible`; `VisibilityChanged`) | saola-launcher | `saola-launcher/README.md`, section "Frozen contract: io.saola.Launcher1" |
 
-Paths are relative to the parent directory that holds the Saola repositories. The
+Paths are relative to the parent directory that holds the Midgard repositories. The
 D-Bus interfaces are the contract between the strip and the components it drives; this
 file only says which gesture calls which method.
 

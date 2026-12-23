@@ -1,0 +1,18 @@
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2.75"
+  stroke-linecap="butt"
+  stroke-linejoin="round"
+>
+  <!-- Three circles of radius 9.6, their centers 6.3 from (12,13.6) at
+       90, 210 and 330 degrees. The knot is the far arc of each, from tip to
+       tip, cut three times where the line passes under itself. -->
+  <path d="M18.238 12.603A9.6 9.6 0 0 1 21.569 19.124A9.6 9.6 0 0 1 8.423 13.7" />
+  <path d="M8.017 8.697A9.6 9.6 0 0 1 12 2.551A9.6 9.6 0 0 1 13.875 16.648" />
+  <path d="M9.745 19.501A9.6 9.6 0 0 1 2.431 19.124A9.6 9.6 0 0 1 13.702 10.452" />
+</svg>
