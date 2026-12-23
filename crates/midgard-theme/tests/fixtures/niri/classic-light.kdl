@@ -1,0 +1,52 @@
+// The niri look of the Midgard theme "classic" in light mode.
+// Written by `midgard-theme export niri`: the next export replaces this file.
+// niri does not follow light or dark, so export again after you change either.
+
+layout {
+    border {
+        on
+        width 2
+        active-color "#a85a28ff"
+        inactive-color "#fffff01f"
+        urgent-color "#d0544aff"
+    }
+
+    focus-ring {
+        off
+    }
+
+    shadow {
+        on
+        softness 64
+        spread 0
+        offset x=0 y=24
+        color "#0c0a0080"
+    }
+
+    tab-indicator {
+        active-color "#a85a28ff"
+        inactive-color "#fffff01f"
+        urgent-color "#d0544aff"
+    }
+
+    insert-hint {
+        color "#a85a2880"
+    }
+}
+
+overview {
+    backdrop-color "#0c0a00ff"
+
+    workspace-shadow {
+        on
+        softness 64
+        spread 0
+        offset x=0 y=24
+        color "#0c0a0080"
+    }
+}
+
+window-rule {
+    geometry-corner-radius 24
+    clip-to-geometry true
+}

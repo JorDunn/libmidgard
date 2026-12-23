@@ -59,8 +59,9 @@ the system color scheme. The gallery restyles when the file or the system settin
 
 - **`midgard-theme`**: the design tokens and theme files as pure data (serde and TOML, no
   GUI dependencies). It also holds the exporters: `midgard-theme export alacritty` prints an
-  Alacritty `colors.*` config for a theme and mode, and `midgard-theme export ghostty`
-  prints a [Ghostty theme file](#ghostty-colors).
+  Alacritty `colors.*` config for a theme and mode, `midgard-theme export ghostty`
+  prints a [Ghostty theme file](#ghostty-colors), and `midgard-theme export niri` prints
+  the [window look for niri](#niri).
 - **`libmidgard`**: style helpers for [iced](https://iced.rs) 0.14. This is what Midgard
   apps import. Its `live` feature watches `theme.toml`, the active theme file and the
   system appearance, hands out resolved themes, and writes the system color scheme.
@@ -113,6 +114,37 @@ Ghostty now follows the system light and dark setting by itself. When you change
 desktop theme, run the two export commands again and reload Ghostty's config
 (`ctrl+shift+,` on Linux). On Linux, `window-theme = ghostty` also colors Ghostty's own
 title bar from the terminal colors.
+
+## niri
+
+niri 25.11 or later can take its window look from your theme: the border, the shadow,
+the window corners, the tab and insert hint colors and the overview. Save it next to your
+niri config:
+
+```bash
+midgard-theme export niri > ~/.config/niri/midgard.kdl
+```
+
+Then add this line at the end of `~/.config/niri/config.kdl`, at the top level, outside
+every block:
+
+```kdl
+include "midgard.kdl"
+```
+
+Save the file first: niri reports an error for an include of a missing file.
+
+The position of the line decides what wins. The theme replaces what you set above the
+line, and what you set below it replaces the theme. That includes window rules: the
+export has a rule that sets the corner radius of every window, so put a rule with a
+radius of its own below the line. A gradient that you set above the line for a border or
+tab color gives way to the theme's color.
+
+The export sets nothing else. Gaps, struts, keys, outputs, `prefer-no-csd` and the
+wallpaper stay yours.
+
+niri does not follow the system light and dark setting. After you change the theme or the
+mode, run the export again. niri sees the new file and reloads by itself.
 
 ## Coming from 0.x
 

@@ -188,7 +188,7 @@ Geometry is themeable. Use the token that names your element, and never a fixed 
 | `radius.inset` | Inset panels, media rows |
 | `radius.card` | Notification cards and dialogs |
 | `radius.popover`, `radius.popover_wide` | Popovers, quick settings, launcher, power menu |
-| `radius.window` | Midgard window corners |
+| `radius.window` | Midgard window corners and niri's window corners |
 | `radius.selection` | Capture selection |
 | `radius.indicator` | Status and category dots |
 | `radius.avatar` | Avatars |
@@ -201,10 +201,11 @@ Geometry is themeable. Use the token that names your element, and never a fixed 
 
 Elevation has three levels, each a shadow and an outline, either of which may be absent:
 `popover` (popovers and menus, tooltips), `overlay` (dialogs, launcher, notification
-cards) and `window` (Midgard-drawn windows).
+cards) and `window` (Midgard-drawn windows, and the windows niri draws through the
+[niri export](#niri)).
 
 Only true overlays cast shadows: popovers and menus (and tooltips), dialogs, the
-launcher, notification cards and Midgard-drawn windows. Plain cards, tiles, insets and controls
+launcher, notification cards and windows. Plain cards, tiles, insets and controls
 never cast one. A theme may use outlines instead of shadows.
 
 ### 2. State rules
@@ -1043,9 +1044,26 @@ by 24 view box, so it scales with the icon: 1.5 is 1.5 px in a 24 px icon and 1 
   stubs at each end (`container::dash`). The focused dash is solid `text.primary`, the
   one "on" mark that does not use `active`. Resting dashes are `text.placeholder` and
   stubs `text.disabled`.
-- niri decorates a window with a border of `stroke.window_border` and nothing else. It
-  shows focus, in `interaction.focus`. Ordinary apps get no title bar. Midgard's own windows
-  draw a `window_header` (`chrome::window_header`, `chrome::window_frame`).
+- niri decorates a window with a border of `stroke.window_border`, the theme's window
+  corners and, where `elevation.window` has one, its shadow. There is no focus ring: the
+  border shows focus, in `interaction.focus`. Ordinary apps get no title bar. Midgard's own
+  windows draw a `window_header` (`chrome::window_header`, `chrome::window_frame`).
+- `midgard-theme export niri` writes this look as a file that the user includes from their
+  niri config, from the shell ground:
+
+  | niri | From |
+  |---|---|
+  | `layout.border`: width and active color | `stroke.window_border`, `interaction.focus` |
+  | border inactive and urgent colors | `rule.hairline`, `status.danger` |
+  | `layout.focus-ring` | off |
+  | `layout.shadow` | `elevation.window`; off when the theme has none |
+  | `layout.tab-indicator` colors | as the border |
+  | `layout.insert-hint` color | `interaction.focus` at half its alpha |
+  | `overview` backdrop | `surface.base` |
+  | `overview` workspace shadow | `elevation.window`; off when the theme has none |
+  | a `window-rule` for all windows | `radius.window`, with clipping to the window |
+
+  Gaps, struts, keys, outputs, the title bar preference and the wallpaper stay the user's.
 - **There is no minimise and no taskbar.** Do not add a minimise button. The closest
   thing is "Send to workspace", which belongs in the window menu. A Midgard header has a
   close button only; a double click maximises.
@@ -1137,7 +1155,8 @@ never writes. GTK 4 and Qt 6.5 or later follow only with the GTK or GNOME portal
 (`xdg-desktop-portal-gtk` or `xdg-desktop-portal-gnome`). GTK 3 apps do not follow.
 
 `midgard-theme export alacritty` and `midgard-theme export ghostty` take `--theme` and
-`--mode` and print the terminal colors.
+`--mode` and print the terminal colors. `midgard-theme export niri` takes the same flags
+and prints the [niri look](#niri).
 
 #### `panel.toml`
 

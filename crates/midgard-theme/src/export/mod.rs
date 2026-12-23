@@ -1,10 +1,10 @@
 //! Exporters: a resolved theme written out in another program's format.
 //!
-//! Each format is a module of its own, [`alacritty`] and [`ghostty`], with its
-//! `render`, `USAGE` and `run`. The `midgard-theme export <format>` command
-//! runs them. What every format shares is here: the `--theme` and `--mode`
-//! flags, reading `theme.toml`, the notices and errors, and blending a
-//! translucent color for a format with no alpha.
+//! Each format is a module of its own, [`alacritty`], [`ghostty`] and
+//! [`niri`], with its `render`, `USAGE` and `run`. The `midgard-theme export
+//! <format>` command runs them. What the formats share is here: the `--theme`
+//! and `--mode` flags, reading `theme.toml`, the notices and errors, and
+//! blending a translucent color for a format with no alpha.
 
 use std::fmt;
 
@@ -26,9 +26,10 @@ does not ask the desktop for its colour scheme.
 
 pub mod alacritty;
 pub mod ghostty;
+pub mod niri;
 
 /// Pre-composite a translucent token colour onto `background`, for a format
-/// with no alpha. Every exporter uses this one rule.
+/// with no alpha. Every terminal exporter uses this one rule.
 pub fn composite_over_background(color: Color, background: Color) -> Color {
     color.over(background)
 }
@@ -122,7 +123,8 @@ pub struct Exported {
 /// `--theme` that fails to load is an error instead: the user asked for that
 /// theme by name.
 ///
-/// `render` is the format: [`alacritty::render`] or [`ghostty::render`].
+/// `render` is the format: [`alacritty::render`], [`ghostty::render`] or
+/// [`niri::render`].
 pub fn export(args: &Args, env: &Env, render: fn(&Theme) -> String) -> Result<Exported, CliError> {
     let mut notices = Vec::new();
     let mut selection = match Selection::read(env) {

@@ -85,7 +85,7 @@ contrast and reports it, and never refuses a theme for it.
 - **High-contrast variants.** The portal's `contrast` key is read and exposed, but no
   theme ships a high-contrast mode in 2.0 (Q7, decided: read and expose only).
 - **Per-app theme overrides.** One selection applies to the whole session.
-- **GTK, Qt, GRUB, Plymouth exporters.** Alacritty and Ghostty are the only exporters. Writing
+- **GTK, Qt, GRUB, Plymouth exporters.** Alacritty, Ghostty and niri are the only exporters. Writing
   the system `color-scheme` (section 5.5) is not an exporter: it tells GTK and Qt
   apps light or dark, and generates no GTK or Qt theme.
 - **Index's web motifs on the desktop.** The desktop takes only Plex Mono labels and
@@ -832,7 +832,7 @@ Per ground, three levels, each `{ shadow, outline }`:
 |---|---|
 | `popover` | Popovers, menus, tooltips, pick-list menus |
 | `overlay` | Dialogs, the launcher, notification cards |
-| `window` | Midgard-drawn windows (usually none; niri draws the border) |
+| `window` | Midgard-drawn windows, and niri's window and workspace shadows in its export (usually none) |
 
 A shadow is `{ color, y, blur }` or `"none"`; an outline is a color or `"none"`, drawn
 at `stroke.hairline`. Shadows only on true overlays stays a Midgard rule; a theme may
