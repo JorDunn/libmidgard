@@ -594,7 +594,7 @@ module's source, because "which of these costs me battery" is the question it an
 | Settings | Window | Sidebar and pages. Every module row names its D-Bus source |
 | File picker (portal) | Window | Places sidebar, breadcrumbs, list or grid |
 | Capture overlay | Shell | Capture scrim outside the selection, dashed `active` edge with round handles, size readout, floating toolbar |
-| Terminal | Window | See [appendix A](#a-terminal-palettes) |
+| Terminal | Window | See [appendix A](#a-terminal-palettes). Inside another window: [embedded terminal](#embedded-terminal) |
 
 A surface with a title bar is a window. A window sits beside GTK and Qt apps and should
 not look like shell chrome.
@@ -794,7 +794,8 @@ new-tab button (`widget::tab_bar`; the styles are `tab::tab` and `tab::close`).
 | Focused | The [ring](#focus), inside the tab in every theme |
 
 The active tab never takes `selection`. The selected row in the content below it stays
-the only strong color in the window. In a [split view](#split-view) that is the selected
+the only strong color in the window, apart from the grid of an
+[embedded terminal](#embedded-terminal). In a [split view](#split-view) that is the selected
 row of the focused pane.
 
 A tab is `radius.control` and as wide as its title needs, within the
@@ -849,8 +850,9 @@ There can be one selected row or tile in each pane:
 | In the focused pane | `selection` with `on_selection`, as in any list |
 | In any other pane | `fill.strong` with the undimmed `text.primary`, icon and metadata included; `fill.subtle` on hover and `fill.default` on press lie over it |
 
-So the selected row of the focused pane is the only strong color in the window, and it
-shows which file the keyboard acts on. Style the rows with the pane's own theme
+So the selected row of the focused pane is the only strong color in the window, apart from
+the grid of an [embedded terminal](#embedded-terminal), and it shows which file the
+keyboard acts on. Style the rows with the pane's own theme
 (`PaneTheme::list_row`, `disclosure_row`, `selection_tile` and `selected_text`). The keyboard cursor, which
 is the [ring](#focus) on one row, shows in the focused pane only.
 
@@ -897,6 +899,32 @@ draws the end panel and at last the start panel under their minimums. Without th
 start panel leaves the content nothing and draws the end panel under its minimum. The app
 sets a window minimum that holds both panel minimums, both handles and the content's
 minimum.
+
+#### Embedded terminal
+
+A Saola window may hold an embedded terminal, such as a terminal panel in a file manager.
+The character grid of that terminal draws the terminal palette of the theme,
+`theme.terminal`, and not color roles. The maintainer approved this exception on
+2026-12-22.
+
+| Field of `theme.terminal` | Draws, inside the grid |
+|---|---|
+| `foreground`, `background` | Text with no ANSI color, and the cells behind it |
+| `normal`, `bright` | The sixteen ANSI colors, `black` to `white` in each |
+| `cursor`, `cursor_text` | The cursor and the character under it |
+| `selection` | The wash behind selected text |
+
+**The terminal follows the mode.** A theme file names one palette for each mode
+([appendix A](#a-terminal-palettes)), and `theme.terminal` is the one for the mode in
+force. So a light window shows the light palette and a dark window the dark one. The
+terminal is not always dark.
+
+**The palette stays in the grid.** It never colors a control, a fill, a border or text
+outside the grid. What surrounds the grid takes the normal roles: the panel, its header,
+the scrollbar, the padding and the focus ring. In a [docked panel](#docked-panel) the
+padding around the grid is therefore the panel's own `surface.sunken`.
+
+`saola-theme` does not do this yet: it does not offer the palette as iced colors.
 
 #### Segmented controls, sliders and progress
 
@@ -1095,7 +1123,8 @@ A panel built on v2 has no `[colors]` table: colors come from the theme.
 ### 11. Checklist for a new surface
 
 1. Is it shell or window? Does every helper get the matching `Chrome`?
-2. Does every color come from a role, with no color value in the app?
+2. Does every color come from a role, with no color value in the app? The terminal
+   palette is the exception, in the grid of an [embedded terminal](#embedded-terminal) only.
 3. Is there exactly one live element, and is it the only one in `active`?
 4. Is every control at rest `control.rest` with `control.rest_text`?
 5. Do hover and press use the fill steps or the derived roles?
@@ -1165,7 +1194,8 @@ The other scrim alphas are the [defaults](#scrims-over-the-wallpaper). The lock-
 alphas are raised enough for the clock to clear 3:1 on any wallpaper.
 
 **Interaction is monochrome.** Focus, active and selection are the foreground color with
-inverted text. In Index, color only ever means a status or a category, so terracotta
+inverted text. In Index, color only ever means a status or a category, except in the
+grid of an [embedded terminal](#embedded-terminal). So terracotta
 (`category.c1`) never reads as "live". `success` and `c2` share a hue, as do `info` and
 `c3`. Danger is crimson, held apart from terracotta.
 
@@ -1200,8 +1230,9 @@ terracotta fill is on, selected or live and takes ivory text.
 
 - Interaction, rest controls, text, fills and rules use these three colors, their alpha
   steps and the two accent-text shades below. Never introduce a grey.
-- The status and category roles are the only other hues, and they are marks. Do not add
-  a fourth color to controls.
+- The status and category roles are the only other hues, and they are marks. The one
+  exception is the sixteen ANSI colors in the grid of an
+  [embedded terminal](#embedded-terminal). Do not add a fourth color to controls.
 - One element per surface is terracotta, with the list-selection exception of
   [section 2](#2-state-rules).
 
@@ -1483,3 +1514,4 @@ with toolchain, duration and time flushed right. Colors are ANSI slots.
 | 2026-12-19 | Control hover and press are the fill step laid over the rest fill |
 | 2026-12-22 | Only true overlays cast shadows: popovers and menus, dialogs, the launcher, notification cards and Saola-drawn windows. A theme may use outlines instead |
 | 2026-12-22 | The v2 look of controls is the rule: an off toggle, checkbox or radio is a control at rest in both themes (Classic's knob is no longer ivory in both states), a selected radio shows a dot, a form field is filled as a control at rest, a hovered bare icon takes the accent text color with its own label below it, and the toast life rule counts down the rest time only |
+| 2026-12-22 | The terminal palette may be drawn inside a Saola window, in the character grid of an [embedded terminal](#embedded-terminal) only, and it follows the theme's light or dark mode |
