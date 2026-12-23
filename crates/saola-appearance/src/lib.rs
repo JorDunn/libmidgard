@@ -21,6 +21,22 @@
 //! The crate has no iced dependency, so a daemon or an exporter can follow
 //! the theme too. Path, selection and loading rules all come from
 //! `saola-tokens`.
+//!
+//! # Using it in an iced app
+//!
+//! An app that depends on this crate directly, and keeps iced's
+//! `linux-theme-detection` feature (on by default), must turn on iced's
+//! `tokio` feature:
+//!
+//! ```toml
+//! iced = { version = "0.14", features = ["tokio"] }
+//! ```
+//!
+//! This crate turns on zbus's `tokio` feature, and Cargo applies it to the
+//! whole build, including the zbus that iced uses to read the color scheme at
+//! start. That zbus then needs a Tokio runtime, which iced provides only with
+//! its `tokio` feature. Without it the app panics with "there is no reactor
+//! running". The `live` feature of `saola-theme` turns the feature on itself.
 
 mod portal;
 pub mod system;

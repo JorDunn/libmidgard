@@ -89,7 +89,19 @@ Every style helper takes the theme and the chrome context it renders in. The API
 cover the rest.
 
 The `live` feature adds `saola_theme::live`. Take the first theme from `live::initial()`
-and follow `live::subscription()`. The app then restyles without a restart.
+and follow `live::subscription()`. The app then restyles without a restart. `live` also
+turns on iced's `tokio` feature, so the app runs on Tokio.
+
+If your app depends on `saola-appearance` directly and keeps iced's
+`linux-theme-detection` feature (on by default), turn on iced's `tokio` feature yourself:
+
+```toml
+iced = { version = "0.14", features = ["tokio"] }
+```
+
+`saola-appearance` turns on zbus's `tokio` feature for the whole build, including the zbus
+that iced uses to read the color scheme at start. Without a Tokio runtime the app panics
+with "there is no reactor running".
 
 ## Versions
 
