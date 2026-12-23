@@ -3,7 +3,7 @@
 **Status:** draft, 2026-12-12. Q1 to Q11 all decided by the owner on 2026-12-19
 (section 10); owner decisions complete, nothing awaits an owner answer.
 2026-12-19: the integration branch is the permanent `dev`, not a `v2` branch (issue #69).
-**Crates:** `saola-tokens` 2.0.0, `saola-theme` 2.0.0, `saola-export-alacritty` 0.2.0, new `saola-appearance` 2.0.0
+**Crates:** `midgard-theme` 2.0.0, `libmidgard` 2.0.0
 **Decision record:** [`docs/decisions/saola-v2-theme-system.md`](../decisions/saola-v2-theme-system.md)
 **Since:** `saola-appearance` is now `saola_theme::live`, behind the `live` feature (issue #140).
 `saola-export-alacritty` is now `saola-tokens export alacritty`, in `saola_tokens::export` (issue #141).
@@ -1642,21 +1642,23 @@ on a scratch clone with release-plz 0.5.0:
   `libmidgard-v2.0.0`. No `chore: release` PR follows.
 - Every path dependency keeps a `version` next to its `path`: release-plz runs
   `cargo package --workspace` at the last tag (commit 957ee68).
-- From 2.0 on, release-plz's normal semver applies: `feat:` → minor, `fix:` → patch,
-  `!`/`BREAKING CHANGE` → major (3.0.0).
+- From 2.0 on, release-plz's normal semver applies (`feat:` → minor, `fix:` → patch,
+  `!`/`BREAKING CHANGE` → major), and the two crates share one version (section 7.4).
 
 ### 7.4 Semver after 2.0
+
+`libmidgard` and `midgard-theme` share one version (`version_group` in
+`release-plz.toml`): a change to either releases both at the higher level, so a theme
+change never reaches an app, which pins a `libmidgard` tag, at a lower level than it
+is. `libmidgard`'s changelog also lists the `midgard-theme` entries.
 
 - Adding a theme, adding an optional derived role, adding a helper: minor.
 - Changing a built-in theme's *values* (a color, a radius): minor, with the change in
   the changelog, because apps do not break but screenshots do.
 - Removing or renaming a role or helper, changing a helper signature, a new schema
   major: major.
-- `saola-appearance` and the exporter version independently. `saola-appearance`
-  starts at 2.0.0 and follows normal semver from there; the exporter stays pre-1.0
-  (minor for breaking). `libmidgard` does not re-export `saola-appearance` types except
-  `AppearanceEvent`, so a breaking change there forces a `libmidgard` major only if
-  that enum changes.
+- The exporters are part of `midgard-theme` and the live code is part of `libmidgard`,
+  so neither has a version of its own.
 
 ---
 
@@ -1896,8 +1898,8 @@ dark `scrim.lock_awake` 0.64.
 
 ## 11. Epic and tasks
 
-**Epic: Saola v2 theme system.** Done when `saola-tokens-v2.0.0`,
-`saola-theme-v2.0.0` and `saola-appearance-v2.0.0` are tagged, Index and Classic ship
+**Epic: Saola v2 theme system.** Done when `midgard-theme-v2.0.0`
+and `libmidgard-v2.0.0` are tagged, Index and Classic ship
 in both modes, live switching works in the gallery, a Saola mode switch sets the
 system color scheme, the Alacritty exporter takes a theme and mode, and the canonical
 style guide is rewritten. App migrations are separate epics in the app repos.
