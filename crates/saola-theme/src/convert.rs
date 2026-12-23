@@ -11,6 +11,8 @@
 //!   the foreign color type.
 //! - [`ShadowExt`] — `saola_tokens::Shadow` → `iced::Shadow`
 //!   (same orphan-rule story).
+//! - [`terminal_palette`] — the theme's terminal palette as iced colors, for
+//!   the character grid of an embedded terminal.
 //! - [`to_iced_theme`] — builds an `iced::Theme` for one [`Chrome`] context
 //!   via `iced::Theme::custom`,
 //!   so consumers keep full interop with third-party widgets and every
@@ -270,10 +272,86 @@ pub fn mono_font_medium(t: &Theme) -> iced::Font {
     )
 }
 
+/// A theme's terminal palette ([`Theme::terminal`]) as iced colors, for an
+/// app that draws an embedded terminal. Build one with [`terminal_palette`].
+///
+/// **Only for the character grid of an embedded terminal**, never outside it:
+/// no control, fill, border or text around the grid takes these colors. That
+/// is the "Embedded terminal" exception in `design/SAOLA-STYLE-GUIDE.md`; what
+/// surrounds the grid takes the normal roles.
+///
+/// The 256-color and 24-bit colors that a program in the terminal asks for are
+/// not part of the palette. Draw them in the grid as they are.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TerminalPalette {
+    /// The sixteen ANSI colors in the standard order. 0 to 7 are the `normal`
+    /// colors black, red, green, yellow, blue, magenta, cyan and white; 8 to
+    /// 15 are the `bright` ones in the same order.
+    pub ansi: [iced::Color; 16],
+    /// Text with no ANSI color.
+    pub foreground: iced::Color,
+    /// The cells behind the text.
+    pub background: iced::Color,
+    /// The cursor.
+    pub cursor: iced::Color,
+    /// The character under the cursor.
+    pub cursor_text: iced::Color,
+    /// The wash behind selected text. It keeps the alpha the theme stores, so
+    /// where that is translucent, draw it over the cell's background.
+    pub selection: iced::Color,
+}
+
+/// The terminal palette of `t`, in the theme's mode, as iced colors. Every
+/// color keeps its alpha.
+///
+/// The limits of [`TerminalPalette`] apply: these colors are for the character
+/// grid of an embedded terminal only, and the colors a program asks for beyond
+/// the sixteen pass through as they are, without this function.
+///
+/// ```
+/// use saola_theme::{terminal_palette, Theme};
+/// use saola_theme::tokens::Mode;
+///
+/// let palette = terminal_palette(&Theme::classic(Mode::Dark));
+/// let red = palette.ansi[1];
+/// let bright_red = palette.ansi[9];
+/// # assert_ne!(red, bright_red);
+/// ```
+pub fn terminal_palette(t: &Theme) -> TerminalPalette {
+    let term = t.terminal;
+    let (normal, bright) = (term.normal, term.bright);
+    TerminalPalette {
+        ansi: [
+            normal.black,
+            normal.red,
+            normal.green,
+            normal.yellow,
+            normal.blue,
+            normal.magenta,
+            normal.cyan,
+            normal.white,
+            bright.black,
+            bright.red,
+            bright.green,
+            bright.yellow,
+            bright.blue,
+            bright.magenta,
+            bright.cyan,
+            bright.white,
+        ]
+        .map(ColorExt::into_iced),
+        foreground: term.foreground.into_iced(),
+        background: term.background.into_iced(),
+        cursor: term.cursor.into_iced(),
+        cursor_text: term.cursor_text.into_iced(),
+        selection: term.selection.into_iced(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use saola_tokens::{Color, Mode};
+    use saola_tokens::{AnsiColors, Color, Mode, Terminal};
 
     #[test]
     fn weight_maps_to_nearest_variant() {
@@ -448,5 +526,64 @@ mod tests {
         let count: usize = sources.iter().map(|s| s.matches(&needle).count()).sum();
         // The needle is assembled at runtime so this test is not a match itself.
         assert_eq!(count, 1);
+    }
+
+    /// Every slot of the palette against the theme's token of the same name.
+    fn assert_palette_matches(t: &Theme) {
+        let p = terminal_palette(t);
+        let term = t.terminal;
+        let (n, b) = (term.normal, term.bright);
+        let expected = [
+            n.black, n.red, n.green, n.yellow, n.blue, n.magenta, n.cyan, n.white, b.black, b.red,
+            b.green, b.yellow, b.blue, b.magenta, b.cyan, b.white,
+        ];
+        let label = format!("{} {:?}", t.name, t.mode);
+        for (i, (got, want)) in p.ansi.iter().zip(expected).enumerate() {
+            assert_eq!(*got, want.into_iced(), "{label}: ansi[{i}]");
+        }
+        assert_eq!(p.foreground, term.foreground.into_iced(), "{label}");
+        assert_eq!(p.background, term.background.into_iced(), "{label}");
+        assert_eq!(p.cursor, term.cursor.into_iced(), "{label}");
+        assert_eq!(p.cursor_text, term.cursor_text.into_iced(), "{label}");
+        assert_eq!(p.selection, term.selection.into_iced(), "{label}");
+    }
+
+    #[test]
+    fn terminal_palette_matches_every_built_in_theme_and_mode() {
+        for mode in [Mode::Light, Mode::Dark] {
+            assert_palette_matches(&Theme::index(mode));
+            assert_palette_matches(&Theme::classic(mode));
+        }
+    }
+
+    /// The built-in palettes repeat some colors (Index light has one gray for
+    /// both `bright.black` and `bright.white`), so a swap of two such slots
+    /// would pass above. Here all 21 slots differ.
+    #[test]
+    fn terminal_palette_keeps_every_slot_apart() {
+        let mut t = Theme::index(Mode::Light);
+        let c = |i: u8| Color::rgb(i, 0x40, 0x80);
+        let row = |first: u8| AnsiColors {
+            black: c(first),
+            red: c(first + 1),
+            green: c(first + 2),
+            yellow: c(first + 3),
+            blue: c(first + 4),
+            magenta: c(first + 5),
+            cyan: c(first + 6),
+            white: c(first + 7),
+        };
+        t.terminal = Terminal {
+            normal: row(0),
+            bright: row(8),
+            foreground: c(16),
+            background: c(17),
+            cursor: c(18),
+            cursor_text: c(19),
+            // Translucent: the alpha must come through as stored.
+            selection: Color::rgba(20, 0x40, 0x80, 0x33),
+        };
+        assert_palette_matches(&t);
+        assert_eq!(terminal_palette(&t).selection.a, f32::from(0x33_u8) / 255.0);
     }
 }

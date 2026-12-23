@@ -72,10 +72,12 @@ impl AnsiColors {
     }
 }
 
-/// Terminal palette — pure data feeding future exporters (an Alacritty
-/// config, other terminal emulators' theme formats, etc). Not consumed by
-/// `saola-theme`'s iced widgets. `design/saola-alacritty.toml` shows the
-/// target shape of one such exporter's output.
+/// Terminal palette — pure data for terminal exporters (an Alacritty config,
+/// other terminal emulators' theme formats, etc) and for apps with an embedded
+/// terminal, which get it as iced colors from `saola_theme::terminal_palette`
+/// and draw it in the character grid only. No widget or style helper of
+/// `saola-theme` reads it. `design/saola-alacritty.toml` shows the target shape
+/// of one exporter's output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Terminal {
