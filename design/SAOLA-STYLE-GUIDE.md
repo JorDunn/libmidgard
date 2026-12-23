@@ -460,8 +460,7 @@ A docked panel sits inside an app window, at its side or along its bottom. A sid
 opens `panel_side_default` wide and is never narrower than `panel_side_min`. A bottom
 panel opens `panel_bottom_default` tall and is never shorter than `panel_bottom_min`.
 These four sizes are not for the desktop's panel, which the Panel rows of the table
-size. The maintainer chose the values on 2026-12-22. `saola-theme` does not do this yet:
-it has the four sizes, but no docked panel widget.
+size. The maintainer chose the values on 2026-12-22. See [docked panel](#docked-panel).
 
 A tree row is indented `tree_indent` for each level of depth: one row icon (`icon_row`)
 plus `gap_tight`, so a child's chevron lines up under its parent's icon. Depth shows by
@@ -858,6 +857,28 @@ is the [ring](#focus) on one row, shows in the focused pane only.
 A window needs a minimum width that holds its panes and their dividers. iced does not
 hold `pane_min_width` in a narrower one: the first pane shrinks, and the last one keeps
 its width.
+
+#### Docked panel
+
+A docked panel sits at the start or the end of a window's content, or below it, and has a
+header and an edge that resizes it (`widget::panel`).
+
+| Part | Recipe |
+|---|---|
+| Panel | `surface.sunken` at `radius.inset` |
+| Title | The section label: `Label` role in `text.tertiary`, on one line, ending in `…`; never serif |
+| Close button | A bare `Icon::X` in `text.secondary`: `fill.subtle` on hover, `fill.default` on press, and the [ring](#focus) when focused |
+| Resize edge | The divider of a [split view](#split-view), on the side that faces the content |
+
+The header is `hit_target_bar` tall, plus the space of the focus ring where the ring sits
+outside. The panel pads its header and content by `pill_gap`, so the content clears the
+round corners, and clips the content there.
+
+The resize handle is `split_handle` wide in every state, beside the panel and on top of
+its [size](#5-layout-sizes), so nothing moves on hover. The pointer shows a resize cursor
+on it. A panel is never narrower, or shorter, than its minimum, and it leaves at least
+that much room beside it for the content. It never dims: it is not a pane of a split view.
+A hidden panel takes no space, its handle included.
 
 #### Segmented controls, sliders and progress
 

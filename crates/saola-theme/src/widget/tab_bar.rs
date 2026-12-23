@@ -198,7 +198,7 @@ fn tab<'a, M: Clone + 'a>(t: &Theme, cx: Chrome, spec: TabSpec<'a, M>) -> Elemen
 
 /// `title` with every line break and control character as a space: a file
 /// name may hold them, and a tab has one line.
-fn one_line(title: Cow<'_, str>) -> Cow<'_, str> {
+pub(super) fn one_line(title: Cow<'_, str>) -> Cow<'_, str> {
     let breaks = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
     if title.contains(breaks) {
         Cow::Owned(title.replace(breaks, " "))
@@ -359,12 +359,12 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Closable<'_, M> {
 /// A tab's title: one line, as wide as the text needs within two bounds, and
 /// cut with `…` by its measured width when it needs more. It takes the text
 /// color of the button round it.
-struct Title<'a> {
-    content: Cow<'a, str>,
-    font: iced::Font,
-    size: f32,
-    min_width: f32,
-    max_width: f32,
+pub(super) struct Title<'a> {
+    pub(super) content: Cow<'a, str>,
+    pub(super) font: iced::Font,
+    pub(super) size: f32,
+    pub(super) min_width: f32,
+    pub(super) max_width: f32,
 }
 
 /// The shaped text, kept between frames because shaping is the slow part.
