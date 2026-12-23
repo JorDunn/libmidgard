@@ -46,11 +46,13 @@ pub fn render(theme: &Theme, layout: Layout) -> String {
         Layout::Claude => (CLAUDE, " --layout claude"),
     };
     // The half circles of the Powerline glyphs, or a flat edge. The space
-    // after a block keeps it apart from the next one.
+    // after a block keeps it apart from the next one. oh-my-posh paints a
+    // plain space there with the next block's fill, so the square edge names a
+    // transparent background.
     let (leading, trailing) = if theme.geometry.radius.control >= SIZES.panel_pill_clock / 2.0 {
         ("\\uE0B6", "\\uE0B4 ")
     } else {
-        ("", " ")
+        ("", "<default,transparent> </>")
     };
     // A theme id is a file name: escaped, it cannot end the comment.
     let id = theme.id.escape_default();

@@ -88,7 +88,7 @@ always_enabled = true
 type = "node"
 style = "plain"
 foreground = "cyan"
-template = " node {{ .Full }}"
+template = "{{ if .Full }} node {{ .Full }}{{ end }}"
 
 [blocks.segments.options]
 display_mode = "files"
@@ -99,7 +99,7 @@ home_enabled = false
 type = "python"
 style = "plain"
 foreground = "cyan"
-template = " py {{ .Full }}{{ if .Venv }} ({{ .Venv }}){{ end }}"
+template = "{{ if .Full }} py {{ .Full }}{{ if .Venv }} ({{ .Venv }}){{ end }}{{ end }}"
 
 [blocks.segments.options]
 display_mode = "files"
@@ -110,7 +110,7 @@ home_enabled = false
 type = "rust"
 style = "plain"
 foreground = "cyan"
-template = " rust {{ .Full }}"
+template = "{{ if .Full }} rust {{ .Full }}{{ end }}"
 
 [blocks.segments.options]
 display_mode = "files"
@@ -120,7 +120,7 @@ home_enabled = false
 type = "go"
 style = "plain"
 foreground = "cyan"
-template = " go {{ .Full }}"
+template = "{{ if .Full }} go {{ .Full }}{{ end }}"
 
 [blocks.segments.options]
 display_mode = "files"

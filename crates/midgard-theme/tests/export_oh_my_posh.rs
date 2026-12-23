@@ -243,11 +243,15 @@ fn diamonds(config: &Table) -> Vec<(&str, &str)> {
         .collect()
 }
 
+/// A plain space would take the next block's fill, so the square gap names a
+/// transparent background.
+const SQUARE_GAP: &str = "<default,transparent> </>";
+
 #[test]
 fn pill_controls_give_rounded_blocks_and_others_square_ones() {
     for (theme, shape) in [
         (Theme::classic(Mode::Light), ("\u{e0b6}", "\u{e0b4} ")),
-        (Theme::index(Mode::Light), ("", " ")),
+        (Theme::index(Mode::Light), ("", SQUARE_GAP)),
     ] {
         let config = parse(&render(&theme, Layout::Prompt));
         assert_eq!(diamonds(&config), [shape; 3], "{}", theme.id);
@@ -270,6 +274,7 @@ fn nothing_else_differs_between_themes_and_modes() {
     let plain = |theme: &Theme, layout| {
         render(theme, layout)
             .replace(&format!("\"{}\"", theme.id), "")
+            .replace(SQUARE_GAP, " ")
             .replace("\\uE0B6", "")
             .replace("\\uE0B4", "")
     };
@@ -354,6 +359,37 @@ fn the_status_line_keeps_its_thresholds() {
         assert!(git.contains(field), "{field}");
     }
     assert_eq!(config["blocks"][1]["alignment"].as_str(), Some("right"));
+}
+
+/// A tool that is not installed has no version, and then its name says nothing.
+#[test]
+fn a_tool_with_no_version_shows_nothing() {
+    let config = parse(&render(&Theme::index(Mode::Dark), Layout::Prompt));
+    for kind in ["node", "python", "rust", "go"] {
+        let template = segment(&config, kind)["template"].as_str().unwrap();
+        assert!(template.starts_with("{{ if .Full }}"), "{kind}: {template}");
+        assert!(template.ends_with("{{ end }}"), "{kind}: {template}");
+    }
+}
+
+/// A repository without a commit has no divider or glyph for one.
+#[test]
+fn the_commit_and_its_divider_need_a_commit() {
+    let config = parse(&render(&Theme::index(Mode::Dark), Layout::Claude));
+    let git = segment(&config, "git")["template"].as_str().unwrap();
+    assert!(
+        git.contains("{{ if .Commit.Sha }} <darkGray>|</> <magenta>\u{f0718}</>"),
+        "{git}"
+    );
+}
+
+/// Under a day the 7 day reset counts hours and minutes, so it cannot read
+/// `0d 0h` with time left.
+#[test]
+fn the_seven_day_reset_shows_minutes_on_its_last_day() {
+    let text = render(&Theme::index(Mode::Dark), Layout::Claude);
+    assert!(text.contains("{{ if ge $h 24 }}{{ div $h 24 }}d {{ mod $h 24 }}h\\\n"));
+    assert!(text.contains("{{ else }}{{ $h }}h {{ mod $m 60 }}m{{ end }}"));
 }
 
 /// A theme id is a file name, so it must not be able to leave the comment.

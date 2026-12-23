@@ -9,7 +9,7 @@
 //! prints an oh-my-posh config, which takes its colors from the terminal.
 //!
 //! See [`alacritty::USAGE`], [`ghostty::USAGE`], [`niri::USAGE`] and
-//! [`oh_my_posh::USAGE`]. No `clap`: two command words and two flags do not
+//! [`oh_my_posh::USAGE`]. No `clap`: two command words and a few flags do not
 //! earn a new dependency (see the Boundaries section of `CLAUDE.md`).
 
 use std::process::ExitCode;

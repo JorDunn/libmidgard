@@ -49,7 +49,7 @@ template = """\
 {{ end }}{{ end }}{{ end }}{{ end }}"""
 
 # 7 day limit: use as above; the time to the reset is green from 48 h, yellow
-# from 24 h, red below
+# from 24 h, red below. Under a day it counts hours and minutes.
 [[blocks.segments]]
 type = "claude"
 alias = "seven-day"
@@ -62,10 +62,13 @@ template = """\
 {{ else if gt (int .SevenDayUsage) 60 }}{{ $c = "yellow" }}{{ end }} \
 <darkGray>|</> \U000F00ED <{{ $c }}>{{ .SevenDayUsage }}%</>\
 {{ if .RateLimits.SevenDay.ResetsAt }}\
-{{ $h := int .SevenDayResetsIn.Hours }}{{ if lt $h 0 }}{{ $h = 0 }}{{ end }}\
+{{ $m := int .SevenDayResetsIn.Minutes }}{{ if lt $m 0 }}{{ $m = 0 }}{{ end }}\
+{{ $h := div $m 60 }}\
 {{ $r := "red" }}\
 {{ if ge $h 48 }}{{ $r = "green" }}{{ else if ge $h 24 }}{{ $r = "yellow" }}{{ end }} \
-<darkGray>-</> <{{ $r }}>{{ div $h 24 }}d {{ mod $h 24 }}h</>\
+<darkGray>-</> <{{ $r }}>\
+{{ if ge $h 24 }}{{ div $h 24 }}d {{ mod $h 24 }}h\
+{{ else }}{{ $h }}h {{ mod $m 60 }}m{{ end }}</>\
 {{ end }}{{ end }}{{ end }}{{ end }}"""
 
 # the repository, on the right
@@ -82,8 +85,8 @@ template = """\
 {{ $base := regexReplaceAll "([.]git)?/?$" .UpstreamURL "" }}\
 \U000F02A4 <cyan>{{ if $base }}{{ url (regexReplaceAll "^.*[:/]([^/:]+/[^/]+)$" $base "${1}") $base }}{{ else }}{{ .RepoName }}{{ end }}</> \
 <darkGray>|</> <magenta>\U000F062C</> <green>{{ if $base }}{{ url .HEAD (printf "%s/tree/%s" $base .Ref) }}{{ else }}{{ .HEAD }}{{ end }}</>\
-{{ if .BranchStatus }} <cyan>{{ .BranchStatus }}</>{{ end }} \
-<darkGray>|</> <magenta>\U000F0718</> <yellow>{{ if $base }}{{ url (.Commit.Sha | trunc 7) (printf "%s/commit/%s" $base .Commit.Sha) }}{{ else }}{{ .Commit.Sha | trunc 7 }}{{ end }}</>\
+{{ if .BranchStatus }} <cyan>{{ .BranchStatus }}</>{{ end }}\
+{{ if .Commit.Sha }} <darkGray>|</> <magenta>\U000F0718</> <yellow>{{ if $base }}{{ url (.Commit.Sha | trunc 7) (printf "%s/commit/%s" $base .Commit.Sha) }}{{ else }}{{ .Commit.Sha | trunc 7 }}{{ end }}</>{{ end }}\
 {{ if or .Staging.Changed .Working.Changed (gt .StashCount 0) }} <darkGray>|</>\
 {{ if .Staging.Changed }} <green>{{ .Staging.String }}</>{{ end }}\
 {{ if .Working.Changed }} <red>{{ .Working.String }}</>{{ end }}\
