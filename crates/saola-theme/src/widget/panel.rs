@@ -70,8 +70,9 @@ pub struct PanelSpec<'a, M> {
     /// The room to leave beside the panel and its handle, as far as the
     /// panel's minimum allows: width for a side panel, height for a bottom
     /// panel. `None` leaves the panel's own
-    /// [minimum](Dock::min_size). Set it when more than that has to fit, such
-    /// as a panel at the other side. See [`panel`].
+    /// [minimum](Dock::min_size). It may be more than that, such as when a
+    /// panel at the other side has to fit, or less, down to zero. See
+    /// [`panel`].
     pub keep_beside: Option<f32>,
 }
 
@@ -114,20 +115,26 @@ pub struct PanelSpec<'a, M> {
 /// that, a wide `Start` panel leaves the content nothing and draws the `End`
 /// panel under its minimum.
 ///
-/// With it, a window that narrows takes room from the `Start` panel down to
-/// its minimum, then from the `End` panel down to its minimum, then from the
-/// content, and then draws the `End` panel and at last the `Start` panel under
-/// their minimums. A minimum window
-/// size of both panel minimums, both handles and the content's minimum keeps
-/// all of that from happening.
+/// With it, a window that narrows takes room from the content down to its
+/// minimum, then from the `Start` panel down to its minimum, then from the
+/// `End` panel down to its minimum, then from the content again, and then
+/// draws the `End` panel and at last the `Start` panel under their minimums.
+/// A minimum window size of both panel minimums, both handles and the
+/// content's minimum does not stop the panels from shrinking to their
+/// minimums. It keeps the content at its minimum or more, and the panels from
+/// being drawn under theirs.
 ///
 /// **Resizing.** The edge is a hairline that fills on hover and more strongly
 /// while it is dragged ([`style::pane_grid::divider`](crate::style::pane_grid::divider)),
 /// and nothing moves. `on_resize` gets the new size while the pointer or a
 /// finger drags the handle, already kept inside the limits. Store it and pass
-/// it back as `size`. A move across the edge sends nothing, and neither does a
-/// drag in a room that holds no size over the minimum, so the room alone never
-/// overwrites the app's size. A press on the handle reaches nothing else.
+/// it back as `size`. A drag starts from the size on screen. If the room
+/// changes before the drag has sent a size, the drag starts again from the
+/// size on screen then. After that it follows the pointer from there.
+/// A move along the edge sends nothing, and neither does a drag in a room that
+/// holds no size over the minimum, so the room alone never overwrites the
+/// app's size. A press on the handle reaches nothing else, and the content
+/// shows no hover while the handle is dragged.
 ///
 /// **Hiding.** A hidden panel is one you leave out of the layout. iced keeps
 /// the state of a widget, such as a scroll position, by its place among its
@@ -303,12 +310,15 @@ enum Pointer {
 struct Drag {
     pointer: Pointer,
     dock: Dock,
-    /// Where the pointer was at the press, along the axis of the size.
+    /// Where the drag is measured from, along the axis of the size: the
+    /// press, or where the pointer was when the drag started again.
     anchor: f32,
-    /// The size that was on screen at the press.
+    /// The size that was on screen there.
     start: f32,
-    /// The size that was sent last.
-    sent: f32,
+    /// The largest size that the room held there.
+    max: f32,
+    /// The size that was sent last, if the drag has sent one.
+    sent: Option<f32>,
     /// Where the pointer was last, along the same axis.
     last: f32,
 }
@@ -342,6 +352,15 @@ impl<M> Docked<'_, M> {
         match self.dock {
             Dock::Start | Dock::End => point.x,
             Dock::Bottom => point.y,
+        }
+    }
+
+    /// The size on screen, without the handle.
+    fn shown(&self, layout: Layout<'_>) -> f32 {
+        let body = layout.child(0).bounds();
+        match self.dock {
+            Dock::Start | Dock::End => body.width,
+            Dock::Bottom => body.height,
         }
     }
 
@@ -403,10 +422,11 @@ impl<M> Docked<'_, M> {
             // lands the cursor, because a layer above may cover the pointer
             // during the drag.
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
-                self.move_to(state, Pointer::Mouse, cursor.land().position(), shell)
+                let at = cursor.land().position();
+                self.move_to(state, Pointer::Mouse, at, layout, shell)
             }
             Event::Touch(touch::Event::FingerMoved { id, position }) => {
-                self.move_to(state, Pointer::Finger(id), Some(position), shell)
+                self.move_to(state, Pointer::Finger(id), Some(position), layout, shell)
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
                 end(state, Pointer::Mouse)
@@ -433,17 +453,14 @@ impl<M> Docked<'_, M> {
             return false;
         }
         if let (None, Some(at)) = (state.drag, at) {
-            let body = layout.child(0).bounds();
-            let start = match self.dock {
-                Dock::Start | Dock::End => body.width,
-                Dock::Bottom => body.height,
-            };
+            let start = self.shown(layout);
             state.drag = Some(Drag {
                 pointer,
                 dock: self.dock,
                 anchor: self.along(at),
                 start,
-                sent: start,
+                max: state.max,
+                sent: None,
                 last: self.along(at),
             });
         }
@@ -455,29 +472,43 @@ impl<M> Docked<'_, M> {
         state: &mut State,
         pointer: Pointer,
         at: Option<Point>,
+        layout: Layout<'_>,
         shell: &mut Shell<'_, M>,
     ) -> bool {
         let max = state.max;
         let Some(drag) = state.drag.as_mut().filter(|drag| drag.pointer == pointer) else {
             return false;
         };
+        // Until the drag has sent a size, the app's size is not the drag's: a
+        // room that changes may squeeze it or let it grow. The drag starts
+        // again from the screen, so that the edge does not jump and a squeezed
+        // size does not replace the app's. Later changes of the room can come
+        // from the drag itself, such as beside a panel that keeps this one,
+        // and the app may apply a size late, so the drag then goes on.
+        if drag.sent.is_none() && drag.max != max {
+            drag.max = max;
+            drag.start = self.shown(layout);
+            drag.anchor = drag.last;
+        }
         // Only a move along the axis asks for a size, and only where there is
         // more than one to have. A room that holds no more than the minimum
         // must not overwrite the size that the app keeps.
         let along = at.map(|at| self.along(at));
-        if let Some(along) = along.filter(|along| *along != drag.last && max > self.min) {
+        if let Some(along) = along.filter(|along| *along != drag.last) {
             drag.last = along;
-            // Measured from the press, so a pointer that ran past a limit has
-            // to come back to the edge before the edge moves again.
-            let moved = along - drag.anchor;
-            let grown = match self.dock {
-                Dock::Start => moved,
-                Dock::End | Dock::Bottom => -moved,
-            };
-            let size = (drag.start + grown).max(self.min).min(max);
-            if size != drag.sent {
-                drag.sent = size;
-                shell.publish((self.on_resize)(size));
+            if max > self.min {
+                // Measured from the anchor, so a pointer that ran past a limit
+                // has to come back to the edge before the edge moves again.
+                let moved = along - drag.anchor;
+                let grown = match self.dock {
+                    Dock::Start => moved,
+                    Dock::End | Dock::Bottom => -moved,
+                };
+                let size = (drag.start + grown).max(self.min).min(max);
+                if size != drag.sent.unwrap_or(drag.start) {
+                    drag.sent = Some(size);
+                    shell.publish((self.on_resize)(size));
+                }
             }
         }
         true
@@ -617,7 +648,12 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Docked<'_, M> {
                 Event::Mouse(mouse::Event::ButtonPressed(_) | mouse::Event::WheelScrolled { .. })
                     | Event::Touch(touch::Event::FingerPressed { .. })
             );
-            let cursor = if starts {
+            // A button takes its hover from the cursor of the redraw, so the
+            // cursor is kept from the content there while the handle is dragged.
+            let redraw = matches!(event, Event::Window(window::Event::RedrawRequested(_)));
+            let cursor = if was_dragging && redraw {
+                cursor.levitate()
+            } else if starts {
                 inside(cursor, body.bounds())
             } else {
                 cursor
@@ -1372,6 +1408,161 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_squeezed_panel_does_not_jump_when_the_window_grows_in_a_drag() {
+        for dock in DOCKS {
+            let min = dock.min_size(&Theme::default().sizes);
+            // A room with space for a panel of 220, not the 400 of the app.
+            let narrow = match dock {
+                Dock::Bottom => Size::new(ROOM.width, 220.0 + 8.0 + min),
+                _ => Size::new(220.0 + 8.0 + min, ROOM.height),
+            };
+            let shown = |view: &View| match dock {
+                Dock::Bottom => view.body().height,
+                _ => view.body().width,
+            };
+            let mut view = View::plain(dock, 400.0);
+            view.room = narrow;
+            view.resized(dock, 400.0);
+            assert_eq!(shown(&view), 220.0, "{dock:?}");
+
+            let from = handle(dock, 220.0, 4.0);
+            view.press(from);
+            // Out past the limit of the room and back to the press point.
+            assert_eq!(view.move_to(grow(dock, from, 100.0)), [], "{dock:?}");
+            assert_eq!(view.move_to(from), [], "{dock:?}");
+            assert_eq!(view.move_to(grow(dock, from, 100.0)), [], "{dock:?}");
+
+            view.room = ROOM;
+            view.resized(dock, 400.0);
+            assert_eq!(shown(&view), 400.0, "{dock:?}");
+            // From the size on screen now, and from where the pointer is.
+            let to = grow(dock, from, 101.0);
+            assert_eq!(view.move_to(to), [Msg::Resize(401.0)], "{dock:?}");
+        }
+    }
+
+    #[test]
+    fn a_window_that_shrinks_in_a_drag_leaves_the_size_of_the_app() {
+        let mut view = View::plain(Dock::Start, 400.0);
+        let from = handle(Dock::Start, 400.0, 4.0);
+        view.press(from);
+        view.room = Size::new(408.0 + 20.0, ROOM.height);
+        view.resized(Dock::Start, 400.0);
+        assert_eq!(view.body().width, 240.0);
+        assert_eq!(view.move_to(grow(Dock::Start, from, 1.0)), []);
+        assert_eq!(
+            view.move_to(grow(Dock::Start, from, -4.0)),
+            [Msg::Resize(236.0)]
+        );
+    }
+
+    #[test]
+    fn a_room_that_comes_to_hold_more_than_one_size_starts_the_drag_again() {
+        let mut view = View::plain(Dock::Start, 400.0);
+        view.room = Size::new(210.0, ROOM.height);
+        view.resized(Dock::Start, 400.0);
+        let from = handle(Dock::Start, view.body().width, 4.0);
+        view.press(from);
+        assert_eq!(view.move_to(grow(Dock::Start, from, 50.0)), []);
+        view.room = ROOM;
+        view.resized(Dock::Start, 400.0);
+        assert_eq!(
+            view.move_to(grow(Dock::Start, from, 51.0)),
+            [Msg::Resize(401.0)]
+        );
+    }
+
+    #[test]
+    fn a_drag_back_to_the_press_point_sends_the_size_at_the_press() {
+        for dock in DOCKS {
+            let size = dock.default_size(&Theme::default().sizes);
+            let mut view = View::plain(dock, size);
+            let from = handle(dock, size, 4.0);
+            view.press(from);
+            let out = grow(dock, from, 30.0);
+            assert_eq!(view.move_to(out), [Msg::Resize(size + 30.0)], "{dock:?}");
+            view.resized(dock, size + 30.0);
+            assert_eq!(view.move_to(from), [Msg::Resize(size)], "{dock:?}");
+        }
+    }
+
+    const HOVER: Color = Color::rgb(255, 0, 0);
+
+    /// Content that fills with [`HOVER`] under the pointer, and reads the
+    /// pointer as it draws. An iced `button` reads it at the redraw instead.
+    struct HoverAtDraw;
+
+    impl Widget<Msg, iced::Theme, iced::Renderer> for HoverAtDraw {
+        fn size(&self) -> Size<Length> {
+            Size::new(Fill, Fill)
+        }
+
+        fn layout(
+            &mut self,
+            _tree: &mut Tree,
+            _renderer: &iced::Renderer,
+            limits: &layout::Limits,
+        ) -> layout::Node {
+            layout::Node::new(limits.max())
+        }
+
+        fn draw(
+            &self,
+            _tree: &Tree,
+            renderer: &mut iced::Renderer,
+            _theme: &iced::Theme,
+            _style: &renderer::Style,
+            layout: Layout<'_>,
+            cursor: mouse::Cursor,
+            _viewport: &Rectangle,
+        ) {
+            if cursor.is_over(layout.bounds()) {
+                let quad = renderer::Quad {
+                    bounds: layout.bounds(),
+                    ..renderer::Quad::default()
+                };
+                renderer.fill_quad(quad, HOVER.into_iced());
+            }
+        }
+    }
+
+    #[test]
+    fn the_content_shows_no_hover_while_the_handle_is_dragged() {
+        let t = Theme::default();
+        let hovering_button = button(Space::new().width(Fill).height(Fill))
+            .width(Fill)
+            .height(Fill)
+            .padding(0)
+            .style(|_, status| button::Style {
+                background: (status == button::Status::Hovered).then(|| HOVER.into_iced().into()),
+                ..button::Style::default()
+            })
+            .on_press(Msg::Content);
+        for content in [hovering_button.into(), Element::new(HoverAtDraw)] {
+            let docked = panel(
+                &t,
+                Chrome::Window,
+                spec(Dock::Start, 240.0),
+                Msg::Resize,
+                content,
+            );
+            let mut view = View::of(docked, ROOM);
+            let over = Point::new(100.0, 300.0);
+            let ground = t.ground(Chrome::Window).surface.base;
+            let shows_hover = |view: &mut View| {
+                let shot = view.draw(ground, Some(over));
+                close_to(shot.at(over.x, over.y), HOVER)
+            };
+            assert!(shows_hover(&mut view));
+            view.press(handle(Dock::Start, 240.0, 4.0));
+            view.move_to(over);
+            assert!(!shows_hover(&mut view));
+            view.release(over);
+            assert!(shows_hover(&mut view));
+        }
+    }
+
     /// The content's minimum in the rows with a panel at each side.
     const CONTENT: f32 = 200.0;
 
@@ -1420,6 +1611,89 @@ mod tests {
         assert_eq!(view.move_to(far), [Msg::ResizeEnd(344.0)]);
         view.show(both_sides(240.0, 344.0));
         assert_eq!(widths(&view), [248.0, CONTENT, 352.0]);
+    }
+
+    /// Drags the handle at `from` in the row of [`both_sides`], `step` px
+    /// along for each size in `want`. The app takes each size `late` moves
+    /// after it was sent.
+    fn drag_in_a_row(
+        dock: Dock,
+        (start, end): (f32, f32),
+        room: f32,
+        (from, step): (f32, f32),
+        want: &[f32],
+    ) {
+        for late in 0..3 {
+            let mut view = View::of(both_sides(start, end), Size::new(room, 300.0));
+            let from = Point::new(from, 150.0);
+            view.press(from);
+            let mut sent = Vec::new();
+            for i in 1..=want.len() {
+                for message in view.move_to(from + Vector::new(step * i as f32, 0.0)) {
+                    let (Msg::Resize(size) | Msg::ResizeEnd(size)) = message else {
+                        panic!("{message:?}");
+                    };
+                    sent.push(size);
+                }
+                if let Some(&size) = sent.len().checked_sub(late + 1).map(|at| &sent[at]) {
+                    view.show(match dock {
+                        Dock::Start => both_sides(size, end),
+                        _ => both_sides(start, size),
+                    });
+                }
+            }
+            assert_eq!(sent, want, "{dock:?} {late} late");
+        }
+    }
+
+    #[test]
+    fn a_drag_in_a_row_follows_the_pointer_when_the_app_is_late() {
+        let inward = [235.0, 230.0, 225.0, 220.0, 215.0, 210.0];
+        // The start panel is squeezed, so each size that the app takes for the
+        // end panel changes the room of the end panel.
+        drag_in_a_row(Dock::End, (300.0, 240.0), 700.0, (456.0, 5.0), &inward);
+        // Both are squeezed, and the start panel is at its minimum.
+        let squeezed = [299.0, 294.0, 289.0, 284.0, 279.0, 274.0];
+        drag_in_a_row(Dock::End, (300.0, 400.0), 700.0, (392.0, 5.0), &squeezed);
+        // The start panel: squeezed to 244, and then not squeezed.
+        let from_244 = [239.0, 234.0, 229.0, 224.0, 219.0, 214.0];
+        drag_in_a_row(Dock::Start, (300.0, 240.0), 700.0, (248.0, -5.0), &from_244);
+        let outward = [245.0, 250.0, 255.0, 260.0, 265.0, 270.0];
+        drag_in_a_row(Dock::Start, (240.0, 240.0), 800.0, (244.0, 5.0), &outward);
+    }
+
+    #[test]
+    fn a_window_that_grows_before_the_app_takes_a_size_keeps_the_drag() {
+        let mut view = View::plain(Dock::Start, 400.0);
+        view.room = Size::new(408.0, ROOM.height);
+        view.resized(Dock::Start, 400.0);
+        let from = handle(Dock::Start, 220.0, 4.0);
+        view.press(from);
+        let to = grow(Dock::Start, from, -5.0);
+        assert_eq!(view.move_to(to), [Msg::Resize(215.0)]);
+        // The app still has 400, which now fits.
+        view.room = ROOM;
+        view.resized(Dock::Start, 400.0);
+        let to = grow(Dock::Start, from, -10.0);
+        assert_eq!(view.move_to(to), [Msg::Resize(210.0)]);
+    }
+
+    #[test]
+    fn a_drag_that_has_sent_nothing_starts_again_at_each_change_of_the_room() {
+        let mut view = View::plain(Dock::Start, 400.0);
+        view.room = Size::new(408.0, ROOM.height);
+        view.resized(Dock::Start, 400.0);
+        let from = handle(Dock::Start, 220.0, 4.0);
+        view.press(from);
+        let out = grow(Dock::Start, from, 50.0);
+        assert_eq!(view.move_to(out), []);
+        for room in [ROOM.width, 408.0] {
+            view.room = Size::new(room, ROOM.height);
+            view.resized(Dock::Start, 400.0);
+            assert_eq!(view.move_to(out), [], "{room}");
+        }
+        let to = grow(Dock::Start, from, 45.0);
+        assert_eq!(view.move_to(to), [Msg::Resize(215.0)]);
     }
 
     /// Pins what the docs say about a window that is too narrow.

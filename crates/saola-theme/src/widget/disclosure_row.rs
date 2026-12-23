@@ -44,6 +44,9 @@ pub struct DisclosureRow<M> {
     pub on_toggle: Option<M>,
     /// Sent when the row is pressed anywhere but on a chevron that has
     /// `on_toggle`.
+    ///
+    /// A change between `Some` and `None` resets the state of the widgets
+    /// inside the row, such as the focus of a text field.
     pub on_press: Option<M>,
 }
 

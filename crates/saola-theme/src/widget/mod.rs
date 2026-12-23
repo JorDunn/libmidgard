@@ -477,6 +477,11 @@ impl<'a, M: 'a> StatusSlot<'a, M> {
 /// ends in `…` too. An end element that needs more is laid out in that width
 /// and clipped by the band.
 ///
+/// This holds for plain text and for an end element with a width of its own.
+/// An end element that fills, such as a bare [`capacity_meter`] or a `row!`
+/// that holds one, shares the band with the start slot instead. Put a meter in
+/// a `container` of `sizes.meter_width`.
+///
 /// A start *element* gets the same leftover width and is clipped to it. A
 /// [`text::meta`] element wraps there and is not shortened, so pass the string
 /// for text that may be long. For a meter in a slot, see [`capacity_meter`].
@@ -2173,6 +2178,96 @@ mod tests {
         assert!(width <= slots.end.width);
         assert_eq!(slots.end.width, slots.room - bar.theme.sizes.pill_gap);
         assert_eq!(slots.start.width, 0.0);
+    }
+
+    /// Draws a status bar that has been laid out `width` wide, as pixels. A
+    /// text that sets no color of its own is drawn in magenta.
+    fn draw_status(bar: &mut Status, width: u32, ground: iced::Color) -> Vec<[u8; 4]> {
+        let limits = layout::Limits::new(iced::Size::ZERO, iced::Size::new(width as f32, 600.0));
+        let node = bar
+            .element
+            .as_widget_mut()
+            .layout(&mut bar.tree, &bar.renderer, &limits);
+        let size = iced::Size::new(width, node.size().height.ceil() as u32);
+        let bounds = iced::Rectangle::with_size(node.size());
+        iced::advanced::Renderer::reset(&mut bar.renderer, bounds);
+        bar.element.as_widget().draw(
+            &bar.tree,
+            &mut bar.renderer,
+            &iced::Theme::Dark,
+            &renderer::Style {
+                text_color: iced::Color::from_rgb8(255, 0, 255),
+            },
+            layout::Layout::new(&node),
+            mouse::Cursor::Unavailable,
+            &bounds,
+        );
+        let pixels = bar.renderer.screenshot(size, 1.0, ground);
+        pixels.as_chunks::<4>().0.to_vec()
+    }
+
+    /// The pixels of the columns from `from` to `to`, under the top hairline.
+    fn columns(pixels: &[[u8; 4]], width: usize, from: f32, to: f32) -> Vec<[u8; 4]> {
+        pixels
+            .chunks(width)
+            .skip(2)
+            .flat_map(|row| &row[from.ceil() as usize..to as usize])
+            .copied()
+            .collect()
+    }
+
+    fn distance(pixel: [u8; 4], color: saola_tokens::Color) -> u32 {
+        [color.r, color.g, color.b]
+            .iter()
+            .zip(pixel)
+            .map(|(want, got)| u32::from(want.abs_diff(got)))
+            .sum()
+    }
+
+    #[test]
+    fn status_text_is_drawn_in_the_tertiary_text_color() {
+        for t in themes() {
+            for cx in [Chrome::Shell, Chrome::Window] {
+                let base = t.ground(cx).surface.base;
+                let want = t.ground(cx).text.tertiary.over(base);
+                let mut bar = Status::new(t.clone(), cx, "MMMMMMMM", "MMMMMMMM");
+                let slots = bar.lay_out(400.0);
+                let pixels = draw_status(&mut bar, 400, base.into_iced());
+                let text_width = bar.line_width("MMMMMMMM");
+                for x in [slots.start.x, slots.end.x] {
+                    // The pixel furthest from the ground is inside a stroke.
+                    let ink = columns(&pixels, 400, x, x + text_width)
+                        .into_iter()
+                        .max_by_key(|p| distance(*p, base))
+                        .expect("pixels");
+                    assert!(distance(ink, want) <= 6, "{} {cx:?}: {ink:?}", t.name);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn status_bar_clips_a_start_element_to_its_slot() {
+        let t = Theme::default();
+        let cx = Chrome::Window;
+        let base = t.ground(cx).surface.base;
+        // One line that runs far past its slot, and an empty end element that
+        // nothing else draws over.
+        let start = Element::from(text::meta(&t, cx, LONG_STATUS).wrapping(Wrapping::None));
+        let end = Element::from(Space::new().width(150.0));
+        let mut bar = Status::new(t, cx, start, end);
+        let slots = bar.lay_out(400.0);
+        let pixels = draw_status(&mut bar, 400, base.into_iced());
+        let bare = |p: &[u8; 4]| distance(*p, base) <= 6;
+        let inside = columns(
+            &pixels,
+            400,
+            slots.start.x,
+            slots.start.x + slots.start.width,
+        );
+        assert!(!inside.iter().all(bare));
+        let past = columns(&pixels, 400, slots.end.x, slots.end.x + slots.end.width);
+        assert!(past.iter().all(bare));
     }
 
     #[test]

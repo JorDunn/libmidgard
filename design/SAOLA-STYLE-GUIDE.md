@@ -454,8 +454,9 @@ A tab in a window's [tab bar](#tab-bar) is `list_row` tall and from `tab_min_wid
 
 The visible divider between the panes of a [split view](#split-view) is a
 `stroke.hairline` line in `rule.hairline`. The area that can be grabbed to move it is
-`split_handle` wide, and a pane is never narrower than `pane_min_width`. The maintainer
-chose the two sizes on 2026-12-22.
+`split_handle` wide, and a pane is never narrower than `pane_min_width` in a view that has
+room for all its panes and dividers (see [split view](#split-view)). The maintainer chose
+the two sizes on 2026-12-22.
 
 A docked panel sits inside an app window, at its side or along its bottom. A side panel
 opens `panel_side_default` wide and is never narrower than `panel_side_min`. A bottom
@@ -799,9 +800,9 @@ new-tab button (`widget::tab_bar`; the styles are `tab::tab` and `tab::close`).
 | Focused | The [ring](#focus), inside the tab in every theme |
 
 The active tab never takes `selection`. The selected row in the content below it stays
-the only strong color in the window, apart from the grid of an
-[embedded terminal](#embedded-terminal). In a [split view](#split-view) that is the selected
-row of the focused pane.
+the only strong color in the window. In a [split view](#split-view) that is the selected
+row of the focused pane. The grid of an [embedded terminal](#embedded-terminal) is the
+exception: it has colors of its own.
 
 A tab is `radius.control` and as wide as its title needs, within the
 [two widths](#5-layout-sizes). The title is in `BodyStrong`, on one line, and ends in `…`
@@ -863,8 +864,8 @@ the rows with the pane's own theme
 is the [ring](#focus) on one row, shows in the focused pane only.
 
 A window needs a minimum width that holds its panes and their dividers. iced does not
-hold `pane_min_width` in a narrower one: the first pane shrinks, and the last one keeps
-its width.
+hold `pane_min_width` in a narrower one: the first pane shrinks, and the others keep
+their width.
 
 #### Status bar
 
@@ -878,6 +879,10 @@ The end slot keeps its width, and the start slot gets the rest less `pill_gap`, 
 start text gives way first. The end slot can take all of the band but that gap, and then
 the start slot shows nothing. End text that needs more ends in `…` too; an end element
 that needs more is clipped. The bar shortens plain text only, not text inside an element.
+
+That holds for plain text and for an end element with a width of its own. An end element
+that fills, such as a capacity meter with no container of `meter_width` round it, shares
+the band with the start slot.
 
 #### Docked panel
 
@@ -902,8 +907,12 @@ space, its handle included.
 
 A drag keeps a panel between its [minimum](#5-layout-sizes) and what the room leaves after
 the handle and the room to keep beside the panel. That is the panel's minimum again, unless
-the app asks for more (`keep_beside`). The room is what the row or column offers the panel:
-all of it, less what was laid out before the panel.
+the app asks for more or for less (`keep_beside`). The room is what the row or column offers
+the panel: all of it, less what was laid out before the panel.
+
+A drag starts from the size on screen. If the room changes before the drag has changed the
+size, the drag starts again from the size on screen then. A move along the edge changes
+nothing.
 
 In a window too small for the minimum, the handle and the room to keep, the panel stays at
 its minimum and what is beside it gets less, down to nothing. In one too small even for the
@@ -912,12 +921,14 @@ minimum size. A drag in a room that holds no size over the minimum changes nothi
 
 A start panel does not see an end panel. With a panel at each side, the app has the start
 panel keep the end panel, its handle and the content's own minimum, and the end panel keep
-the content's minimum. A narrowing window then takes room from the start panel down to its
-minimum, then from the end panel down to its minimum, then from the content, and then
-draws the end panel and at last the start panel under their minimums. Without this, a wide
-start panel leaves the content nothing and draws the end panel under its minimum. The app
-sets a window minimum that holds both panel minimums, both handles and the content's
-minimum.
+the content's minimum. A narrowing window then takes room from the content down to its
+minimum, then from the start panel down to its minimum, then from the end panel down to its
+minimum, then from the content again, and then draws the end panel and at last the start
+panel under their minimums. Without this, a wide start panel leaves the content nothing and
+draws the end panel under its minimum. The app sets a window minimum that holds both panel
+minimums, both handles and the content's minimum. That does not stop the panels from
+shrinking to their minimums: it keeps the content at its minimum or more, and the panels
+from being drawn under theirs.
 
 #### Embedded terminal
 
