@@ -13,6 +13,7 @@ cargo clippy -p libmidgard -- -D warnings               # CI gate — the librar
 cargo fmt --check                                       # CI gate
 cargo run --example gallery                             # visual preview (needs a Wayland/X11 session)
 cargo run -p midgard-theme -- export alacritty          # print an Alacritty colours config
+cargo run -p midgard-theme -- export ghostty            # print a Ghostty theme file
 cargo tree -p midgard-theme -e normal                   # must show ONLY serde/toml/thiserror
 ```
 
@@ -175,8 +176,11 @@ rules in `main`'s copy of this file; follow those for a hotfix.
   Pre-1.0, a breaking change bumps the minor version (Cargo semantics), and so does a
   plain `feat:` (`features_always_increment_minor` in `release-plz.toml`).
 - Never bump versions in Cargo.toml or edit CHANGELOG.md files by hand — the release-plz
-  release PR does both, per crate, only for crates that changed. Config lives in
-  `release-plz.toml`; the workflow is `.github/workflows/release-plz.yml`.
+  release PR does both. `libmidgard` and `midgard-theme` share one version, so a change in
+  either releases both. Config lives in `release-plz.toml`; the workflow is
+  `.github/workflows/release-plz.yml`. The one exception is the 2.0 release:
+  `docs/DISPATCH.md`, "The 2.0 release", sets both versions with `release-plz set-version`
+  and writes the 2.0.0 changelog sections with a script, on a PR into `dev`.
 - release-plz runs in `git_only` mode (versions come from git tags, not crates.io) and
   runs `cargo package --workspace` at the last tag — so every workspace path dependency
   must carry a `version` alongside its `path` (a new crate depending on
