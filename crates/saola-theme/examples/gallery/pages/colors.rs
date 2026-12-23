@@ -114,8 +114,8 @@ fn swatch_tile(
 }
 
 /// A grid of swatches, wrapped into rows of `per_row` — `row!`/`column!`
-/// don't wrap on their own, so long swatch lists (role steps, terminal
-/// colors) are chunked by hand into several `row`s stacked in a `column`.
+/// don't wrap on their own, so long swatch lists (such as the role steps)
+/// are chunked by hand into several `row`s stacked in a `column`.
 fn swatch_grid(
     t: &Theme,
     entries: &[(&'static str, Color)],
@@ -278,6 +278,9 @@ fn scrims_section(t: &Theme) -> Element<'static, Message> {
 /// variants. The tiles are filled from [`terminal_palette`], as an app with an
 /// embedded terminal gets them; the labels print the tokens. Each theme and
 /// mode picks its own terminal palette.
+///
+/// These tiles document token values. They are not an allowed use of the
+/// terminal colors outside a character grid.
 fn terminal_section(t: &Theme) -> Element<'static, Message> {
     let term = t.terminal;
     let normal = [

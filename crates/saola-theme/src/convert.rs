@@ -562,7 +562,8 @@ mod tests {
     #[test]
     fn terminal_palette_keeps_every_slot_apart() {
         let mut t = Theme::index(Mode::Light);
-        let c = |i: u8| Color::rgb(i, 0x40, 0x80);
+        // Each with an alpha of its own, so a dropped alpha shows in any slot.
+        let c = |i: u8| Color::rgba(i, 0x40, 0x80, 0x30 + i);
         let row = |first: u8| AnsiColors {
             black: c(first),
             red: c(first + 1),
@@ -580,10 +581,9 @@ mod tests {
             background: c(17),
             cursor: c(18),
             cursor_text: c(19),
-            // Translucent: the alpha must come through as stored.
-            selection: Color::rgba(20, 0x40, 0x80, 0x33),
+            selection: c(20),
         };
         assert_palette_matches(&t);
-        assert_eq!(terminal_palette(&t).selection.a, f32::from(0x33_u8) / 255.0);
+        assert_eq!(terminal_palette(&t).selection.a, f32::from(0x44_u8) / 255.0);
     }
 }
