@@ -379,6 +379,7 @@ numbers into an app. All values are logical pixels.
 | Targets | `bare_icon_target` | 84 | Item in a bare-icon menu |
 | Rows | `list_row` | 38 | Menu and list row |
 | Rows | `list_row_touch` | 48 | Row on a touch layout |
+| Rows | `tree_indent` | 20 | Indent for each depth level of a tree row |
 | Icons | `icon_bar` | 16 | In the bar |
 | Icons | `icon_row` | 16 | In rows and buttons |
 | Icons | `icon_menu` | 19 | In menus |
@@ -450,6 +451,11 @@ The visible divider between the panes of a [split view](#split-view) is a
 `stroke.hairline` line in `rule.hairline`. The area that can be grabbed to move it is
 `split_handle` wide, and a pane is never narrower than `pane_min_width`. The maintainer
 chose the two sizes on 2026-12-22.
+
+A tree row is indented `tree_indent` for each level of depth: one row icon (`icon_row`)
+plus `gap_tight`, so a child's chevron lines up under its parent's icon. Depth shows by
+indent only, never by color. The maintainer chose the value on 2026-12-22. `saola-theme`
+does not do this yet: it has the size, but no tree row.
 
 The notification centre's side padding is `island_gap`: the centre is two island gaps
 wider than a card. The gap reserved below the panel equals its top margin, so tiled
