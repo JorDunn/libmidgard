@@ -484,8 +484,13 @@ pub(crate) fn focus_frame_round(
 /// a `container` with this style inside the `pane_grid::Content`: iced ignores
 /// the text color of `Content::style`.
 pub fn pane(t: &Theme, cx: Chrome, focused: bool) -> impl Fn(&iced::Theme) -> Style + Clone {
-    let theme = super::pane_grid::content_theme(t, cx, focused);
-    let text = theme.ground(cx).text.primary.into_iced();
+    let tiers = &t.ground(cx).text;
+    let text = if focused {
+        tiers.primary
+    } else {
+        tiers.secondary
+    }
+    .into_iced();
     move |_| Style {
         text_color: Some(text),
         ..Style::default()

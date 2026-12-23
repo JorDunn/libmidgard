@@ -29,15 +29,19 @@ use crate::style::pane_grid::Divider;
 /// unfocused pane do not dim. Draw the keyboard cursor, a row's focus ring, in
 /// the focused pane only.
 ///
-/// **Sizes.** No pane gets narrower than `sizes.pane_min_width`. Give the
-/// window a minimum width that holds the panes and their dividers: iced lets
-/// the last pane run over the edge when they do not fit. iced has one minimum
-/// for both directions, so panes above each other get it as their minimum
-/// height. A maximized pane (`State::maximize`) fills the view and shows no
-/// divider.
+/// **Sizes.** The divider stops where a pane would get narrower than
+/// `sizes.pane_min_width`. Give the window a minimum width that holds every
+/// pane at that width and the dividers between them, because iced does not
+/// keep the minimum in less room. The *first* pane shrinks, down to nothing,
+/// and the others keep their minimum. With less room still, the other panes
+/// run over the left edge, or over the top edge when they are stacked. iced
+/// has one minimum for both directions, so stacked panes get it as their
+/// minimum height. A maximized pane (`State::maximize`) fills the view and
+/// shows no divider.
 ///
-/// `on_focus` is sent on every press inside a pane, also when a row or a
-/// button takes the same press. `on_resize` is sent while the divider is
+/// `on_focus` is sent on a left press or a touch inside a pane, also when a
+/// row or a button takes the same press. A right press sends nothing, so a
+/// context menu that should focus its pane has to do that itself. `on_resize` is sent while the divider is
 /// dragged; answer it with `state.resize(event.split, event.ratio)`.
 ///
 /// ```no_run
@@ -125,8 +129,21 @@ struct RestLines<'a> {
     line: Line,
 }
 
+/// One line at rest, in terms of its own direction.
+#[derive(Clone, Copy)]
+struct RestLine {
+    axis: Axis,
+    /// Where it starts and ends along its length.
+    start: f32,
+    end: f32,
+    /// Its near edge across its length.
+    across: f32,
+}
+
 impl RestLines<'_> {
-    /// The line of every split in a view with `bounds`, relative to it.
+    /// The line of every split in a view with `bounds`, relative to it. Where
+    /// one split lies inside another, its line reaches over the outer gap to
+    /// the outer line.
     fn bounds(&self, bounds: Rectangle) -> Vec<Rectangle> {
         let Some(layout) = self.layout else {
             return Vec::new();
@@ -134,24 +151,55 @@ impl RestLines<'_> {
         let width = self.line.width;
         // The middle of the gap, on the pixel where the grid centres its own
         // lines.
-        let middle = |origin: f32, start: f32, gap: f32| {
-            (origin + start + (gap - width) / 2.0).round() - origin
+        let middle = |origin: f32, start: f32| {
+            (origin + start + (self.spacing - width) / 2.0).round() - origin
         };
-        layout
+        let lines: Vec<RestLine> = layout
             .split_regions(self.spacing, self.min_size, bounds.size())
             .into_values()
             .map(|(axis, region, ratio)| {
                 let gap = axis.split_line_bounds(region, ratio, self.spacing);
-                match axis {
+                let (start, length, across) = match axis {
+                    Axis::Horizontal => (gap.x, gap.width, middle(bounds.y, gap.y)),
+                    Axis::Vertical => (gap.y, gap.height, middle(bounds.x, gap.x)),
+                };
+                RestLine {
+                    axis,
+                    start,
+                    end: start + length,
+                    across,
+                }
+            })
+            .collect();
+        lines
+            .iter()
+            .map(|line| {
+                let (mut start, mut end) = (line.start, line.end);
+                let crossing = lines.iter().filter(|other| {
+                    other.axis != line.axis && (other.start..other.end).contains(&line.across)
+                });
+                for other in crossing {
+                    let far = other.across + width;
+                    if (0.0..self.spacing).contains(&(line.start - far)) {
+                        start = far;
+                    }
+                    if (0.0..self.spacing).contains(&(other.across - line.end)) {
+                        end = other.across;
+                    }
+                }
+                let (length, across) = (end - start, line.across);
+                match line.axis {
                     Axis::Horizontal => Rectangle {
-                        y: middle(bounds.y, gap.y, gap.height),
+                        x: start,
+                        y: across,
+                        width: length,
                         height: width,
-                        ..gap
                     },
                     Axis::Vertical => Rectangle {
-                        x: middle(bounds.x, gap.x, gap.width),
+                        x: across,
+                        y: start,
                         width,
-                        ..gap
+                        height: length,
                     },
                 }
             })
@@ -385,11 +433,13 @@ mod tests {
             let mut got = split.press(at(x));
             got.extend(split.release(at(x)));
             assert_eq!(got, [Msg::Focus(pane), Msg::Row(name)], "{x}");
+            let right_press = mouse::Event::ButtonPressed(mouse::Button::Right);
+            assert_eq!(split.send(right_press, at(x)), [], "{x}");
         }
     }
 
     #[test]
-    fn no_pane_gets_narrower_than_the_minimum() {
+    fn the_divider_stops_at_the_minimum_width_of_a_pane() {
         let (t, cx) = (Theme::default(), Chrome::Window);
         let base = t.ground(cx).surface.base;
         let (min, handle) = (t.sizes.pane_min_width, t.sizes.split_handle);
@@ -503,6 +553,101 @@ mod tests {
                     assert!(wide(other) <= 4, "{at}: {}", wide(other));
                 }
             }
+        }
+    }
+
+    /// The start and width of every pane, from left to right, in `room` px.
+    fn columns(state: &pane_grid::State<&'static str>, focused: Pane, room: f32) -> Vec<[f32; 2]> {
+        let mut split = Split::new(&Theme::default(), Chrome::Window, state, focused);
+        let limits = layout::Limits::new(Size::ZERO, Size::new(room, ROOM.height));
+        let node = split
+            .element
+            .as_widget_mut()
+            .layout(&mut split.tree, &split.renderer, &limits);
+        let mut columns: Vec<_> = node.children()[1]
+            .children()
+            .iter()
+            .map(|pane| [pane.bounds().x, pane.bounds().width])
+            .collect();
+        columns.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        columns
+    }
+
+    /// Pins what the docs say about a window that is too narrow.
+    #[test]
+    fn the_first_pane_shrinks_when_the_panes_do_not_fit() {
+        let (state, left, right) = two_panes();
+        assert_eq!(columns(&state, left, 488.0), [[0.0, 240.0], [248.0, 240.0]]);
+        assert_eq!(columns(&state, left, 300.0), [[0.0, 52.0], [60.0, 240.0]]);
+        // Below 248 px nothing is left of it, and the other one runs over the
+        // left edge.
+        assert!(columns(&state, left, 200.0).contains(&[-40.0, 240.0]));
+
+        // Three panes, with the second split in the right or the left half.
+        for split_again in [right, left] {
+            let (mut state, left, _) = two_panes();
+            state.split(Axis::Vertical, split_again, "third");
+            assert_eq!(
+                columns(&state, left, 600.0),
+                [[0.0, 104.0], [112.0, 240.0], [360.0, 240.0]]
+            );
+            let narrow = columns(&state, left, 480.0);
+            for pane in [[-8.0, 240.0], [240.0, 240.0]] {
+                assert!(narrow.contains(&pane), "{narrow:?}");
+            }
+        }
+    }
+
+    /// A stacked pair on either side of an upright divider, and a pair side by
+    /// side above or below a flat one.
+    #[test]
+    fn the_line_of_a_nested_split_meets_the_outer_line() {
+        let t = Theme::default();
+        let size = Size::new(800.0, 800.0);
+        // The outer line covers 400 to 401 in every case.
+        for (outer, first, want) in [
+            (
+                Axis::Vertical,
+                true,
+                Rectangle::new(Point::new(0.0, 400.0), Size::new(400.0, 1.0)),
+            ),
+            (
+                Axis::Vertical,
+                false,
+                Rectangle::new(Point::new(401.0, 400.0), Size::new(399.0, 1.0)),
+            ),
+            (
+                Axis::Horizontal,
+                true,
+                Rectangle::new(Point::new(400.0, 0.0), Size::new(1.0, 400.0)),
+            ),
+            (
+                Axis::Horizontal,
+                false,
+                Rectangle::new(Point::new(400.0, 401.0), Size::new(1.0, 399.0)),
+            ),
+        ] {
+            let inner = match outer {
+                Axis::Vertical => Axis::Horizontal,
+                Axis::Horizontal => Axis::Vertical,
+            };
+            let (mut state, a) = pane_grid::State::new("a");
+            let (b, _) = state.split(outer, a, "b").expect("splits");
+            state.split(inner, if first { a } else { b }, "c");
+            let lines = RestLines {
+                layout: Some(state.layout()),
+                spacing: t.sizes.split_handle,
+                min_size: t.sizes.pane_min_width,
+                line: style::pane_grid::divider(&t, Chrome::Window, Divider::Rest),
+            };
+            let whole = match outer {
+                Axis::Vertical => Rectangle::new(Point::new(400.0, 0.0), Size::new(1.0, 800.0)),
+                Axis::Horizontal => Rectangle::new(Point::new(0.0, 400.0), Size::new(800.0, 1.0)),
+            };
+            let got = lines.bounds(Rectangle::with_size(size));
+            assert_eq!(got.len(), 2);
+            assert!(got.contains(&whole), "{outer:?} {first}: {got:?}");
+            assert!(got.contains(&want), "{outer:?} {first}: {got:?}");
         }
     }
 }

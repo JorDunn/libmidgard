@@ -722,8 +722,9 @@ new-tab button (`widget::tab_bar`; the styles are `tab::tab` and `tab::close`).
 | Active | `fill.strong`, `text.primary`, the same on hover and press |
 | Focused | The [ring](#focus), inside the tab in every theme |
 
-The active tab never takes `selection`. The selected row in the content below it stays
-the only strong color in the window.
+The active tab never takes `selection`. In the window's content, `selection` stays with
+the selected rows below the tab bar: one, or one in each pane of a
+[split view](#split-view).
 
 A tab is `radius.control` and as wide as its title needs, within the
 [two widths](#5-layout-sizes). The title is in `BodyStrong`, on one line, and ends in `…`
@@ -759,12 +760,24 @@ The pane with the keyboard focus looks normal, and the others are dimmed: their
 `text.primary` drops to `text.secondary`. There is no ring around a pane and no
 `selection` on it.
 
-- Dimmed: names in rows and tiles, body text, and icons in `text.primary`.
-- Not dimmed: a selected row or tile, a control, a mark, and text that is already
-  `text.secondary` or lower.
+The rule is the role: everything that draws in `text.primary` dims, and nothing else
+changes.
 
-A selected row keeps its look in both panes. The keyboard cursor, which is the
-[ring](#focus) on one row, shows in the focused pane only.
+- Dimmed: the names in rows and tiles that are not selected, body text and icons in
+  `text.primary`, a label-only button, the label of a toggle, checkbox or radio, the
+  typed text of the search field and the prompt, and the active tab's title.
+- Not dimmed: a selected row, tile or segment, a control labelled in
+  `control.rest_text` (a button at rest, a form field, a pick list), anything `active`,
+  accent text, status and category colors, and text that is already `text.secondary` or
+  lower.
+
+Each pane is a list of its own, so there can be one selected row in each pane, and it
+keeps its look in both. The keyboard cursor, which is the [ring](#focus) on one row,
+shows in the focused pane only.
+
+A window needs a minimum width that holds its panes and their dividers. iced does not
+hold `pane_min_width` in a narrower one: the first pane shrinks, and the last one keeps
+its width.
 
 #### Segmented controls, sliders and progress
 

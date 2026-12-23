@@ -82,10 +82,23 @@ pub fn rest(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
 /// `text.primary`. Built with this theme they all dim, and so does an icon
 /// that you tint with its `text.primary`.
 ///
-/// **Not dimmed**, on purpose: a selected row (`selection` with
-/// `on_selection`), the label of a control at rest, anything `active`, status
-/// and category marks, and the text tiers below `text.primary`. The other
-/// context's ground does not change either.
+/// The rule is the role: whatever draws in `text.primary` dims, and nothing
+/// else changes.
+///
+/// - **Dims:** the name in a row or tile that is not selected
+///   (`button::list_row`, `selection_tile`, `menu_row`), `button::bare` and
+///   `bare_icon`, the label of a checkbox, radio or toggle, the typed text of
+///   `text_input::search` and `text_input::prompt`, the options of an open
+///   `pick_list::menu`, the title of the active `tab::tab`, `text::body`, and
+///   text inside a container such as `container::card` or `container::inset`.
+/// - **Does not dim:** a selected row, tile or segment (`selection` with
+///   `on_selection`); what is labelled in `control.rest_text`, which is
+///   `button::rest`, a segment at rest, `text_input::rest`,
+///   `text_editor::rest`, and the fields of a pick list and a combo box;
+///   anything `active`; accent text; status and category colors; disabled
+///   text; and the text tiers below `text.primary`, such as `button::muted`.
+///
+/// The other context's ground does not change either.
 ///
 /// [`crate::widget::split_view`] calls this for you.
 ///
@@ -254,6 +267,115 @@ mod tests {
                 assert_eq!(s.background, None);
                 assert_eq!(s.border.width, 0.0);
             }
+        }
+    }
+
+    /// Every case that [`content_theme`]'s docs and the style guide list.
+    #[test]
+    fn text_primary_dims_and_every_other_role_keeps_its_color() {
+        use crate::style::{
+            combo_box, pick_list, radio, segmented, tab, text_editor, text_input, toggles,
+        };
+        use iced::widget::{
+            checkbox, radio as radio_widget, text_editor as editor, text_input as input, toggler,
+        };
+
+        type Text = fn(&Theme, Chrome) -> Option<iced::Color>;
+        const TH: iced::Theme = iced::Theme::Dark;
+        const REST: Status = Status::Active;
+        let dims: [(&str, Text); 13] = [
+            ("list_row", |t, cx| {
+                Some(button::list_row(t, cx, false, false)(&TH, REST).text_color)
+            }),
+            ("selection_tile", |t, cx| {
+                Some(button::selection_tile(t, cx, false, false)(&TH, REST).text_color)
+            }),
+            ("menu_row", |t, cx| {
+                Some(button::menu_row(t, cx, true)(&TH, REST).text_color)
+            }),
+            ("bare", |t, cx| {
+                Some(button::bare(t, cx)(&TH, REST).text_color)
+            }),
+            ("bare_icon", |t, cx| {
+                Some(button::bare_icon(t, cx, false)(&TH, REST).text_color)
+            }),
+            ("checkbox", |t, cx| {
+                let status = checkbox::Status::Active { is_checked: true };
+                toggles::checkbox(t, cx)(&TH, status).text_color
+            }),
+            ("toggler", |t, cx| {
+                let status = toggler::Status::Active { is_toggled: false };
+                toggles::toggler(t, cx)(&TH, status).text_color
+            }),
+            ("search", |t, cx| {
+                Some(text_input::search(t, cx)(&TH, input::Status::Active).value)
+            }),
+            ("prompt", |t, cx| {
+                Some(text_input::prompt(t, cx)(&TH, input::Status::Active).value)
+            }),
+            ("pick_list menu", |t, cx| {
+                Some(pick_list::menu(t, cx)(&TH).text_color)
+            }),
+            ("active tab", |t, cx| {
+                Some(tab::tab(t, cx, tab::TabState::Active, false)(&TH, REST).text_color)
+            }),
+            ("card", |t, cx| container::card(t, cx)(&TH).text_color),
+            ("inset", |t, cx| container::inset(t, cx)(&TH).text_color),
+        ];
+        let keeps: [(&str, Text); 11] = [
+            ("selected row", |t, cx| {
+                Some(button::list_row(t, cx, true, false)(&TH, REST).text_color)
+            }),
+            ("selected tile", |t, cx| {
+                Some(button::selection_tile(t, cx, true, false)(&TH, REST).text_color)
+            }),
+            ("selected segment", |t, cx| {
+                Some(segmented::segment(t, cx, true)(&TH, REST).text_color)
+            }),
+            ("segment at rest", |t, cx| {
+                Some(segmented::segment(t, cx, false)(&TH, REST).text_color)
+            }),
+            ("button at rest", |t, cx| {
+                Some(button::rest(t, cx)(&TH, REST).text_color)
+            }),
+            ("active button", |t, cx| {
+                Some(button::active(t, cx)(&TH, REST).text_color)
+            }),
+            ("muted button", |t, cx| {
+                Some(button::muted(t, cx)(&TH, REST).text_color)
+            }),
+            ("form field", |t, cx| {
+                Some(text_input::rest(t, cx)(&TH, input::Status::Active).value)
+            }),
+            ("text editor", |t, cx| {
+                Some(text_editor::rest(t, cx)(&TH, editor::Status::Active).value)
+            }),
+            ("pick list field", |t, cx| {
+                let status = iced::widget::pick_list::Status::Active;
+                Some(pick_list::field(t, cx)(&TH, status).text_color)
+            }),
+            ("combo box field", |t, cx| {
+                Some(combo_box::field(t, cx)(&TH, input::Status::Active).value)
+            }),
+        ];
+        for (t, cx) in every_theme_and_chrome() {
+            let at = format!("{} {:?} {cx:?}", t.name, t.mode);
+            let text = &t.ground(cx).text;
+            let dimmed = content_theme(&t, cx, false);
+            for (name, color) in dims {
+                assert_eq!(color(&t, cx), Some(text.primary.into_iced()), "{at} {name}");
+                assert_eq!(
+                    color(&dimmed, cx),
+                    Some(text.secondary.into_iced()),
+                    "{at} {name}"
+                );
+            }
+            for (name, color) in keeps {
+                assert_eq!(color(&dimmed, cx), color(&t, cx), "{at} {name}");
+            }
+            // A radio sets no label color, so its label dims with the pane.
+            let status = radio_widget::Status::Active { is_selected: true };
+            assert_eq!(radio::radio(&dimmed, cx)(&TH, status).text_color, None);
         }
     }
 }
