@@ -39,8 +39,9 @@ impl Dock {
         }
     }
 
-    /// The smallest size of a panel: `sizes.panel_side_min` wide at a side,
-    /// `sizes.panel_bottom_min` tall at the bottom.
+    /// The minimum size of a panel: `sizes.panel_side_min` wide at a side,
+    /// `sizes.panel_bottom_min` tall at the bottom. A drag never asks for
+    /// less; a room too small for it draws the panel smaller (see [`panel`]).
     pub fn min_size(self, sizes: &Sizes) -> f32 {
         match self {
             Dock::Start | Dock::End => sizes.panel_side_min,
@@ -66,6 +67,12 @@ pub struct PanelSpec<'a, M> {
     pub close_focused: bool,
     /// Sent by the close button. A panel with `None` has no close button.
     pub on_close: Option<M>,
+    /// The room to leave beside the panel and its handle, as far as the
+    /// panel's minimum allows: width for a side panel, height for a bottom
+    /// panel. `None` leaves the panel's own
+    /// [minimum](Dock::min_size). Set it when more than that has to fit, such
+    /// as a panel at the other side. See [`panel`].
+    pub keep_beside: Option<f32>,
 }
 
 /// A panel docked inside an app window, at its side or along its bottom: a
@@ -86,20 +93,41 @@ pub struct PanelSpec<'a, M> {
 ///
 /// **Size.** `size` is the width or the height of the panel itself. The resize
 /// handle, `sizes.split_handle` wide, comes on top of it, on the side that
-/// faces the content. The panel is never smaller than [`Dock::min_size`], and
-/// never so large that less than that same minimum is left of the room beside
-/// it. A panel that does not fit is drawn smaller and keeps `size`, so it grows
-/// back with the window. When the room cannot hold both minimums, the panel
-/// keeps its own. The limit sees only what is laid out before the panel: with
-/// panels at both sides, a wide `Start` panel can leave no room for the content
-/// beside the `End` panel. Give the window a minimum size that holds its
-/// panels.
+/// faces the content.
+///
+/// **Limits.** A drag keeps the size between [`Dock::min_size`] and what the
+/// room leaves after the handle and [`PanelSpec::keep_beside`]. The room is
+/// what the `row!` or `column!` offers the panel when it lays it out: all of
+/// it, less what was laid out before the panel. A panel that does not fit is
+/// drawn smaller and keeps `size`, so it grows back with the window.
+///
+/// **A window that is too narrow.** When the room cannot hold the minimum,
+/// the handle and `keep_beside`, the panel stays at its minimum and what is
+/// beside it gets less, down to nothing. When the room cannot even hold the
+/// minimum and the handle, the panel is drawn under its minimum. So give the
+/// window a minimum size.
+///
+/// **A panel at each side.** A `Start` panel is laid out first and does not
+/// see the `End` panel. Give it the `End` panel to keep: that panel's size,
+/// its handle and the content's own minimum. The `End` panel is offered what
+/// the `Start` panel left, so it keeps the content's minimum only. Without
+/// that, a wide `Start` panel leaves the content nothing and draws the `End`
+/// panel under its minimum.
+///
+/// With it, a window that narrows takes room from the `Start` panel down to
+/// its minimum, then from the `End` panel down to its minimum, then from the
+/// content, and then draws the `End` panel and at last the `Start` panel under
+/// their minimums. A minimum window
+/// size of both panel minimums, both handles and the content's minimum keeps
+/// all of that from happening.
 ///
 /// **Resizing.** The edge is a hairline that fills on hover and more strongly
 /// while it is dragged ([`style::pane_grid::divider`](crate::style::pane_grid::divider)),
 /// and nothing moves. `on_resize` gets the new size while the pointer or a
 /// finger drags the handle, already kept inside the limits. Store it and pass
-/// it back as `size`. A press on the handle reaches nothing else.
+/// it back as `size`. A move across the edge sends nothing, and neither does a
+/// drag in a room that holds no size over the minimum, so the room alone never
+/// overwrites the app's size. A press on the handle reaches nothing else.
 ///
 /// **Hiding.** A hidden panel is one you leave out of the layout. iced keeps
 /// the state of a widget, such as a scroll position, by its place among its
@@ -115,26 +143,48 @@ pub struct PanelSpec<'a, M> {
 ///
 /// #[derive(Debug, Clone)]
 /// enum Message {
-///     Resize(f32),
-///     Close,
+///     ResizePlaces(f32),
+///     ResizeDetails(f32),
+///     Close(Dock),
 /// }
 ///
+/// /// The narrowest that the content between the panels may get.
+/// const CONTENT_MIN: f32 = 320.0;
+///
 /// let t = Theme::default();
-/// let open = true;
-/// let size = Dock::Start.default_size(&t.sizes);
-/// let places: Element<'_, Message> = if open {
-///     let spec = PanelSpec {
-///         dock: Dock::Start,
-///         title: "Places".into(),
-///         size,
-///         close_focused: false,
-///         on_close: Some(Message::Close),
-///     };
-///     widget::panel(&t, Chrome::Window, spec, Message::Resize, text("Home"))
-/// } else {
-///     Space::new().into()
+/// // The app keeps these.
+/// let places = Dock::Start.default_size(&t.sizes);
+/// let details = Dock::End.default_size(&t.sizes);
+///
+/// let start = PanelSpec {
+///     dock: Dock::Start,
+///     title: "Places".into(),
+///     size: places,
+///     close_focused: false,
+///     on_close: Some(Message::Close(Dock::Start)),
+///     // The end panel, its handle and the content. With the end panel
+///     // hidden, this is `CONTENT_MIN` only.
+///     keep_beside: Some(details + t.sizes.split_handle + CONTENT_MIN),
 /// };
-/// let _window = row![places, Space::new().width(Fill).height(Fill)];
+/// let end = PanelSpec {
+///     dock: Dock::End,
+///     title: "Details".into(),
+///     size: details,
+///     close_focused: false,
+///     on_close: Some(Message::Close(Dock::End)),
+///     keep_beside: Some(CONTENT_MIN),
+/// };
+/// let _window: Element<'_, Message> = row![
+///     widget::panel(&t, Chrome::Window, start, Message::ResizePlaces, text("Home")),
+///     Space::new().width(Fill).height(Fill),
+///     widget::panel(&t, Chrome::Window, end, Message::ResizeDetails, text("2 MB")),
+/// ]
+/// .into();
+/// // The smallest window that holds all of it.
+/// let _min_width = Dock::Start.min_size(&t.sizes)
+///     + Dock::End.min_size(&t.sizes)
+///     + 2.0 * t.sizes.split_handle
+///     + CONTENT_MIN;
 /// ```
 pub fn panel<'a, M: Clone + 'a>(
     t: &Theme,
@@ -149,6 +199,7 @@ pub fn panel<'a, M: Clone + 'a>(
         size,
         close_focused,
         on_close,
+        keep_beside,
     } = spec;
     let sizes = t.sizes;
     let label_color = t.ground(cx).text.tertiary.into_iced();
@@ -196,6 +247,7 @@ pub fn panel<'a, M: Clone + 'a>(
         dock,
         size,
         min: dock.min_size(&sizes),
+        keep: keep_beside.unwrap_or(dock.min_size(&sizes)).max(0.0),
         handle: sizes.split_handle,
         lines: [Divider::Rest, Divider::Hovered, Divider::Picked]
             .map(|state| style::pane_grid::divider(t, cx, state)),
@@ -257,6 +309,8 @@ struct Drag {
     start: f32,
     /// The size that was sent last.
     sent: f32,
+    /// Where the pointer was last, along the same axis.
+    last: f32,
 }
 
 #[derive(Debug, Default)]
@@ -273,6 +327,8 @@ struct Docked<'a, M> {
     dock: Dock,
     size: f32,
     min: f32,
+    /// The room to leave beside the panel and its handle.
+    keep: f32,
     handle: f32,
     /// The line at rest, and the fills of a hovered and a dragged handle.
     lines: [Line; 3],
@@ -388,6 +444,7 @@ impl<M> Docked<'_, M> {
                 anchor: self.along(at),
                 start,
                 sent: start,
+                last: self.along(at),
             });
         }
         true
@@ -404,10 +461,15 @@ impl<M> Docked<'_, M> {
         let Some(drag) = state.drag.as_mut().filter(|drag| drag.pointer == pointer) else {
             return false;
         };
-        if let Some(at) = at {
+        // Only a move along the axis asks for a size, and only where there is
+        // more than one to have. A room that holds no more than the minimum
+        // must not overwrite the size that the app keeps.
+        let along = at.map(|at| self.along(at));
+        if let Some(along) = along.filter(|along| *along != drag.last && max > self.min) {
+            drag.last = along;
             // Measured from the press, so a pointer that ran past a limit has
             // to come back to the edge before the edge moves again.
-            let moved = self.along(at) - drag.anchor;
+            let moved = along - drag.anchor;
             let grown = match self.dock {
                 Dock::Start => moved,
                 Dock::End | Dock::Bottom => -moved,
@@ -480,8 +542,7 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Docked<'_, M> {
             Dock::Start | Dock::End => limits.max().width,
             Dock::Bottom => limits.max().height,
         };
-        // The content beside the panel keeps as much as the panel's minimum.
-        let max = (room - self.handle - self.min).max(self.min);
+        let max = (room - self.handle - self.keep).max(self.min);
         tree.state.downcast_mut::<State>().max = max;
         let extent = self
             .size
@@ -703,13 +764,14 @@ mod tests {
     enum Msg {
         Resize(f32),
         Close,
+        ResizeEnd(f32),
         Content,
+        Moved,
         Other,
     }
 
     const ROOM: Size = Size::new(800.0, 600.0);
     const DOCKS: [Dock; 3] = [Dock::Start, Dock::End, Dock::Bottom];
-    const LONG: &str = "A panel with a very long title that no header could ever show in full";
 
     fn spec(dock: Dock, size: f32) -> PanelSpec<'static, Msg> {
         PanelSpec {
@@ -718,6 +780,7 @@ mod tests {
             size,
             close_focused: false,
             on_close: Some(Msg::Close),
+            keep_beside: None,
         }
     }
 
@@ -1111,13 +1174,15 @@ mod tests {
         for dock in DOCKS {
             let t = Theme::default();
             let size = dock.default_size(&t.sizes);
-            // Content that a fixed size pushes past the panel, under the
-            // handle.
-            let wide = button(Space::new())
-                .width(2000.0)
-                .height(2000.0)
-                .on_press(Msg::Content);
-            let docked = panel(&t, Chrome::Window, spec(dock, size), Msg::Resize, wide);
+            // Content that runs past the panel, under the handle of a `Start`
+            // one.
+            let docked = panel(
+                &t,
+                Chrome::Window,
+                spec(dock, size),
+                Msg::Resize,
+                Element::new(Oversize),
+            );
             let mut view = View::of(stack![filler().map(|_| Msg::Other), docked].into(), ROOM);
             let at = handle(dock, size, 4.0);
             let mut got = view.press(at);
@@ -1141,27 +1206,235 @@ mod tests {
         assert_eq!(view.release(beside), [Msg::Other]);
     }
 
+    /// Content that is 2000 px each way whatever room it gets, as iced's
+    /// own widgets never are. It takes every press on it.
+    struct Oversize;
+
+    impl Widget<Msg, iced::Theme, iced::Renderer> for Oversize {
+        fn size(&self) -> Size<Length> {
+            Size::new(Fill, Fill)
+        }
+
+        fn layout(
+            &mut self,
+            _tree: &mut Tree,
+            _renderer: &iced::Renderer,
+            _limits: &layout::Limits,
+        ) -> layout::Node {
+            layout::Node::new(Size::new(2000.0, 2000.0))
+        }
+
+        fn update(
+            &mut self,
+            _tree: &mut Tree,
+            event: &Event,
+            layout: Layout<'_>,
+            cursor: mouse::Cursor,
+            _renderer: &iced::Renderer,
+            _clipboard: &mut dyn Clipboard,
+            shell: &mut Shell<'_, Msg>,
+            _viewport: &Rectangle,
+        ) {
+            match event {
+                Event::Mouse(
+                    mouse::Event::ButtonPressed(_) | mouse::Event::WheelScrolled { .. },
+                )
+                | Event::Touch(touch::Event::FingerPressed { .. })
+                    if cursor.is_over(layout.bounds()) =>
+                {
+                    shell.publish(Msg::Content);
+                    shell.capture_event();
+                }
+                // As a slider that is being dragged does.
+                Event::Mouse(mouse::Event::CursorMoved { .. }) if cursor.position().is_some() => {
+                    shell.publish(Msg::Moved);
+                }
+                _ => {}
+            }
+        }
+
+        fn mouse_interaction(
+            &self,
+            _tree: &Tree,
+            layout: Layout<'_>,
+            cursor: mouse::Cursor,
+            _viewport: &Rectangle,
+            _renderer: &iced::Renderer,
+        ) -> mouse::Interaction {
+            if cursor.is_over(layout.bounds()) {
+                mouse::Interaction::Pointer
+            } else {
+                mouse::Interaction::None
+            }
+        }
+
+        fn draw(
+            &self,
+            _tree: &Tree,
+            _renderer: &mut iced::Renderer,
+            _theme: &iced::Theme,
+            _style: &renderer::Style,
+            _layout: Layout<'_>,
+            _cursor: mouse::Cursor,
+            _viewport: &Rectangle,
+        ) {
+        }
+    }
+
     #[test]
-    fn content_is_pressed_on_the_panel_and_not_off_it() {
+    fn content_past_the_panel_cannot_be_pressed() {
         let t = Theme::default();
-        let wide = button(Space::new())
-            .width(2000.0)
-            .height(2000.0)
-            .on_press(Msg::Content);
-        let row = panel(
+        let docked = panel(
             &t,
             Chrome::Window,
             spec(Dock::Bottom, 220.0),
             Msg::Resize,
-            wide,
+            Element::new(Oversize),
         );
-        let mut view = View::of(row, ROOM);
-        for (at, want) in [
-            (Point::new(400.0, 200.0), vec![Msg::Content]),
-            (Point::new(400.0, 400.0), vec![]),
+        let mut view = View::of(docked, ROOM);
+        let on = Point::new(400.0, 200.0);
+        let off = Point::new(400.0, 400.0);
+        let id = touch::Finger(0);
+        let delta = mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 };
+        for (at, want) in [(on, vec![Msg::Content]), (off, vec![])] {
+            assert_eq!(view.press(at), want, "{at:?}");
+            let wheel = mouse::Event::WheelScrolled { delta };
+            assert_eq!(view.mouse(wheel, at), want, "{at:?}");
+            let tap = touch::Event::FingerPressed { id, position: at };
+            assert_eq!(view.touch(tap).0, want, "{at:?}");
+        }
+        assert_eq!(view.interaction(on), mouse::Interaction::Pointer);
+        assert_eq!(view.interaction(off), mouse::Interaction::None);
+        // What is already going on still follows the pointer out.
+        assert_eq!(view.move_to(off), [Msg::Moved]);
+    }
+
+    #[test]
+    fn a_drag_does_not_pass_to_a_panel_at_another_dock() {
+        let mut view = View::plain(Dock::Start, 240.0);
+        view.press(handle(Dock::Start, 240.0, 4.0));
+        view.resized(Dock::End, 240.0);
+        assert_eq!(view.move_to(Point::new(500.0, 300.0)), []);
+    }
+
+    #[test]
+    fn a_room_with_one_size_sends_none() {
+        for dock in DOCKS {
+            let min = dock.min_size(&Theme::default().sizes);
+            // Under the minimum and the handle, and just over them.
+            for room in [min - 30.0, min + 30.0] {
+                let element = panel(
+                    &Theme::default(),
+                    Chrome::Window,
+                    spec(dock, 400.0),
+                    Msg::Resize,
+                    filler(),
+                );
+                let mut view = View::of(element, Size::new(room, room));
+                let shown = match dock {
+                    Dock::Bottom => view.body().height,
+                    _ => view.body().width,
+                };
+                // Inside the smallest of these rooms.
+                let from = match dock {
+                    Dock::Start => Point::new(shown + 4.0, 50.0),
+                    Dock::End => Point::new(4.0, 50.0),
+                    Dock::Bottom => Point::new(50.0, 4.0),
+                };
+                view.press(from);
+                let dragging = view.tree.state.downcast_ref::<State>().drag.is_some();
+                assert!(dragging, "{dock:?} {room}");
+                for by in [0.0, 5.0, -5.0, 200.0, -200.0] {
+                    let to = grow(dock, from, by);
+                    assert_eq!(view.move_to(to), [], "{dock:?} {room} {by}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_move_across_the_axis_sends_nothing() {
+        for dock in DOCKS {
+            let size = dock.default_size(&Theme::default().sizes);
+            let mut view = View::plain(dock, size);
+            let from = handle(dock, size, 4.0);
+            view.press(from);
+            // The window shrinks under the drag, to a room for less than
+            // `size` and more than the minimum.
+            let room = size - 20.0 + 8.0 + dock.min_size(&Theme::default().sizes);
+            view.room = Size::new(room, room);
+            view.resized(dock, size);
+            let across = match dock {
+                Dock::Bottom => from + Vector::new(30.0, 0.0),
+                _ => from + Vector::new(0.0, 30.0),
+            };
+            assert_eq!(view.move_to(across), [], "{dock:?}");
+        }
+    }
+
+    /// The content's minimum in the rows with a panel at each side.
+    const CONTENT: f32 = 200.0;
+
+    /// A row with a panel at each side of its content, set up as the docs of
+    /// [`panel`] say.
+    fn both_sides(start: f32, end: f32) -> Element<'static, Msg> {
+        let t = Theme::default();
+        let mut left = spec(Dock::Start, start);
+        left.keep_beside = Some(end + t.sizes.split_handle + CONTENT);
+        let mut right = spec(Dock::End, end);
+        right.keep_beside = Some(CONTENT);
+        iced::widget::row![
+            panel(&t, Chrome::Window, left, Msg::Resize, filler()),
+            Space::new().width(Fill).height(Fill),
+            panel(&t, Chrome::Window, right, Msg::ResizeEnd, filler()),
+        ]
+        .into()
+    }
+
+    /// The widths of the start panel with its handle, the content, and the
+    /// end panel with its handle.
+    fn widths(view: &View) -> Vec<f32> {
+        view.node
+            .children()
+            .iter()
+            .map(|n| n.size().width)
+            .collect()
+    }
+
+    #[test]
+    fn a_drag_beside_another_panel_leaves_it_and_the_content_their_room() {
+        let mut view = View::of(both_sides(240.0, 240.0), ROOM);
+        assert_eq!(widths(&view), [248.0, 304.0, 248.0]);
+
+        let from = Point::new(244.0, 300.0);
+        view.press(from);
+        let far = Point::new(2000.0, 300.0);
+        assert_eq!(view.move_to(far), [Msg::Resize(344.0)]);
+        view.show(both_sides(344.0, 240.0));
+        assert_eq!(widths(&view), [352.0, CONTENT, 248.0]);
+        view.release(far);
+
+        view.show(both_sides(240.0, 240.0));
+        view.press(Point::new(556.0, 300.0));
+        let far = Point::new(-2000.0, 300.0);
+        assert_eq!(view.move_to(far), [Msg::ResizeEnd(344.0)]);
+        view.show(both_sides(240.0, 344.0));
+        assert_eq!(widths(&view), [248.0, CONTENT, 352.0]);
+    }
+
+    /// Pins what the docs say about a window that is too narrow.
+    #[test]
+    fn a_narrow_row_takes_room_in_the_order_that_the_docs_give() {
+        for (room, want) in [
+            (650.0, [202.0, CONTENT, 248.0]),
+            (600.0, [188.0, CONTENT, 212.0]),
+            (576.0, [188.0, CONTENT, 188.0]),
+            (500.0, [188.0, 124.0, 188.0]),
+            (360.0, [188.0, 0.0, 172.0]),
+            (150.0, [150.0, 0.0, 0.0]),
         ] {
-            view.press(at);
-            assert_eq!(view.release(at), want, "{at:?}");
+            let view = View::of(both_sides(240.0, 240.0), Size::new(room, 300.0));
+            assert_eq!(widths(&view), want, "{room}");
         }
     }
 
@@ -1230,24 +1503,58 @@ mod tests {
         }
     }
 
+    /// The first and last row with ink in `area`, per column, left to right.
+    fn ink(shot: &Shot, area: Rectangle, ground: [u8; 4]) -> Vec<(usize, usize)> {
+        let drawn = |x: usize, y: usize| {
+            let pixel = shot.at(x as f32, y as f32);
+            (0..3).any(|i| pixel[i].abs_diff(ground[i]) > 12)
+        };
+        let rows = area.y as usize..(area.y + area.height) as usize;
+        (area.x as usize..(area.x + area.width) as usize)
+            .filter_map(|x| {
+                let top = rows.clone().find(|y| drawn(x, *y))?;
+                let bottom = rows.clone().rev().find(|y| drawn(x, *y))?;
+                Some((top, bottom))
+            })
+            .collect()
+    }
+
+    /// The number of rows from the highest to the lowest ink.
+    fn tall(columns: &[(usize, usize)]) -> usize {
+        let top = columns.iter().map(|c| c.0).min().expect("ink");
+        let bottom = columns.iter().map(|c| c.1).max().expect("ink");
+        bottom - top + 1
+    }
+
     #[test]
     fn a_long_title_is_cut_and_moves_nothing() {
+        // Capitals as tall as the line, so that the dots of `…` stand out.
+        let long_title = "MMMM ".repeat(30);
         for (t, cx) in every_theme_and_chrome() {
             for dock in DOCKS {
+                let name = format!("{} {:?} {cx:?} {dock:?}", t.name, t.mode);
                 let size = dock.min_size(&t.sizes);
                 let short = View::new(&t, cx, spec(dock, size));
                 let mut long = spec(dock, size);
-                long.title = LONG.repeat(3).into();
-                let long = View::new(&t, cx, long);
+                long.title = long_title.clone().into();
+                let mut long = View::new(&t, cx, long);
                 assert_eq!(long.size(), short.size());
-                assert_eq!(long.header(), short.header(), "{dock:?}");
-                let (_, close) = long.header();
+                assert_eq!(long.header(), short.header(), "{name}");
+                let (title, close) = long.header();
                 let close = close.expect("a close button");
                 assert!(close.width > 0.0);
                 assert!(close.x + close.width <= long.body().x + long.body().width);
-                // One line: the title's box is as tall as the header.
-                let height = |view: &View| view.header().0.height;
-                assert_eq!(height(&long), height(&short));
+
+                let base = t.ground(cx).surface.base;
+                let shot = long.draw(base, None);
+                let ground = shot.at(title.x + 1.0, title.y + 1.0);
+                let columns = ink(&shot, title, ground);
+                // One line.
+                let line = t.typography.role(TypeRole::Label).size * 1.3;
+                assert!(tall(&columns) as f32 <= line, "{name}: {}", tall(&columns));
+                // It ends low, in the dots, and not in a clipped letter.
+                let end = &columns[columns.len() - 3..];
+                assert!(tall(end) * 3 <= tall(&columns), "{name}: {end:?}");
             }
         }
     }

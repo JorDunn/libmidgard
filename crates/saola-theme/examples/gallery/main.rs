@@ -85,6 +85,9 @@ const PANELS: [(Dock, &str, &[&str]); 3] = [
     (Dock::Bottom, "Transfers", &["river.jpg", "map.svg"]),
 ];
 
+/// The narrowest that the content between the docked panel specimens gets.
+const PANEL_CONTENT_MIN: f32 = 200.0;
+
 /// Where a dock's panel is in [`PANELS`].
 fn panel_index(dock: Dock) -> usize {
     match dock {
@@ -2382,6 +2385,15 @@ impl Gallery {
                 size: self.panel_sizes[i],
                 close_focused: false,
                 on_close: Some(Message::PanelClosed(dock)),
+                keep_beside: match dock {
+                    // The start panel is laid out first, so it keeps the end
+                    // panel and its handle as well as the content.
+                    Dock::Start if !self.panel_closed[1] => {
+                        Some(self.panel_sizes[1] + t.sizes.split_handle + PANEL_CONTENT_MIN)
+                    }
+                    Dock::Start | Dock::End => Some(PANEL_CONTENT_MIN),
+                    Dock::Bottom => None,
+                },
             };
             let rows = rows.iter().map(|name| {
                 container(text(*name).size(t.typography.role(TypeRole::Body).size))

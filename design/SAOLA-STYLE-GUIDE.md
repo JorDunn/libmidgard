@@ -876,9 +876,27 @@ round corners, and clips the content there.
 
 The resize handle is `split_handle` wide in every state, beside the panel and on top of
 its [size](#5-layout-sizes), so nothing moves on hover. The pointer shows a resize cursor
-on it. A panel is never narrower, or shorter, than its minimum, and it leaves at least
-that much room beside it for the content. It never dims: it is not a pane of a split view.
-A hidden panel takes no space, its handle included.
+on it. A panel never dims: it is not a pane of a split view. A hidden panel takes no
+space, its handle included.
+
+A drag keeps a panel between its [minimum](#5-layout-sizes) and what the room leaves after
+the handle and the room to keep beside the panel. That is the panel's minimum again, unless
+the app asks for more (`keep_beside`). The room is what the row or column offers the panel:
+all of it, less what was laid out before the panel.
+
+In a window too small for the minimum, the handle and the room to keep, the panel stays at
+its minimum and what is beside it gets less, down to nothing. In one too small even for the
+minimum and the handle, the panel is drawn under its minimum. The app gives its window a
+minimum size. A drag in a room that holds no size over the minimum changes nothing.
+
+A start panel does not see an end panel. With a panel at each side, the app has the start
+panel keep the end panel, its handle and the content's own minimum, and the end panel keep
+the content's minimum. A narrowing window then takes room from the start panel down to its
+minimum, then from the end panel down to its minimum, then from the content, and then
+draws the end panel and at last the start panel under their minimums. Without this, a wide
+start panel leaves the content nothing and draws the end panel under its minimum. The app
+sets a window minimum that holds both panel minimums, both handles and the content's
+minimum.
 
 #### Segmented controls, sliders and progress
 
