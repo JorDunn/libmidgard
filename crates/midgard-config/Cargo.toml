@@ -1,0 +1,34 @@
+[package]
+name = "midgard-config"
+version = "0.1.0"
+edition = "2021"
+license.workspace = true
+
+[features]
+# Off by default. Adds `Config::watch`, which follows `config.toml` while an
+# app runs. An app that reads its settings once does not compile inotify or
+# tokio. Both crates are allowed in the `watch` code only (CLAUDE.md,
+# Boundaries).
+watch = ["dep:inotify", "dep:tokio"]
+
+[dependencies]
+# For `midgard_theme::paths`, the one place that knows where Midgard's files
+# are.
+midgard-theme = { path = "../midgard-theme", version = "2.0.0" }
+serde = { workspace = true }
+toml = { workspace = true }
+thiserror = { workspace = true }
+# No `stream` feature: it needs futures-core to be of use. The watcher puts
+# the inotify fd in tokio's `AsyncFd` itself.
+inotify = { version = "0.11", default-features = false, optional = true }
+# `rt` builds the watcher's own single-thread runtime, `net` and `time` give it
+# `AsyncFd` and the debounce timer, `sync` carries events to the app.
+tokio = { version = "1", features = ["rt", "net", "time", "sync"], optional = true }
+
+[dev-dependencies]
+# This crate itself, with `watch` on, so that `cargo test --workspace` and
+# `clippy --all-targets` cover the `watch` code. No `version`, so `cargo
+# package` drops the line from the published manifest; an app never sees a
+# dev-dependency. The build without `watch` is checked separately
+# (`cargo clippy -p midgard-config`).
+midgard-config = { path = ".", features = ["watch"] }

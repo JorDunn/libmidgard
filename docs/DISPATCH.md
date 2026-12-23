@@ -30,9 +30,11 @@ labels, not issue types.
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p libmidgard -- -D warnings   # the library without the `live` feature
+cargo clippy -p midgard-config -- -D warnings   # the crate without the `watch` feature
 cargo test --workspace
 cargo build -p libmidgard --example gallery
 cargo tree -p midgard-theme -e normal   # must show only serde, toml and thiserror
+cargo tree -p midgard-config -e normal   # must show no iced, inotify or tokio
 ```
 
 ## Labels
@@ -128,12 +130,20 @@ it.
     `chore:`) that changes a crate's files still gives both a patch. A change
     to `themes/*.toml` alone releases nothing: release-plz does not follow
     the crate's symlinks to those files.
+-   `midgard-config` has its own version, tags (`midgard-config-v...`) and
+    changelog. A change to it releases only that crate. A release of the
+    other two gives it a patch with no changelog section, because it depends
+    on `midgard-theme`.
+-   Tags are cut only when a `chore: release` PR merges (`release_always =
+    false`). The first release of a new crate goes through that PR too: it
+    keeps the version in the crate's `Cargo.toml` and gets its changelog.
 -   release-plz runs `cargo package --workspace` at the last tag, so every
     workspace path dependency must carry a `version` next to its `path`. A
     path-only dependency poisons the next tag and breaks every later
-    release-pr run (commit 957ee68). The one exception is `libmidgard`'s
-    dev-dependency on itself, which deliberately has no `version`: cargo
-    drops it from the packaged manifest.
+    release-pr run (commit 957ee68). The one exception is the
+    dev-dependency of `libmidgard` and of `midgard-config` on itself, which
+    deliberately has no `version`: cargo drops it from the packaged
+    manifest.
 -   The release sequence: Jordan merges the `dev` → `main` release PR with a
     merge commit. Each push to `main` then makes release-plz open or update
     its `chore: release` PR on `main` (version bumps and changelog
@@ -152,5 +162,6 @@ it.
 -   **A missing tag or release.** Only Jordan deletes a tag or a release, or
     creates a release by hand. If the `release` job fails, rerun it
     (`gh run rerun <run-id> --failed`): it skips a tag that exists and
-    creates the missing one. A rerun does not create a release for a tag
-    that already exists.
+    creates the missing one. It must be the run of the merged `chore:
+    release` PR: a later push to `main` creates no tag. A rerun does not
+    create a release for a tag that already exists.
