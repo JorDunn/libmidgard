@@ -3,7 +3,7 @@
 **Status:** draft, 2026-12-12. Q1 to Q11 all decided by the owner on 2026-12-19
 (section 10); owner decisions complete, nothing awaits an owner answer.
 2026-12-19: the integration branch is the permanent `dev`, not a `v2` branch (issue #69).
-**Crates:** `saola-tokens` 2.0.0, `saola-theme` 2.0.0, `saola-export-alacritty` 0.2.0, new `saola-appearance` 2.0.0
+**Crates:** `midgard-theme` 2.0.0, `libmidgard` 2.0.0
 **Decision record:** [`docs/decisions/saola-v2-theme-system.md`](../decisions/saola-v2-theme-system.md)
 **Since:** `saola-appearance` is now `saola_theme::live`, behind the `live` feature (issue #140).
 `saola-export-alacritty` is now `saola-tokens export alacritty`, in `saola_tokens::export` (issue #141).
@@ -1629,50 +1629,36 @@ mode.
 ### 7.3 Reaching 2.0.0
 
 release-plz on its own cannot produce 2.0.0: pre-1.0 a breaking change bumps the
-minor, so it would propose `midgard-theme` 0.11.0 and `libmidgard` 0.21.0.
+minor. The exact steps are in `docs/DISPATCH.md`, "The 2.0 release". In short, checked
+on a scratch clone with release-plz 0.5.0:
 
-1. Open the `dev` → `main` release PR titled `feat!: introduce Midgard v2 themes, modes and live
-   switching`, with a `BREAKING CHANGE:` footer that links this spec and section 8.
-2. In that PR, set the versions with release-plz's own command rather than by hand:
-   `release-plz set-version midgard-theme@2.0.0 libmidgard@2.0.0`. `saola-appearance`
-   is a new crate with no tag yet: T9 creates it with `version = "2.0.0"` in its
-   `Cargo.toml` (Q10, aligned), so its first tag is that hand-set 2.0.0 and
-   `set-version` leaves it alone. In the same commit, update every path dependency's
-   `version` requirement to `"2.0.0"` (`libmidgard` → `midgard-theme`,
-   `libmidgard` → `saola-appearance` (optional, feature `live`),
-   `saola-export-alacritty` → `midgard-theme`, `saola-appearance` → `midgard-theme`).
-   release-plz runs in `git_only` mode and runs `cargo package --workspace` at the
-   last tag, so a path dependency without `version` fails there and every later
-   release-pr run breaks (commit 957ee68).
-3. **Verify before relying on it:** on a scratch clone, run `release-plz update` after
-   step 2 and confirm it keeps 2.0.0 for all three crates (it should treat a local
-   version above the last tag as already bumped in `git_only` mode, and a crate with
-   no tag as a first release at its `Cargo.toml` version) and writes one `## [2.0.0]`
-   changelog section per crate. If it does not, the fallback is the same edit made by
-   hand in that one PR, recorded as the single sanctioned exception to "never bump
-   versions by hand".
-4. Merge with a **merge commit**, so each v2 task's `feat:`/`fix:` line reaches the
-   2.0.0 changelog. This is the normal `dev` → `main` release PR, which always merges
-   with a merge commit, so Q5's decision (2026-12-19) needs no exception.
-5. release-plz opens the `chore: release` PR on `main`; merge it when green. Tags:
-   `midgard-theme-v2.0.0`, `libmidgard-v2.0.0`, `saola-export-alacritty-v0.2.0`,
-   `saola-appearance-v2.0.0`.
-6. Update `release-plz.toml`'s comment on `features_always_increment_minor` (it says
-   "Pre-1.0"). From 2.0 on, release-plz's normal semver applies: `feat:` → minor,
-   `fix:` → patch, `!`/`BREAKING CHANGE` → major (3.0.0).
+- A PR into `dev` sets both crates to 2.0.0 with `release-plz set-version`, which also
+  updates the path dependency's `version` requirement, and adds the 2.0.0 changelog
+  sections with a script. release-plz cannot write them, because it picks commits by
+  folder and the crates changed folders. This is the one sanctioned exception to
+  "never edit versions or changelogs by hand".
+- The `dev` → `main` release PR then merges with a **merge commit**. On that push the
+  `release` job creates the two tags, `midgard-theme-v2.0.0` and
+  `libmidgard-v2.0.0`. No `chore: release` PR follows.
+- Every path dependency keeps a `version` next to its `path`: release-plz runs
+  `cargo package --workspace` at the last tag (commit 957ee68).
+- From 2.0 on, release-plz's normal semver applies (`feat:` → minor, `fix:` → patch,
+  `!`/`BREAKING CHANGE` → major), and the two crates share one version (section 7.4).
 
 ### 7.4 Semver after 2.0
+
+`libmidgard` and `midgard-theme` share one version (`version_group` in
+`release-plz.toml`): a change to either releases both at the higher level, so a theme
+change never reaches an app, which pins a `libmidgard` tag, at a lower level than it
+is. `libmidgard`'s changelog also lists the `midgard-theme` entries.
 
 - Adding a theme, adding an optional derived role, adding a helper: minor.
 - Changing a built-in theme's *values* (a color, a radius): minor, with the change in
   the changelog, because apps do not break but screenshots do.
 - Removing or renaming a role or helper, changing a helper signature, a new schema
   major: major.
-- `saola-appearance` and the exporter version independently. `saola-appearance`
-  starts at 2.0.0 and follows normal semver from there; the exporter stays pre-1.0
-  (minor for breaking). `libmidgard` does not re-export `saola-appearance` types except
-  `AppearanceEvent`, so a breaking change there forces a `libmidgard` major only if
-  that enum changes.
+- The exporters are part of `midgard-theme` and the live code is part of `libmidgard`,
+  so neither has a version of its own.
 
 ---
 
@@ -1851,7 +1837,7 @@ Task T1 makes that edit; T17 does the same for the style guide.
 | R6 | The lock-screen rest scrim is darker than v1's (flat 0.45 in Classic, 0.40 in Index light, 0.55 in Index dark), so the wallpaper reads less clearly at rest, most of all in Index dark. | Accepted by the owner (Q9) so the clock clears 3:1 on any wallpaper; the alphas are the computed minimums rounded up to 0.05 (section 4.4) and are part of the Q11 sign-off. |
 | R7 | Classic's terracotta darkens (`#C67139` → `#A85A28`); the identity shifts slightly. | Chosen to meet 4.5:1 for labels (rule A3, advisory); the owner chose it (Q3). |
 | R8 | v2 and v1 work share `dev`, so a `dev` → `main` release between the first v2 merge and T19 would ship half-built v2 to apps on 0.x. Decided 2026-12-19: `dev` releases are held until T19; urgent 0.x fixes take the hotfix lane off `main`, and `main` is merged into `dev` with a merge commit after each one (section 7.2). |
-| R9 | release-plz behaviour with a hand-set 2.0.0 in `git_only` mode is unverified, for both the bumped crates and the new `saola-appearance`, whose first tag is a hand-set 2.0.0. | Dry run on a scratch clone before the merge (section 7.3 step 3). |
+| R9 | release-plz behaviour with a hand-set 2.0.0 in `git_only` mode: the `release` job tags any untagged manifest version on each push to `main`, and release-plz cannot write a changelog across the folder renames. | Checked on a scratch clone; the order of steps is in `docs/DISPATCH.md` (section 7.3). |
 | R10 | Theme files on disk change under a running app at any time; a half-written save could flash a broken theme. | Debounce, then validate; refusal keeps the last good theme (section 2.6, 5.3). |
 | R11 | The semaphore keeps breathing when the user asks for reduced motion (Q4). Someone who needs reduced motion may still find a looping fade unwelcome, and WCAG 2.2.2 asks that blinking content running longer than 5 s can be paused. | The owner chose this. The reduced curve is a quarter as fast and much shallower (section 3.5), opacity only, and only while an agent runs. If it proves a problem, a `semaphore_motion = "static"` key in `theme.toml` is a compatible addition. |
 | R12 | Writing `org.gnome.desktop.interface color-scheme` changes a setting other tools also write (GNOME Settings, darkman and similar); the last writer wins. | Saola writes only on an explicit mode switch, never in `auto` and never from the watcher (section 5.5), so it does not fight a tool that the user runs. |
@@ -1866,7 +1852,7 @@ The owner answered Q1 to Q11 on 2026-12-19 (recorded on issue #48). None is open
 | Q2 | Semaphore mapping changes Classic's state colors (done turns sage, subagents turns blue, idle becomes a grey ring). Accept, or keep v1's five hues as a Classic-only special case? | Accept the mapping. | **Accept the mapping**, as drafted. |
 | Q3 | Classic terracotta fails 4.5:1 under ivory labels. (a) darken to `#A85A28`; (b) keep `#C67139` and use ink labels on it (5.50:1), breaking "terracotta takes ivory"; (c) keep both and record an exception, which Saola now allows, since contrast is advisory (2026-12-19), but the owner declined it. | (a) | **(a) darken to `#A85A28`**, as drafted. |
 | Q4 | Reduced motion and the semaphore: is a centre hole the right static stand-in for breathing? | Centre hole. | **Changed: no centre hole.** The semaphore still breathes under reduced motion, but gentler: `breathe_reduced`, 4.8 s, opacity 0.70 to 1 (proposed; section 3.5, risk R11). |
-| Q5 | Merge `v2` into `main` with a merge commit (keeps per-task changelog lines) as a one-off exception to squash-only? | Yes, merge commit. | **Merge commit**, as drafted (section 7.3 step 4). Since issue #69 the work is on `dev`, and every `dev` → `main` release PR merges with a merge commit, so no exception is needed. |
+| Q5 | Merge `v2` into `main` with a merge commit (keeps per-task changelog lines) as a one-off exception to squash-only? | Yes, merge commit. | **Merge commit**, as drafted (section 7.3). Since issue #69 the work is on `dev`, and every `dev` → `main` release PR merges with a merge commit, so no exception is needed. |
 | Q6 | Should Saola ever write the system `color-scheme` (so GTK and Qt apps follow a Saola mode switch), for example from a future settings app? | Not in 2.0. | **Changed: yes, in 2.0.** `saola-appearance` gets a write API (section 5.5, task T21). |
 | Q7 | High contrast: act on the portal's `contrast` key in a later 2.x (a third mode per theme, or a contrast boost in the resolver)? | Read and expose only in 2.0. | **Read and expose only**, as drafted. Writing `color-scheme` does not touch it (section 5.5). |
 | Q8 | Classic `heading` merges v1's 22 px panel heading and 24 px dialog title. Keep one role at 22, or add a `dialog_title` role? | One role at 22. | **Changed: add `dialog_title`.** Classic Serif 400 24 (v1); Index Sans 500 24 (proposed). Section 3.2. |
@@ -1912,8 +1898,8 @@ dark `scrim.lock_awake` 0.64.
 
 ## 11. Epic and tasks
 
-**Epic: Saola v2 theme system.** Done when `saola-tokens-v2.0.0`,
-`saola-theme-v2.0.0` and `saola-appearance-v2.0.0` are tagged, Index and Classic ship
+**Epic: Saola v2 theme system.** Done when `midgard-theme-v2.0.0`
+and `libmidgard-v2.0.0` are tagged, Index and Classic ship
 in both modes, live switching works in the gallery, a Saola mode switch sets the
 system color scheme, the Alacritty exporter takes a theme and mode, and the canonical
 style guide is rewritten. App migrations are separate epics in the app repos.
@@ -1943,6 +1929,6 @@ keeps its number, so it sits after T20 even though T14 and T19 wait on it.
 | T16 | `saola-export-alacritty`: `--theme`, `--mode`, reading `theme.toml` by default | T5, T6, T8 | `area:export` | Exporting each theme in each mode matches a checked-in fixture. |
 | T17 | Rewrite `design/SAOLA-STYLE-GUIDE.md` to the section 9 outline; `TOUCH.md` "link, don't vendor" | T5, T6, T12 | `area:docs`, `needs-human` (Design language change) | Every Part I rule is stated in roles; no hex value appears in Part I. |
 | T18 | README and crate docs for v2 (no "three colors only" in the crate-level docs) | T17 | `area:docs` | `cargo doc` builds with no broken intra-doc links. |
-| T19 | Release: `dev` → `main` release PR, `release-plz set-version`, path-dep versions, dry run, merge commit (Q5) | T0 to T18 and T21 | `solo`, `needs-human` | Tags `saola-tokens-v2.0.0`, `saola-theme-v2.0.0` and `saola-appearance-v2.0.0` exist and `cargo package --workspace` passes at them. |
+| T19 | Release: versions and changelog sections into `dev`, then the `dev` → `main` release PR with a merge commit (Q5) | T0 to T18 and T21 | `solo`, `needs-human` | Tags `midgard-theme-v2.0.0` and `libmidgard-v2.0.0` exist and `cargo package --workspace` passes at them. |
 | T20 | File one migration epic per app repo pointing at section 8 | T19 | `area:docs` | Six epics exist, one per app, each linking section 8 at the 2.0.0 tag. |
 | T21 | `saola-appearance`: write the system `color-scheme` (module `system`: `set_color_scheme`, `sync_color_scheme`) through dconf's writer over zbus, as section 5.5 | T9 | `area:tokens`, `model:opus`, `needs-human` (new direct dependency: zvariant with the `gvariant` feature) | On a private session bus with a fake `ca.desrt.dconf` writer, `sync_color_scheme` for a fixed dark selection sends one `Change` whose blob decodes to `/org/gnome/desktop/interface/color-scheme` = `'prefer-dark'`, and for `auto` sends nothing; without a bus it returns `Unavailable(NoSessionBus)` within 300 ms; the blob matches one produced by dconf itself. |

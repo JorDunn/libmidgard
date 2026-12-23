@@ -4,8 +4,9 @@
 [workspace]
 # Consumed as a git dependency; not published to crates.io (yet).
 publish = false
-# Pre-1.0, `feat:` bumps the minor (0.1 -> 0.2), not the patch — consumers pin
-# minor versions of the theme, so additive API belongs in a minor release.
+# Additive API belongs in a minor release, never a patch: consumers pin release
+# tags. Without this, a `feat:` before 1.0 (the 0.x hotfix lane) bumps only the
+# patch. From 1.0 on it changes nothing.
 features_always_increment_minor = true
 # Determine the current released version from git tags, not crates.io — these
 # crates aren't published there, so registry-based detection always concluded
@@ -14,7 +15,7 @@ features_always_increment_minor = true
 git_only = true
 # cargo-semver-checks needs a crates.io baseline to diff against — enable if we publish.
 semver_check = false
-# Per-crate GitHub release + tag ({package}-v{version}) when a crate changes.
+# Per-crate GitHub release + tag ({package}-v{version}) for each new version.
 git_release_enable = true
 # One CHANGELOG.md per crate, in each crate's directory (release-plz default).
 changelog_update = true
@@ -40,3 +41,15 @@ commit_parsers = [
   { message = "^perf|^refactor", group = "Changed" },
   { message = "^docs|^chore|^ci|^style|^test|^build", skip = true },
 ]
+
+# `libmidgard` re-exports `midgard-theme` and apps pin `libmidgard` tags, so the
+# two share one version: a breaking or additive theme change is one for apps too.
+[[package]]
+name = "midgard-theme"
+version_group = "midgard"
+
+[[package]]
+name = "libmidgard"
+version_group = "midgard"
+# Lists the theme commits under `libmidgard` too, where apps read.
+changelog_include = ["midgard-theme"]
