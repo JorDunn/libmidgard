@@ -171,6 +171,24 @@ pub struct Sizes {
     /// chevron lines up under its parent's icon. Depth shows by this indent
     /// only, never by color. The maintainer chose the value on 2026-12-22.
     pub tree_indent: f32,
+    /// Default width of a side panel docked inside an app window (e.g. a
+    /// file manager's info or tree panel). The `panel_side_*` and
+    /// `panel_bottom_*` sizes are for docked panels only; the other
+    /// `panel_*` sizes belong to the desktop's top panel. The maintainer
+    /// chose the value on 2026-12-22.
+    pub panel_side_default: f32,
+    /// Narrowest width of a side panel docked inside an app window; below
+    /// [`Sizes::panel_side_default`]. The maintainer chose the value on
+    /// 2026-12-22.
+    pub panel_side_min: f32,
+    /// Default height of a bottom panel docked inside an app window (e.g. a
+    /// file manager's terminal panel). The maintainer chose the value on
+    /// 2026-12-22.
+    pub panel_bottom_default: f32,
+    /// Shortest height of a bottom panel docked inside an app window; below
+    /// [`Sizes::panel_bottom_default`]. The maintainer chose the value on
+    /// 2026-12-22.
+    pub panel_bottom_min: f32,
     /// Height of the compact clock pill inside the ledger bar.
     pub panel_pill_clock: f32,
     /// Top margin of the panel from the screen edge, in both panel styles.
@@ -366,6 +384,10 @@ pub const SIZES: Sizes = Sizes {
     split_handle: 8.0,
     pane_min_width: 240.0,
     tree_indent: 20.0,
+    panel_side_default: 240.0,
+    panel_side_min: 180.0,
+    panel_bottom_default: 220.0,
+    panel_bottom_min: 120.0,
     panel_pill_clock: 32.0,
     panel_margin_ledger_top: 18.0,
     bar_element_gap: 14.0,

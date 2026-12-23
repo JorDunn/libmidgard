@@ -948,6 +948,10 @@ fn sizes_are_the_fixed_constant_with_v1_values() {
         zoom,
         zoom_default,
         tree_indent,
+        panel_side_default,
+        panel_side_min,
+        panel_bottom_default,
+        panel_bottom_min,
     } = SIZES;
     // Added since v1, so not in the v1 list above (style guide, "Bare-icon
     // menu").
@@ -960,6 +964,11 @@ fn sizes_are_the_fixed_constant_with_v1_values() {
     assert_eq!(pane_min_width, 240.0);
     // And the tree indent (style guide §5).
     assert_eq!(tree_indent, 20.0);
+    // And the docked panel sizes (style guide §5).
+    assert_eq!(panel_side_default, 240.0);
+    assert_eq!(panel_side_min, 180.0);
+    assert_eq!(panel_bottom_default, 220.0);
+    assert_eq!(panel_bottom_min, 120.0);
     // And the file-view zoom steps (style guide §5, "Zoom steps"), in the
     // order list row, list icon, grid tile, grid label, grid gap, thumbnail.
     assert_eq!(zoom_default, 1);
@@ -1062,6 +1071,16 @@ fn sizes_are_the_fixed_constant_with_v1_values() {
 fn a_tree_level_indents_by_one_row_icon_and_a_tight_gap() {
     // So that a child's chevron lines up under its parent's icon.
     assert_eq!(SIZES.tree_indent, SIZES.icon_row + SIZES.gap_tight);
+}
+
+#[test]
+fn each_docked_panel_minimum_is_below_its_default() {
+    for (name, min, default) in [
+        ("side", SIZES.panel_side_min, SIZES.panel_side_default),
+        ("bottom", SIZES.panel_bottom_min, SIZES.panel_bottom_default),
+    ] {
+        assert!(min < default, "{name}: {min} is not below {default}");
+    }
 }
 
 #[test]

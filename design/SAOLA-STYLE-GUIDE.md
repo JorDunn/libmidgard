@@ -390,6 +390,10 @@ numbers into an app. All values are logical pixels.
 | Window | `tab_max_width` | 240 | Widest tab in a window's tab bar |
 | Window | `split_handle` | 8 | Grab area of a split view's divider |
 | Window | `pane_min_width` | 240 | Narrowest pane in a split view |
+| Window | `panel_side_default` | 240 | Default width of a docked side panel |
+| Window | `panel_side_min` | 180 | Narrowest docked side panel |
+| Window | `panel_bottom_default` | 220 | Default height of a docked bottom panel |
+| Window | `panel_bottom_min` | 120 | Shortest docked bottom panel |
 | Window | `ops_strip` | 56 | Footer strip |
 | Window | `grid_tile` | 96 | File grid tile |
 | Window | `grid_tile_label` | 34 | Label band under a grid tile |
@@ -451,6 +455,13 @@ The visible divider between the panes of a [split view](#split-view) is a
 `stroke.hairline` line in `rule.hairline`. The area that can be grabbed to move it is
 `split_handle` wide, and a pane is never narrower than `pane_min_width`. The maintainer
 chose the two sizes on 2026-12-22.
+
+A docked panel sits inside an app window, at its side or along its bottom. A side panel
+opens `panel_side_default` wide and is never narrower than `panel_side_min`. A bottom
+panel opens `panel_bottom_default` tall and is never shorter than `panel_bottom_min`.
+These four sizes are not for the desktop's panel, which the Panel rows of the table
+size. The maintainer chose the values on 2026-12-22. `saola-theme` does not do this yet:
+it has the four sizes, but no docked panel widget.
 
 A tree row is indented `tree_indent` for each level of depth: one row icon (`icon_row`)
 plus `gap_tight`, so a child's chevron lines up under its parent's icon. Depth shows by
