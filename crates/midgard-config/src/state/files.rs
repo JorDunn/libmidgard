@@ -1,6 +1,7 @@
 //! The files of one app's state: where they are, who may read them, and
 //! moving a damaged database out of the way.
 
+use std::cell::RefCell;
 use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, File, OpenOptions, Permissions, TryLockError};
 use std::io::{self, ErrorKind};
@@ -18,30 +19,61 @@ const COMPANIONS: [&str; 3] = ["-wal", "-shm", "-journal"];
 /// How often to try a lock again.
 const RETRY: Duration = Duration::from_millis(10);
 
-/// An app's state folder. It exists and is private.
+/// An app's state folder, for one call of `open`. It exists and is private.
 pub(super) struct Files {
     folder: PathBuf,
+    /// The finished moves that this call tells the user about, oldest first.
+    reports: RefCell<Vec<Report>>,
+}
+
+/// A damaged database that was moved aside, and that this process reports.
+struct Report {
+    number: u32,
+    moved_to: PathBuf,
+    /// The moved file, locked until the report is given. It tells the other
+    /// processes that this one is alive and will do it. `None` if the file
+    /// could not be locked: the user hears of it twice rather than never.
+    _claim: Option<File>,
 }
 
 /// Holds `state.lock` until it is dropped.
 ///
-/// The file is empty, except while a damaged database is moved: then it holds
-/// the number of the new name. A move is several renames, and this lets the
-/// next start bring the rest of the files to the same name. The note never
-/// causes a move of a database: see [`Files::interrupted_move`].
+/// The file is empty, except while a damaged database is moved and until that
+/// was reported: then it holds a [`Note`]. The note never causes a move of a
+/// database: see [`Files::interrupted_move`].
 #[derive(Debug)]
 pub(super) struct Lock {
     file: File,
 }
 
+/// What `state.lock` says about a move.
+#[derive(Clone, Copy, PartialEq)]
+struct Note {
+    /// The number of the new name.
+    number: u32,
+    /// Whether the move is done, and only the report is owed. Without this, it
+    /// may not have begun or not have ended: a move is several renames, and the
+    /// next start brings the rest of the files to the same name.
+    done: bool,
+}
+
+/// The second line of the note, once the move is done. Version 2.1.0 does not
+/// know it. It then takes the whole note for none.
+const DONE: &str = "done\n";
+
 impl Lock {
-    /// The number of a move that may not have ended.
-    fn noted(&self) -> io::Result<Option<u32>> {
-        let mut text = [0; 16];
+    fn noted(&self) -> io::Result<Option<Note>> {
+        let mut text = [0; 32];
         let length = self.file.read_at(&mut text, 0)?;
         let text = std::str::from_utf8(&text[..length]).unwrap_or_default();
         // Without the line end, the note was cut short and no file was moved.
-        Ok(text.strip_suffix('\n').and_then(|n| n.parse().ok()))
+        let Some((number, rest)) = text.split_once('\n') else {
+            return Ok(None);
+        };
+        Ok(number.parse().ok().map(|number| Note {
+            number,
+            done: rest == DONE,
+        }))
     }
 
     fn note(&self, number: u32) -> io::Result<()> {
@@ -52,8 +84,16 @@ impl Lock {
         self.file.sync_all()
     }
 
-    /// Remove a note, if there is one, before a new database is made.
-    pub(super) fn clear(&self) -> io::Result<()> {
+    /// Add to the note of this number that the move is done.
+    fn note_done(&self, number: u32) -> io::Result<()> {
+        let end = format!("{number}\n").len() as u64;
+        self.file.write_all_at(DONE.as_bytes(), end)?;
+        self.file.set_len(end + DONE.len() as u64)?;
+        self.file.sync_all()
+    }
+
+    /// Remove a note, if there is one, that means nothing any more.
+    fn clear(&self) -> io::Result<()> {
         if self.file.metadata()?.len() == 0 {
             return Ok(());
         }
@@ -87,7 +127,10 @@ impl Files {
             Ok(folder)
         };
         match make() {
-            Ok(folder) => Ok(Files { folder }),
+            Ok(folder) => Ok(Files {
+                folder,
+                reports: RefCell::default(),
+            }),
             Err(source) => Err(file_error(&folder, source)),
         }
     }
@@ -152,14 +195,18 @@ impl Files {
         Ok(())
     }
 
-    /// The new name of a database whose move was interrupted.
+    /// The number of a move that was interrupted.
     ///
     /// The database is renamed first, so while it is in its place there is
     /// nothing to finish, whatever the note says. Only companions of a
     /// database that is gone can be left.
-    pub(super) fn interrupted_move(&self, lock: &Lock) -> Result<Option<PathBuf>, StateError> {
+    pub(super) fn interrupted_move(&self, lock: &Lock) -> Result<Option<u32>, StateError> {
         let find = || {
-            let Some(number) = lock.noted()? else {
+            let Some(Note {
+                number,
+                done: false,
+            }) = lock.noted()?
+            else {
                 return Ok(None);
             };
             if exists(&self.database())? {
@@ -176,7 +223,7 @@ impl Files {
                     }
                 }
             }
-            Ok(begun.then_some(to))
+            Ok(begun.then_some(number))
         };
         find().map_err(|source| file_error(&self.folder.join("state.lock"), source))
     }
@@ -191,11 +238,13 @@ impl Files {
         }
         lock.note(number)
             .map_err(|source| file_error(&self.folder.join("state.lock"), source))?;
-        self.finish_move(lock, self.damaged(number))
+        self.finish_move(lock, number)
     }
 
-    /// Rename what is still in its place, and remove the note.
-    pub(super) fn finish_move(&self, lock: &Lock, to: PathBuf) -> Result<PathBuf, StateError> {
+    /// Rename what is still in its place. This process then reports the move,
+    /// and the note stays until [`Files::reported`].
+    pub(super) fn finish_move(&self, lock: &Lock, number: u32) -> Result<PathBuf, StateError> {
+        let to = self.damaged(number);
         for (from, to) in with_companions(&self.database()).zip(with_companions(&to)) {
             match fs::rename(&from, &to) {
                 // Each name is on the disk before the next one changes, so a
@@ -207,15 +256,101 @@ impl Files {
                 Err(source) => return Err(file_error(&from, source)),
             }
         }
-        // The move is done, and the user must hear of it. If the note stays,
-        // the next start only says so again.
-        let _ = lock.clear();
+        let moved_to = self.moved_to(number);
+        // Before the note says so: whoever reads it must find the lock.
+        let claim = File::open(&moved_to)
+            .and_then(|file| file.try_lock().map(|()| file).map_err(Into::into));
+        self.reports.borrow_mut().push(Report {
+            number,
+            moved_to: moved_to.clone(),
+            _claim: claim.ok(),
+        });
+        // The user must hear of the move, so a failure here does not matter
+        // more than that. The next start then finishes the move again.
+        let _ = lock.note_done(number);
+        Ok(moved_to)
+    }
+
+    /// Take over the report of a finished move, if the process that owed it has
+    /// died. Any other note is an old one and is removed: this comes after
+    /// [`Files::interrupted_move`].
+    pub(super) fn take_over_report(&self, lock: &Lock) -> io::Result<()> {
+        let note = lock.noted()?;
+        let Some(Note { number, done: true }) = note else {
+            return lock.clear();
+        };
+        if self.reports.borrow().iter().any(|r| r.number == number) {
+            return Ok(());
+        }
+        let moved_to = self.moved_to(number);
+        let claim = match File::open(&moved_to) {
+            Ok(file) => match file.try_lock() {
+                Ok(()) => Some(file),
+                // Another process is about to report it.
+                Err(TryLockError::WouldBlock) => return Ok(()),
+                Err(TryLockError::Error(_)) => None,
+            },
+            // The user has taken the file away.
+            Err(e) if e.kind() == ErrorKind::NotFound => return lock.clear(),
+            Err(_) => None,
+        };
+        // Whoever had the lock may have reported it since the first look.
+        if lock.noted()? == note {
+            self.reports.borrow_mut().push(Report {
+                number,
+                moved_to,
+                _claim: claim,
+            });
+        }
+        Ok(())
+    }
+
+    /// Where the databases are that this process reports, oldest first.
+    pub(super) fn reports(&self) -> Vec<PathBuf> {
+        let reports = self.reports.borrow();
+        reports.iter().map(|r| r.moved_to.clone()).collect()
+    }
+
+    /// Remove the note of a move that this process reports. This is the last
+    /// thing that `open` does. `lock` is the one of the open database, if any.
+    ///
+    /// If it fails, the next start says the same again.
+    pub(super) fn reported(&self, lock: Option<&Lock>) {
+        let reports = self.reports.borrow();
+        if reports.is_empty() {
+            return;
+        }
+        let own;
+        let lock = match lock {
+            Some(lock) => lock,
+            // Not without a lock: another process may be writing its own note.
+            None => match self.lock(Hold::Shared, Duration::ZERO) {
+                Ok(Some(lock)) => {
+                    own = lock;
+                    &own
+                }
+                _ => return,
+            },
+        };
+        if let Ok(Some(note)) = lock.noted() {
+            if reports.iter().any(|r| r.number == note.number) {
+                // Not synced: that takes time, in which the process could die
+                // with the note gone and the user not told. After a power
+                // failure the note may be back, and the user hears it twice.
+                let _ = lock.file.set_len(0);
+            }
+        }
+    }
+
+    /// The name to report for a finished move.
+    fn moved_to(&self, number: u32) -> PathBuf {
+        let to = self.damaged(number);
         // Only the `-wal` file may have been left.
-        let wal = with_companions(&to).nth(1);
-        Ok(match exists(&to) {
-            Ok(false) => wal.unwrap_or(to),
+        let wal = companion(&to, "-wal");
+        match exists(&to) {
+            Ok(false) => wal,
             _ => to,
-        })
+        }
     }
 
     fn is_taken(&self, number: u32) -> Result<bool, StateError> {

@@ -30,7 +30,8 @@ pub enum StateError {
     /// The database was damaged.
     ///
     /// With a `moved_to`, it was moved there, and the app has a new, empty
-    /// database, unless `then` says why the new one failed. Without a
+    /// database, unless `then` says why the new one failed. A move that an
+    /// earlier start could not report is reported like this too. Without a
     /// `moved_to`, it is still in its place and the app runs without saved
     /// state: another process of the app is using it, or a second look did not
     /// find the damage again.
@@ -49,7 +50,8 @@ pub enum StateError {
         /// Where the damaged database is now. A name that ends in `-wal` if
         /// that file was all there was.
         moved_to: Option<PathBuf>,
-        /// Why the new database cannot be used either.
+        /// Why the new database cannot be used either. If that one was damaged
+        /// and moved too, this says so, and the app has the one after it.
         then: Option<Box<StateError>>,
     },
     /// The database comes from a newer version of the app. Its contents were
