@@ -695,3 +695,107 @@ fn a_move_that_was_never_noted_in_full_did_not_start() {
     tmp.write("app/state.lock", "1");
     assert_eq!(notes(&good(&tmp, &[NOTES])), ["kept"]);
 }
+
+/// Move the database aside as `open` does and stop there, as when the process
+/// dies right after the move.
+fn die_after_move(tmp: &Tmp) -> PathBuf {
+    let files = Files::prepare(tmp.as_ref(), "app").unwrap();
+    replace_damaged(&files, 1, SHORT_WAIT).unwrap().unwrap()
+}
+
+#[test]
+fn a_finished_move_that_nobody_reported_is_reported_once() {
+    let garbage = "not a database ".repeat(500);
+    for new_database in [false, true] {
+        let tmp = Tmp::new();
+        tmp.write("app/state.db", &garbage);
+        let moved = die_after_move(&tmp);
+        assert!(!tmp.path("app/state.db").exists());
+        if new_database {
+            // This process got further before it died.
+            let files = Files::prepare(tmp.as_ref(), "app").unwrap();
+            add(&open_files(&files, &[NOTES], SHORT_WAIT).unwrap(), "new");
+        }
+
+        let (db, moved_to) = replaced(&tmp);
+
+        assert_eq!(moved_to, moved);
+        assert_eq!(fs::read_to_string(&moved).unwrap(), garbage);
+        assert_eq!(notes(&db).len(), usize::from(new_database));
+        drop(db);
+        // The user keeps the old file, and hears no more of it.
+        good(&tmp, &[NOTES]);
+        good(&tmp, &[NOTES]);
+        let expected = ["state-damaged-1.db", "state.db", "state.lock"];
+        assert_eq!(names(&tmp), expected);
+    }
+}
+
+#[test]
+fn a_move_that_a_running_process_will_report_is_left_to_it() {
+    let tmp = Tmp::new();
+    tmp.write("app/state.db", "not a database ".repeat(500));
+    let mover = Files::prepare(tmp.as_ref(), "app").unwrap();
+    replace_damaged(&mover, 1, SHORT_WAIT).unwrap().unwrap();
+
+    // The mover has not returned yet, and the others neither report the move
+    // nor forget it.
+    good(&tmp, &[NOTES]);
+    good(&tmp, &[NOTES]);
+
+    // It dies after all.
+    drop(mover);
+    replaced(&tmp);
+    good(&tmp, &[NOTES]);
+}
+
+#[test]
+fn an_unreported_move_whose_file_is_gone_is_forgotten() {
+    let tmp = Tmp::new();
+    tmp.write("app/state.db", "not a database ".repeat(500));
+    fs::remove_file(die_after_move(&tmp)).unwrap();
+    good(&tmp, &[NOTES]);
+    // A later file of that name has nothing to do with it.
+    tmp.write("app/state-damaged-1.db", "other");
+    good(&tmp, &[NOTES]);
+}
+
+#[test]
+fn an_unreported_move_and_a_damaged_new_database_are_both_reported() {
+    let tmp = Tmp::new();
+    tmp.write("app/state.db", "not a database ".repeat(500));
+    die_after_move(&tmp);
+    tmp.write("app/state.db", "nor is this ".repeat(500));
+
+    let opened = open_app(&tmp, &[NOTES]);
+
+    assert!(opened.database.is_some());
+    let error = opened.error.unwrap().to_string();
+    let (first, second) = error.split_once("cannot be used").unwrap();
+    assert!(first.contains("state-damaged-1.db"), "{error}");
+    assert!(second.contains("state-damaged-2.db"), "{error}");
+    drop(opened.database);
+    good(&tmp, &[NOTES]);
+}
+
+#[test]
+fn an_unreported_move_is_reported_once_when_the_new_database_fails() {
+    let tmp = Tmp::new();
+    tmp.write("app/state.db", "not a database ".repeat(500));
+    die_after_move(&tmp);
+    let fails: Upgrade = |tx| tx.execute_batch("SELECT * FROM missing");
+    let error = refused(&tmp, &[NOTES, fails]).to_string();
+    assert!(error.contains("state-damaged-1.db"), "{error}");
+    assert!(error.contains("schema upgrade 2"), "{error}");
+    let error = refused(&tmp, &[NOTES, fails]).to_string();
+    assert!(!error.contains("state-damaged-1.db"), "{error}");
+}
+
+#[test]
+fn a_wal_that_was_moved_alone_is_reported_by_the_next_start() {
+    let tmp = Tmp::new();
+    tmp.write("app/state.db-wal", "a wal");
+    die_after_move(&tmp);
+    let (_db, moved_to) = replaced(&tmp);
+    assert_eq!(moved_to, tmp.path("app/state-damaged-1.db-wal"));
+}
