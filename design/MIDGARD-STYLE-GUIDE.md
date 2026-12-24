@@ -1162,14 +1162,23 @@ or a Claude Code status line. Both name the terminal's colors, so they have no `
 The theme gives only the shape of the prompt's blocks: rounded where `radius.control` makes
 a control a pill, square otherwise.
 
-#### `panel.toml`
+#### `config.toml`: app settings
 
-The panel's own file, in the same directory. Midgard components read TOML files of their
-own there, such as `panel.toml` and `notifications.toml`. Keys sit at the top level, with
-no wrapper table. Both panel styles are one renderer with two
-layouts and one module list.
+The settings of all Midgard apps are in one file, `config.toml`, in the config directory.
+It is a separate file from `theme.toml`. Each app owns one table in it, named by what the
+app does: the panel's table is `[panel]`. If the user has no `config.toml`, each
+`$XDG_CONFIG_DIRS` entry is tried for `midgard/config.toml`; the first file that exists is
+read, and files are not merged.
+
+An app reads its table with `Config::load` from `midgard-config`, and follows changes with
+`Config::watch` (feature `watch`). No file, or no table in it, gives the app's defaults.
+
+The panel's nested tables are named under `[panel]`, such as `[panel.window-title]`. Both
+panel styles are one renderer with two layouts and one module list.
 
 ```toml
+# ~/.config/midgard/config.toml
+[panel]
 style  = "islands"          # or "ledger"
 edge   = "top"
 margin = 20                 # side margin; the default already is 20
@@ -1181,7 +1190,7 @@ right  = ["mpris", "volume", "network", "battery", "tray", "notifications"]
 
 mark = "builtin:mannaz"     # or another built-in mark, "file:~/.icons/arch.svg", "none"
 
-[window-title]
+[panel.window-title]
 max-chars = 50              # cap before the overflow mode applies
 overflow  = "truncate"      # or "marquee", the opt-in loop
 ```
