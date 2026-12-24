@@ -5,8 +5,9 @@
 //! missing, the nearest folder above it that exists is watched instead.
 //!
 //! `midgard-config` follows `config.toml` in the same way, with its own copy
-//! of this code (`src/watch/folders.rs`). There a watch that fails ends the
-//! following; here the other folders stay watched.
+//! of this code (`src/watch/folders.rs`). There a failed watch on the folder
+//! above is ignored, and one on any other folder can end the following; here
+//! the other folders stay watched.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};

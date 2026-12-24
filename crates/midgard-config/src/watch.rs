@@ -110,7 +110,9 @@ impl Config {
     ///   while the config folder itself exists.
     /// - A folder that this user may not list cannot be watched. That is
     ///   reported only when no other folder is left to watch; the folder that
-    ///   holds it does not count.
+    ///   holds it does not count. A symbolic link to such a folder is different:
+    ///   the folder that holds the link is watched for the link itself, so it
+    ///   counts, and nothing is reported.
     /// - If the folder that holds the config folder cannot be watched, a
     ///   config folder that is deleted while a process still uses it, such as
     ///   a shell in it, is noticed only when that process lets go.
