@@ -217,6 +217,10 @@ rules are in `design/MIDGARD-STYLE-GUIDE.md`.
 - **inotify and tokio are also allowed in the `watch` code of `midgard-config`,** as
   optional dependencies that the off-by-default `watch` feature turns on (approved
   2026-12-23). They serve following `config.toml`. The crate never depends on iced.
+- **rusqlite (with its `bundled` feature) is allowed in the `state` code of
+  `midgard-config` only,** as an optional dependency that the off-by-default
+  `state` feature turns on (approved 2026-12-23). It serves the per-app state
+  database.
 - **Live switching.** `midgard::live` watches the shared selection file
   (`<config>/theme.toml`) and the settings portal's `color-scheme`, and apps restyle
   without a restart. Consumers do not run their own watchers for the theme or the color scheme
