@@ -19,8 +19,8 @@ the link when you move the pin. The v1 text stays readable at tag
 `saola-theme-v0.20.0`.
 
 **Where themes live.** The two built-in themes are
-[`themes/index.toml`](../themes/index.toml) (the default) and
-[`themes/classic.toml`](../themes/classic.toml). Both are compiled into `midgard-theme`.
+[`themes/index.toml`](../crates/midgard-theme/themes/index.toml) (the default) and
+[`themes/classic.toml`](../crates/midgard-theme/themes/classic.toml). Both are compiled into `midgard-theme`.
 To change a value of a built-in theme, change the TOML file. [Configuration](#10-configuration)
 says where user themes go. The full technical design is
 [`docs/midgard-v2/SPEC.md`](../docs/midgard-v2/SPEC.md).

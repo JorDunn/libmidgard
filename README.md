@@ -39,7 +39,8 @@ mode = "auto"     # "auto", "light" or "dark"
 
 The [style guide](design/MIDGARD-STYLE-GUIDE.md) holds the design rules. The
 [v2 spec](docs/midgard-v2/SPEC.md) holds the technical design. The built-in themes are
-[`themes/index.toml`](themes/index.toml) and [`themes/classic.toml`](themes/classic.toml).
+[`themes/index.toml`](crates/midgard-theme/themes/index.toml) and
+[`themes/classic.toml`](crates/midgard-theme/themes/classic.toml).
 
 ## See it
 
