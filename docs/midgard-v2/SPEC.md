@@ -1281,15 +1281,25 @@ and Qt apps follow it (Q6, decided 2026-12-19, in 2.0 scope).
    `MOVED_TO`, `CREATE`, `DELETE` on `theme.toml`.
 3. **inotify on the active theme file's directory** when the active theme is a user
    file, so editing a theme restyles live. Re-targeted when the selection changes.
+   The places searched before that file are followed too, and all of them while the
+   selected theme is not found, so a theme file that appears later is picked up.
    Built-ins need no watch.
 4. **Portal signal** subscription for `SettingChanged`.
 5. **Debounce**: the first relevant event opens a 100 ms window; later events in the
    window are drained; then the selection and theme are re-read once and re-resolved.
 6. **Emit only on change**: the resolved `Theme` is compared with the last one
    (`PartialEq`) and nothing is emitted for a no-op save.
-7. **Absent services**: no config directory → file watching is off and a single
-   stderr line says so (the panel's rule); no session bus or no portal → mode falls
-   back as in 5.2 and the stream carries on with file events only. Nothing here polls.
+7. **Absent services**: a config directory that does not exist yet, or is deleted
+   while the app runs → inotify waits on the nearest directory above it that exists,
+   and the watch moves back when the directory is made. After every burst of events the
+   watches are placed again before the files are read, so a file written in between is
+   not missed. Theme directories work the same way. No config directory can be named
+   (no `HOME`), or inotify is unavailable → file watching is off and a single stderr
+   line says so (the panel's rule); no session bus or no portal → mode falls back as in
+   5.2 and the stream carries on with file events only. Nothing here polls.
+   Not noticed: a directory further up than the config directory's parent that is moved
+   or relinked while the config directory exists, a directory the user may not list,
+   and changes another machine makes on a network file system.
 
 For start-up, `saola_appearance::current(options) -> Loaded` does the same reads
 synchronously (blocking zbus with a 250 ms timeout), so an app's first frame already
