@@ -20,6 +20,9 @@ pub struct Env {
     pub xdg_config_dirs: Option<OsString>,
     pub xdg_data_home: Option<OsString>,
     pub xdg_data_dirs: Option<OsString>,
+    /// `$MIDGARD_STATE_DIR`, for tests and for trying an app out.
+    pub midgard_state_dir: Option<OsString>,
+    pub xdg_state_home: Option<OsString>,
     pub home: Option<OsString>,
 }
 
@@ -37,6 +40,8 @@ impl Env {
             xdg_config_dirs: get("XDG_CONFIG_DIRS"),
             xdg_data_home: get("XDG_DATA_HOME"),
             xdg_data_dirs: get("XDG_DATA_DIRS"),
+            midgard_state_dir: get("MIDGARD_STATE_DIR"),
+            xdg_state_home: get("XDG_STATE_HOME"),
             home: get("HOME"),
         }
     }
@@ -60,6 +65,20 @@ impl Env {
             return Some(PathBuf::from(dir).join("midgard"));
         }
         set(&self.home).map(|h| PathBuf::from(h).join(".local/share/midgard"))
+    }
+
+    /// The Midgard state directory, where apps keep their history:
+    /// `$MIDGARD_STATE_DIR`, then `$XDG_STATE_HOME/midgard`, then
+    /// `~/.local/state/midgard`. `None` when none of them can be built (no
+    /// `HOME`).
+    pub fn state_dir(&self) -> Option<PathBuf> {
+        if let Some(dir) = set(&self.midgard_state_dir) {
+            return Some(PathBuf::from(dir));
+        }
+        if let Some(dir) = set(&self.xdg_state_home) {
+            return Some(PathBuf::from(dir).join("midgard"));
+        }
+        set(&self.home).map(|h| PathBuf::from(h).join(".local/state/midgard"))
     }
 
     /// The directories theme files are searched in, first match wins:
@@ -99,6 +118,11 @@ pub fn config_dir() -> Option<PathBuf> {
     Env::from_process().config_dir()
 }
 
+/// The Midgard state directory for this process (see [`Env::state_dir`]).
+pub fn state_dir() -> Option<PathBuf> {
+    Env::from_process().state_dir()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -113,6 +137,8 @@ mod tests {
                 "XDG_CONFIG_DIRS" => e.xdg_config_dirs = v,
                 "XDG_DATA_HOME" => e.xdg_data_home = v,
                 "XDG_DATA_DIRS" => e.xdg_data_dirs = v,
+                "MIDGARD_STATE_DIR" => e.midgard_state_dir = v,
+                "XDG_STATE_HOME" => e.xdg_state_home = v,
                 "HOME" => e.home = v,
                 _ => panic!("unknown variable"),
             }
@@ -145,6 +171,24 @@ mod tests {
             ("HOME", "/h"),
         ]);
         assert_eq!(e.config_dir(), Some("/h/.config/midgard".into()));
+    }
+
+    #[test]
+    fn state_dir_chain() {
+        let all = [
+            ("MIDGARD_STATE_DIR", "/s"),
+            ("XDG_STATE_HOME", "/x"),
+            ("HOME", "/h"),
+        ];
+        assert_eq!(env(&all).state_dir(), Some("/s".into()));
+        assert_eq!(env(&all[1..]).state_dir(), Some("/x/midgard".into()));
+        assert_eq!(
+            env(&all[2..]).state_dir(),
+            Some("/h/.local/state/midgard".into())
+        );
+        assert_eq!(Env::default().state_dir(), None);
+        let empty = env(&[("MIDGARD_STATE_DIR", ""), ("XDG_STATE_HOME", "")]);
+        assert_eq!(empty.state_dir(), None);
     }
 
     #[test]

@@ -69,7 +69,7 @@ the system color scheme. The gallery restyles when the file or the system settin
   system appearance, hands out resolved themes, and writes the system color scheme.
 - **`midgard-config`**: reads the [shared settings file](#shared-settings) of the Midgard
   apps. No GUI dependencies. Its `watch` feature tells a running app when its settings
-  change.
+  change. Its `state` feature gives an app a [database of its own](#saved-state).
 
 ## Use it
 
@@ -173,6 +173,59 @@ async fn follow_settings() {
 `Config::in_dir` serves an app's `--config-dir` option. `Config::system` skips the user's
 file, for the greeter, which runs as another user. The API docs show how to connect the
 watcher to iced.
+
+## Saved state
+
+An app with history or searchable data can keep it in a small SQLite database,
+`~/.local/state/midgard/<app>/state.db`. Each app has its own. Turn on the `state` feature
+of `midgard-config`:
+
+```toml
+[dependencies]
+midgard-config = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["state"] }
+```
+
+The app lists the steps that make its tables. Each step runs once, and a new version of the
+app adds its steps at the end:
+
+```rust
+use midgard_config::state::{self, rusqlite, Upgrade};
+
+const UPGRADES: &[Upgrade] = &[
+    |tx| tx.execute_batch("CREATE TABLE search (text TEXT NOT NULL)"),
+    |tx| tx.execute_batch("ALTER TABLE search ADD COLUMN used_at INTEGER"),
+];
+
+fn remember(text: String) -> rusqlite::Result<()> {
+    let opened = state::open("launcher", UPGRADES);
+    if let Some(error) = &opened.error {
+        eprintln!("{error}");
+    }
+    // Without a database, the app runs without saved state.
+    if let Some(db) = &opened.database {
+        db.execute("INSERT INTO search (text) VALUES (?1)", [text])?;
+    }
+    Ok(())
+}
+
+// Database calls can wait for the disk or for another process, so keep them off the UI
+// thread.
+std::thread::spawn(|| remember("terminal".into()));
+```
+
+- An app opens its database once and keeps it on a thread of its own. The API docs show
+  how the UI sends work to it.
+- The folder and its files are private to the user (modes 0700 and 0600).
+- A failed step leaves the database as it was.
+- A damaged database is moved to `state-damaged-1.db` in the same folder and the app starts
+  with a new one. Nothing deletes the old file; delete it yourself when you do not need it.
+- A database from a newer version of the app is not changed, and the app runs without
+  saved state.
+- `$MIDGARD_STATE_DIR` replaces the folder `~/.local/state/midgard`, for tests.
+
+SQLite is compiled into the app, so building it needs a C compiler (`cc`), and the first
+build takes longer. Use the `rusqlite` that `midgard_config::state` exports: an app cannot
+contain two versions of it.
 
 ## Ghostty colors
 

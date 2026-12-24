@@ -10,6 +10,9 @@ license.workspace = true
 # tokio. Both crates are allowed in the `watch` code only (CLAUDE.md,
 # Boundaries).
 watch = ["dep:inotify", "dep:tokio"]
+# Off by default. Adds `midgard_config::state`, a SQLite database per app. An
+# app that keeps no history does not compile SQLite.
+state = ["dep:rusqlite"]
 
 [dependencies]
 # For `midgard_theme::paths`, the one place that knows where Midgard's files
@@ -24,11 +27,16 @@ inotify = { version = "0.11", default-features = false, optional = true }
 # `rt` builds the watcher's own single-thread runtime, `net` and `time` give it
 # `AsyncFd` and the debounce timer, `sync` carries events to the app.
 tokio = { version = "1", features = ["rt", "net", "time", "sync"], optional = true }
+# `bundled` compiles SQLite into the app, so it needs a C compiler to build and
+# no SQLite library to run. Apps reach this crate as `state::rusqlite`: a new
+# major version here is a breaking change for them. Without its defaults,
+# because one of them is for WebAssembly; `cache` is the other one.
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "cache"], optional = true }
 
 [dev-dependencies]
-# This crate itself, with `watch` on, so that `cargo test --workspace` and
-# `clippy --all-targets` cover the `watch` code. No `version`, so `cargo
+# This crate itself, with its features on, so that `cargo test --workspace` and
+# `clippy --all-targets` cover the optional code. No `version`, so `cargo
 # package` drops the line from the published manifest; an app never sees a
-# dev-dependency. The build without `watch` is checked separately
-# (`cargo clippy -p midgard-config`).
-midgard-config = { path = ".", features = ["watch"] }
+# dev-dependency. The builds without them are checked
+# separately (`cargo clippy -p midgard-config`).
+midgard-config = { path = ".", features = ["watch", "state"] }
