@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::portal;
+use super::{portal, watcher};
 use futures_core::Stream;
 use midgard_theme::paths::Env;
 use midgard_theme::Theme;
@@ -76,11 +76,16 @@ pub fn current(o: &WatchOptions) -> Loaded {
 /// yields an event only when the resolved theme changes, or when a change
 /// is refused. Take the starting theme from [`current`].
 ///
+/// The stream compares with the theme at the moment `watch` is called, so a
+/// change between [`current`] and `watch` is not reported. An iced app should
+/// use [`subscription`](super::subscription), which reports the theme at its
+/// start and so has no such gap.
+///
 /// The work runs on a thread of its own with a single-thread tokio runtime,
 /// so the stream can be polled from any executor. Dropping the stream stops
 /// the thread.
 pub fn watch(o: WatchOptions) -> impl Stream<Item = AppearanceEvent> + Send + Unpin + 'static {
-    super::watcher::spawn(o)
+    watcher::spawn(o, watcher::Start::Compare)
 }
 
 /// The files read for one load: the catalog and the selection.

@@ -96,7 +96,8 @@ cover the rest.
 
 The `live` feature adds `midgard::live`. Take the first theme from `live::initial()`
 and follow `live::subscription()`. The app then restyles without a restart, also when
-`~/.config/midgard` does not exist yet at start. `live` also turns on iced's `tokio`
+`~/.config/midgard` does not exist yet at start. The subscription's first event is the
+theme at that moment, usually the one the app already has. `live` also turns on iced's `tokio`
 feature, so iced's default executor is the Tokio one. An app that sets its own executor
 has to use a Tokio one.
 
