@@ -5,11 +5,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{portal, watcher};
+use super::{portal, selection, watcher};
 use futures_core::Stream;
 use midgard_theme::paths::Env;
 use midgard_theme::Theme;
-use midgard_theme::{load_with, Catalog, Loaded, Selection, SystemAppearance, ThemeError};
+use midgard_theme::{load_with, Catalog, Loaded, SystemAppearance, ThemeError};
 
 /// How long [`current`] waits for the settings portal before it falls back
 /// to "no system preference" (spec section 5.3).
@@ -63,13 +63,30 @@ pub enum AppearanceEvent {
 /// Read the selection, the catalog and the portal once, and load the
 /// selected theme. Never fails: see [`midgard_theme::load_with`]. Blocks for
 /// at most 250 ms on the portal.
+///
+/// If `theme.toml` is empty or broken and changed less than 100 ms ago, a
+/// program may be in the middle of saving it. Then this waits for the end of
+/// the save, for at most 100 ms more. It does not wait longer, because the app
+/// draws nothing until it returns. A slower save, or a first part of one that
+/// is valid, gives the theme that the file names so far (the default one if
+/// it is empty), and [`subscription`](super::subscription) sends the right one
+/// when the save is done.
 pub fn current(o: &WatchOptions) -> Loaded {
     let system = if o.portal {
         portal::read_blocking(PORTAL_TIMEOUT)
     } else {
         SystemAppearance::default()
     };
-    Snapshot::read(&o.env()).load(&system)
+    let env = o.env();
+    let (selection, error) = match selection::read_at_start(&env).selection {
+        Ok(selection) => (selection, None),
+        Err(e) => (Default::default(), Some(e)),
+    };
+    let mut loaded = load_with(&Catalog::discover_in(&env), &selection, &system);
+    if error.is_some() {
+        loaded.error = error;
+    }
+    loaded
 }
 
 /// Follow the selection, the active theme file and the portal. The stream
@@ -81,42 +98,13 @@ pub fn current(o: &WatchOptions) -> Loaded {
 /// use [`subscription`](super::subscription), which reports the theme at its
 /// start and so has no such gap.
 ///
+/// If `theme.toml` is empty or broken at that moment, and has just changed, it
+/// may be half saved, so there is no sure theme to compare with. Then the
+/// first theme that loads is reported, whatever it is.
+///
 /// The work runs on a thread of its own with a single-thread tokio runtime,
 /// so the stream can be polled from any executor. Dropping the stream stops
 /// the thread.
 pub fn watch(o: WatchOptions) -> impl Stream<Item = AppearanceEvent> + Send + Unpin + 'static {
     watcher::spawn(o, watcher::Start::Compare)
-}
-
-/// The files read for one load: the catalog and the selection.
-#[derive(Debug)]
-pub(super) struct Snapshot {
-    pub(super) catalog: Catalog,
-    pub(super) selection: Selection,
-    /// Why `theme.toml` could not be read; `selection` is then the default.
-    selection_error: Option<ThemeError>,
-}
-
-impl Snapshot {
-    pub(super) fn read(env: &Env) -> Snapshot {
-        let (selection, selection_error) = match Selection::read(env) {
-            Ok(s) => (s, None),
-            Err(e) => (Selection::default(), Some(e)),
-        };
-        Snapshot {
-            catalog: Catalog::discover_in(env),
-            selection,
-            selection_error,
-        }
-    }
-
-    /// Load the selected theme. A broken selection file loads the default
-    /// selection and reports the selection's error.
-    pub(super) fn load(self, system: &SystemAppearance) -> Loaded {
-        let mut loaded = load_with(&self.catalog, &self.selection, system);
-        if let Some(e) = self.selection_error {
-            loaded.error = Some(e);
-        }
-        loaded
-    }
 }

@@ -5,12 +5,17 @@
 //!
 //! The tests with a portal use a fake one on a private socket, never the real
 //! session bus.
+//!
+//! The last part is about programs that save `theme.toml` in place: they
+//! empty the file and then write it, and a read may fall in between.
 #![cfg(feature = "live")]
 
+use std::fs::File;
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use iced::advanced::subscription::into_recipes;
 use iced::futures::stream::{self, BoxStream};
@@ -184,11 +189,21 @@ impl FakePortal {
 /// Start a fake session bus with a portal on it, and point the process at
 /// it. The caller holds `ENV`. Returns the `color-scheme` the portal gives.
 fn portal(tmp: &Tmp, color_scheme: u32) -> Arc<AtomicU32> {
+    portal_with_signals(tmp, color_scheme).0
+}
+
+/// [`portal`], and a sender: a `color-scheme` sent to it is announced to
+/// every client with `SettingChanged`.
+fn portal_with_signals(
+    tmp: &Tmp,
+    color_scheme: u32,
+) -> (Arc<AtomicU32>, tokio::sync::mpsc::UnboundedSender<u32>) {
     let scheme = Arc::new(AtomicU32::new(color_scheme));
     let served = scheme.clone();
     let path = tmp.0.join("bus");
     let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
     listener.set_nonblocking(true).unwrap();
+    let (announce, mut announced) = tokio::sync::mpsc::unbounded_channel::<u32>();
     // The bus thread lives until the test binary exits.
     std::thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_current_thread()
@@ -198,7 +213,32 @@ fn portal(tmp: &Tmp, color_scheme: u32) -> Arc<AtomicU32> {
             .unwrap();
         rt.block_on(async move {
             let listener = tokio::net::UnixListener::from_std(listener).unwrap();
-            let mut held = Vec::new();
+            let held = Arc::new(Mutex::new(Vec::<zbus::Connection>::new()));
+            let clients = held.clone();
+            tokio::spawn(async move {
+                while let Some(value) = announced.recv().await {
+                    let message = zbus::Message::signal(
+                        "/org/freedesktop/portal/desktop",
+                        "org.freedesktop.portal.Settings",
+                        "SettingChanged",
+                    )
+                    .unwrap()
+                    // The owner that `FakeBus::get_name_owner` gives.
+                    .sender(":1.2")
+                    .unwrap()
+                    .build(&(
+                        "org.freedesktop.appearance",
+                        "color-scheme",
+                        zbus::zvariant::Value::from(value),
+                    ))
+                    .unwrap();
+                    let clients = clients.lock().unwrap().clone();
+                    for client in clients {
+                        // A client that has gone fails; that is fine.
+                        let _ = client.send(&message).await;
+                    }
+                }
+            });
             loop {
                 let (stream, _) = listener.accept().await.unwrap();
                 let conn = zbus::connection::Builder::unix_stream(stream)
@@ -214,7 +254,7 @@ fn portal(tmp: &Tmp, color_scheme: u32) -> Arc<AtomicU32> {
                     .unwrap()
                     .build()
                     .await;
-                held.extend(conn);
+                held.lock().unwrap().extend(conn);
             }
         });
     });
@@ -222,7 +262,7 @@ fn portal(tmp: &Tmp, color_scheme: u32) -> Arc<AtomicU32> {
         "DBUS_SESSION_BUS_ADDRESS",
         format!("unix:path={}", path.display()),
     );
-    scheme
+    (scheme, announce)
 }
 
 fn with_portal(tmp: &Tmp) -> WatchOptions {
@@ -341,4 +381,273 @@ fn every_subscription_gets_the_theme_at_its_own_start() {
         assert_eq!(expect_changed(events).mode, Mode::Dark);
         expect_quiet(events);
     }
+}
+
+// Saves in place.
+
+const CLASSIC_LIGHT: &str = "schema = 2\ntheme = \"classic\"\nmode = \"light\"\n";
+const CLASSIC_AUTO: &str = "schema = 2\ntheme = \"classic\"\nmode = \"auto\"\n";
+
+/// How long a test keeps a save half done: past the debounce, so that the
+/// watcher reads the file meanwhile, and well below the half second after
+/// which an empty or broken file is taken as it is.
+const PAUSE: Duration = Duration::from_millis(200);
+
+impl Tmp {
+    fn selection(&self) -> PathBuf {
+        self.0.join("theme.toml")
+    }
+
+    /// A file that was saved long ago.
+    fn saved_before(&self, text: &str) {
+        std::fs::write(self.selection(), text).unwrap();
+        let file = File::options().write(true).open(self.selection()).unwrap();
+        file.set_modified(SystemTime::now() - Duration::from_secs(60))
+            .unwrap();
+    }
+
+    /// Give the watcher an event, and so a read 100 ms later, with a save
+    /// that changes nothing. Then start a save in place, which gives none.
+    fn read_during_a_save(&self, same: &str) -> File {
+        let part = self.0.join("theme.toml.part");
+        std::fs::write(&part, format!("# again\n{same}")).unwrap();
+        std::fs::rename(&part, self.selection()).unwrap();
+        self.start_save()
+    }
+
+    /// The first step of a save in place: the file is empty.
+    fn start_save(&self) -> File {
+        File::create(self.selection()).unwrap()
+    }
+}
+
+/// Finish a save after `pause`, on another thread.
+fn finish(mut file: File, text: &'static str, pause: Duration) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        std::thread::sleep(pause);
+        file.write_all(text.as_bytes()).unwrap();
+    })
+}
+
+/// A subscription that has reported `text`, saved long ago.
+fn running(tmp: &Tmp, text: &str) -> BoxStream<'static, AppearanceEvent> {
+    tmp.saved_before(text);
+    let mut events = subscribe(tmp.options());
+    expect_changed(&mut events);
+    events
+}
+
+#[test]
+fn a_read_while_theme_toml_is_empty_does_not_restyle() {
+    let _g = lock();
+    let tmp = Tmp::new("half-empty");
+    let mut events = running(&tmp, CLASSIC);
+    let save = finish(tmp.read_during_a_save(CLASSIC), CLASSIC_LIGHT, PAUSE);
+    let theme = expect_changed(&mut events);
+    assert_eq!((theme.id.as_str(), theme.mode), ("classic", Mode::Light));
+    save.join().unwrap();
+    expect_quiet(&mut events);
+}
+
+#[test]
+fn a_read_while_theme_toml_is_cut_off_gives_no_error() {
+    let _g = lock();
+    let tmp = Tmp::new("half-cut");
+    let mut events = running(&tmp, CLASSIC);
+    let mut file = tmp.read_during_a_save(CLASSIC);
+    let (first, rest) = CLASSIC_LIGHT.split_at(20);
+    file.write_all(first.as_bytes()).unwrap();
+    let save = finish(file, rest, PAUSE);
+    let theme = expect_changed(&mut events);
+    assert_eq!((theme.id.as_str(), theme.mode), ("classic", Mode::Light));
+    save.join().unwrap();
+    expect_quiet(&mut events);
+}
+
+#[test]
+fn a_theme_toml_that_stays_empty_gives_the_default_theme_after_a_short_wait() {
+    let _g = lock();
+    let tmp = Tmp::new("stays-empty");
+    let mut events = running(&tmp, CLASSIC);
+    let start = Instant::now();
+    drop(tmp.start_save());
+    assert_eq!(expect_changed(&mut events).id, "index");
+    let took = start.elapsed();
+    assert!(took >= Duration::from_millis(450), "{took:?}");
+    expect_quiet(&mut events);
+}
+
+#[test]
+fn a_theme_toml_that_stays_broken_is_reported_after_a_short_wait() {
+    let _g = lock();
+    let tmp = Tmp::new("stays-broken");
+    let mut events = running(&tmp, CLASSIC);
+    let start = Instant::now();
+    std::fs::write(tmp.selection(), BROKEN).unwrap();
+    match next_within(&mut events, EXPECT) {
+        Some(AppearanceEvent::Rejected { kept, .. }) => assert_eq!(kept.id, "classic"),
+        other => panic!("expected Rejected, got {other:?}"),
+    }
+    let took = start.elapsed();
+    assert!(took >= Duration::from_millis(450), "{took:?}");
+    expect_quiet(&mut events);
+}
+
+/// The best of several tries, so that a busy machine does not fail it.
+#[test]
+fn a_whole_save_in_place_restyles_after_the_debounce_only() {
+    let _g = lock();
+    let tmp = Tmp::new("speed");
+    let mut events = running(&tmp, CLASSIC);
+    let mut best = Duration::MAX;
+    for text in [CLASSIC_LIGHT, CLASSIC].into_iter().cycle().take(10) {
+        let start = Instant::now();
+        std::fs::write(tmp.selection(), text).unwrap();
+        expect_changed(&mut events);
+        best = best.min(start.elapsed());
+    }
+    assert!(best < Duration::from_millis(150), "{best:?}");
+}
+
+#[test]
+fn a_system_mode_change_during_a_save_restyles_the_theme_in_use() {
+    let _g = lock();
+    let tmp = Tmp::new("half-mode");
+    let ((auto, auto_value), (other, other_value)) = auto_and_other(&tmp);
+    tmp.saved_before(CLASSIC_AUTO);
+    let (_scheme, announce) = portal_with_signals(&tmp, auto_value);
+    let mut events = subscribe(with_portal(&tmp));
+    let theme = expect_changed(&mut events);
+    assert_eq!((theme.id.as_str(), theme.mode), ("classic", auto));
+
+    let file = tmp.start_save();
+    announce.send(other_value).unwrap();
+    // The save goes on only after the event, so the event came from a read
+    // of the empty file.
+    let theme = expect_changed(&mut events);
+    assert_eq!((theme.id.as_str(), theme.mode), ("classic", other));
+    finish(file, CLASSIC_AUTO, Duration::ZERO).join().unwrap();
+    expect_quiet(&mut events);
+}
+
+#[test]
+fn a_subscription_that_starts_during_a_save_waits_for_its_end() {
+    let _g = lock();
+    let tmp = Tmp::new("half-start");
+    tmp.saved_before(CLASSIC);
+    assert_eq!(live::initial_with(&tmp.options()).id, "classic");
+    let file = tmp.start_save();
+    let mut events = subscribe(tmp.options());
+    let save = finish(file, CLASSIC_LIGHT, PAUSE);
+    let theme = expect_changed(&mut events);
+    assert_eq!((theme.id.as_str(), theme.mode), ("classic", Mode::Light));
+    save.join().unwrap();
+    expect_quiet(&mut events);
+}
+
+/// The empty file looks like the default selection, so comparing the saved
+/// one with it would show no change.
+#[test]
+fn a_stream_that_starts_during_a_save_reports_the_saved_theme() {
+    let _g = lock();
+    let tmp = Tmp::new("half-stream");
+    let index = "schema = 2\ntheme = \"index\"\n";
+    let file = tmp.start_save();
+    let mut events = live::stream(tmp.options()).boxed();
+    let save = finish(file, index, PAUSE);
+    assert_eq!(expect_changed(&mut events).id, "index");
+    save.join().unwrap();
+    expect_quiet(&mut events);
+}
+
+#[test]
+fn an_app_that_starts_during_a_save_gets_the_saved_theme() {
+    let _g = lock();
+    let tmp = Tmp::new("half-initial");
+    tmp.saved_before(LIGHT);
+    let save = finish(tmp.start_save(), CLASSIC, Duration::from_millis(30));
+    assert_eq!(live::initial_with(&tmp.options()).id, "classic");
+    save.join().unwrap();
+}
+
+/// Only a file that has just changed can be half saved.
+#[test]
+fn an_empty_or_broken_theme_toml_from_before_does_not_delay_the_start() {
+    let _g = lock();
+    let tmp = Tmp::new("old-initial");
+    for text in ["", BROKEN] {
+        tmp.saved_before(text);
+        let best = (0..5)
+            .map(|_| {
+                let start = Instant::now();
+                assert_eq!(live::initial_with(&tmp.options()).id, "index");
+                start.elapsed()
+            })
+            .min()
+            .unwrap();
+        assert!(best < Duration::from_millis(50), "{best:?}");
+    }
+}
+
+/// Every read has an even chance to find the file empty.
+#[test]
+fn a_program_that_keeps_saving_in_place_never_shows_the_default_theme() {
+    let _g = lock();
+    let tmp = Tmp::new("half-loop");
+    let mut events = running(&tmp, CLASSIC);
+    let path = tmp.selection();
+    let saver = std::thread::spawn(move || {
+        let end = Instant::now() + Duration::from_millis(1500);
+        let mut saves = [CLASSIC_LIGHT, CLASSIC].into_iter().cycle();
+        while Instant::now() < end {
+            let mut file = File::create(&path).unwrap();
+            std::thread::sleep(Duration::from_millis(7));
+            file.write_all(saves.next().unwrap().as_bytes()).unwrap();
+            drop(file);
+            std::thread::sleep(Duration::from_millis(7));
+        }
+    });
+    while !saver.is_finished() {
+        match next_within(&mut events, Duration::from_millis(50)) {
+            Some(AppearanceEvent::Changed(theme)) => assert_eq!(theme.id, "classic"),
+            Some(event) => panic!("{event:?}"),
+            None => {}
+        }
+    }
+    saver.join().unwrap();
+}
+
+/// How often each running watcher thread has gone to sleep.
+fn sleeps() -> Vec<(std::ffi::OsString, String)> {
+    let mut sleeps = Vec::new();
+    for task in std::fs::read_dir("/proc/self/task").unwrap().flatten() {
+        let Ok(status) = std::fs::read_to_string(task.path().join("status")) else {
+            continue;
+        };
+        if status.starts_with("Name:\tlibmidgard\n") {
+            let count = status
+                .lines()
+                .find(|line| line.starts_with("voluntary_ctxt_switches"))
+                .unwrap();
+            sleeps.push((task.file_name(), count.to_string()));
+        }
+    }
+    sleeps
+}
+
+#[test]
+fn a_watcher_that_waited_for_a_save_sleeps_again_afterwards() {
+    let _g = lock();
+    // The folder above the config folder is watched too, and other tests use
+    // the one for temporary files. So go one down.
+    let outer = Tmp::new("idle");
+    let tmp = Tmp(outer.0.join("themes"));
+    let mut events = running(&tmp, CLASSIC);
+    drop(tmp.start_save());
+    assert_eq!(expect_changed(&mut events).id, "index");
+    std::thread::sleep(PAUSE);
+    let before = sleeps();
+    assert_eq!(before.len(), 1);
+    std::thread::sleep(Duration::from_millis(1200));
+    assert_eq!(sleeps(), before);
 }

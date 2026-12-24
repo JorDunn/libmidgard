@@ -10,6 +10,10 @@
 //! internal channel; the main loop debounces it, reloads, and sends an
 //! event out only on a real change.
 //!
+//! A `theme.toml` that may be half saved is not believed yet (see
+//! [`Doubt`]). The last selection that was believed stays in force, also for
+//! a change of the system mode, and one timer brings the next look.
+//!
 //! The iced subscription also asks for the theme at the start
 //! ([`Start::Report`]), because the watcher cannot know which theme the app
 //! read before. That first event waits for the portal's first answer.
@@ -20,22 +24,22 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_core::Stream;
 use inotify::{EventOwned, Inotify};
 use midgard_theme::paths::{Env, RESERVED_IDS};
 use midgard_theme::Theme;
-use midgard_theme::{Catalog, Selection, SystemAppearance};
+use midgard_theme::{load_with, Catalog, Selection, SystemAppearance, ThemeError};
 use tokio::sync::mpsc;
 
-use super::appearance::Snapshot;
 use super::folders::Folders;
+use super::selection::{self, Doubt};
 use super::{portal, AppearanceEvent, WatchOptions};
 
 /// The first relevant event opens this window; everything else that
 /// arrives in it is folded into one reload.
-const DEBOUNCE: Duration = Duration::from_millis(100);
+pub(super) const DEBOUNCE: Duration = Duration::from_millis(100);
 
 /// How long the first event of [`Start::Report`] waits for the portal. A
 /// theme sent before the answer could be in the wrong mode and flash on the
@@ -95,15 +99,10 @@ pub(crate) fn spawn(
     let (out, events) = mpsc::channel(8);
     let mut state = State::new(o.env());
     let inotify = state.watch_files();
-    if start == Start::Report {
-        // Only place the watches; `run` reports the theme.
-        state.report_next = true;
-        state.read();
-    } else if let Some(event) = state.reload() {
-        // Changed between the first read and the watches. The channel is
-        // new, so there is room.
-        let _ = out.try_send(event);
-    }
+    state.report_next |= start == Start::Report;
+    // Only to place the watches. `run` reads again and reports what changed
+    // since the first read.
+    state.read();
     let portal = o.portal;
     let started = std::thread::Builder::new()
         .name("libmidgard".into())
@@ -119,7 +118,7 @@ pub(crate) fn spawn(
                     return;
                 }
             };
-            rt.block_on(run(state, inotify, portal, out));
+            rt.block_on(run(state, inotify, start, portal, out));
             rt.shutdown_background();
         });
     if let Err(e) = started {
@@ -131,6 +130,7 @@ pub(crate) fn spawn(
 async fn run(
     mut state: State,
     inotify: Option<Inotify>,
+    start: Start,
     portal: bool,
     out: mpsc::Sender<AppearanceEvent>,
 ) {
@@ -163,37 +163,49 @@ async fn run(
     }
     drop(tx);
 
-    if state.report_next {
-        if portal && wait_for_portal(&mut state, &mut rx).await.is_none() {
+    if start == Start::Report && portal {
+        if wait_for_portal(&mut state, &mut rx).await.is_none() {
             return;
         }
-        if let Some(event) = state.reload() {
+        state.doubt.restart();
+    }
+
+    loop {
+        let wait = state.read();
+        if let Some(event) = state.news() {
             if out.send(event).await.is_err() {
                 return;
             }
         }
-    }
-
-    while let Some(poke) = rx.recv().await {
-        match state.take(poke) {
-            None => return,
-            Some(false) => continue,
-            Some(true) => {}
+        let change = change(&mut state, &mut rx);
+        let changed = if wait.is_zero() {
+            change.await
+        } else {
+            match tokio::time::timeout(wait, change).await {
+                Ok(changed) => changed,
+                // Nothing happened. Look again whether it is believed now.
+                Err(_) => continue,
+            }
+        };
+        if changed.is_none() {
+            return;
         }
-        // Drain the window. Whatever arrives in it is folded into the one
-        // reload below, relevant or not.
+        // Drain the window. Whatever arrives in it is folded into the next
+        // read, relevant or not.
         tokio::time::sleep(DEBOUNCE).await;
         while let Ok(poke) = rx.try_recv() {
             if state.take(poke).is_none() {
                 return;
             }
         }
-        if let Some(event) = state.reload() {
-            if out.send(event).await.is_err() {
-                return;
-            }
-        }
     }
+}
+
+/// Wait for something that calls for a reload. `None` when the watcher
+/// should stop. A wait that is cancelled loses nothing.
+async fn change(state: &mut State, rx: &mut mpsc::UnboundedReceiver<Poke>) -> Option<()> {
+    while !state.take(rx.recv().await?)? {}
+    Some(())
 }
 
 /// Wait until the portal answered, turned out to be missing, or took longer
@@ -288,10 +300,15 @@ async fn listen_portal(tx: &mpsc::UnboundedSender<Poke>) {
 struct State {
     env: Env,
     system: SystemAppearance,
-    /// The catalog and selection of the last read, for following the
-    /// selected theme's files.
     catalog: Catalog,
+    /// The selection in force: the last one that was believed.
     selection: Selection,
+    /// Why `theme.toml` was refused; `selection` is then the default.
+    selection_error: Option<Arc<ThemeError>>,
+    /// Whether a read of `theme.toml` was ever believed. Until then the app
+    /// is told nothing.
+    settled: bool,
+    doubt: Doubt,
     theme: Arc<Theme>,
     /// Report the next theme that loads, even if it equals `theme`: the app
     /// was not told about any theme yet and may hold another one.
@@ -308,24 +325,45 @@ struct State {
 
 impl State {
     fn new(env: Env) -> State {
-        let snapshot = Snapshot::read(&env);
-        let catalog = snapshot.catalog.clone();
-        let selection = snapshot.selection.clone();
-        let loaded = snapshot.load(&SystemAppearance::default());
-        State {
+        let mut doubt = Doubt::new(Instant::now());
+        let read = selection::read(&env);
+        let settled = doubt.wait(&read, Instant::now()).is_zero();
+        let half_saved = read.half_saved;
+        let mut state = State {
+            catalog: Catalog::discover_in(&env),
             env,
             system: SystemAppearance::default(),
-            catalog,
-            selection,
-            theme: Arc::new(loaded.theme),
-            report_next: false,
-            last_error: loaded.error.map(|e| e.to_string()),
+            selection: Selection::default(),
+            selection_error: None,
+            settled,
+            doubt,
+            theme: Arc::default(),
+            // What this read gives may be no theme the user ever chose, so
+            // it is nothing to compare the first sure one with.
+            report_next: half_saved && !settled,
+            last_error: None,
             folders: None,
             unwatched: None,
-        }
+        };
+        state.select(read.selection);
+        let loaded = load_with(&state.catalog, &state.selection, &state.system);
+        state.theme = Arc::new(loaded.theme);
+        state.last_error = match &state.selection_error {
+            Some(error) => Some(error.to_string()),
+            None => loaded.error.map(|e| e.to_string()),
+        };
+        state
     }
 
-    /// Turn file watching on. The next [`reload`](State::reload) places the
+    /// Put what was read from `theme.toml` in force.
+    fn select(&mut self, read: Result<Selection, ThemeError>) {
+        (self.selection, self.selection_error) = match read {
+            Ok(selection) => (selection, None),
+            Err(e) => (Selection::default(), Some(Arc::new(e))),
+        };
+    }
+
+    /// Turn file watching on. The next [`read`](State::read) places the
     /// watches. `None` (with one stderr line) when there is nothing to watch.
     fn watch_files(&mut self) -> Option<Inotify> {
         if self.env.config_dir().is_none() {
@@ -382,28 +420,44 @@ impl State {
     /// Place the watches, then read the files. Which theme files to follow
     /// depends on the selection and on what the themes extend, so when
     /// those turn out to be others, place the watches and read again.
-    fn read(&mut self) -> Snapshot {
-        loop {
-            let files = self.files();
-            if let Some(folders) = &mut self.folders {
-                let refused = folders.arm(&files);
-                if let Some((folder, e)) = &refused {
-                    if self.unwatched.as_ref() != Some(folder) {
-                        eprintln!(
-                            "libmidgard: cannot watch {} ({e}); changes in it are not seen",
-                            folder.display()
-                        );
-                    }
-                }
-                self.unwatched = refused.map(|(folder, _)| folder);
-            }
-            let snapshot = Snapshot::read(&self.env);
-            self.catalog = snapshot.catalog.clone();
-            self.selection = snapshot.selection.clone();
-            if self.files() == files {
-                return snapshot;
-            }
+    ///
+    /// Returns how long to wait before looking at `theme.toml` again, if
+    /// nothing happens first. Zero when it is believed; otherwise the
+    /// selection in force stays the same.
+    fn read(&mut self) -> Duration {
+        let mut files = self.follow();
+        let read = selection::read(&self.env);
+        let wait = self.doubt.wait(&read, Instant::now());
+        if wait.is_zero() {
+            self.settled = true;
+            self.select(read.selection);
         }
+        loop {
+            self.catalog = Catalog::discover_in(&self.env);
+            if self.files() == files {
+                return wait;
+            }
+            files = self.follow();
+        }
+    }
+
+    /// Place the watches for the files that decide the theme now, and return
+    /// those files.
+    fn follow(&mut self) -> Vec<PathBuf> {
+        let files = self.files();
+        if let Some(folders) = &mut self.folders {
+            let refused = folders.arm(&files);
+            if let Some((folder, e)) = &refused {
+                if self.unwatched.as_ref() != Some(folder) {
+                    eprintln!(
+                        "libmidgard: cannot watch {} ({e}); changes in it are not seen",
+                        folder.display()
+                    );
+                }
+            }
+            self.unwatched = refused.map(|(folder, _)| folder);
+        }
+        files
     }
 
     /// Fold one poke into the state. `Some(true)` when a reload is owed,
@@ -412,7 +466,13 @@ impl State {
         match poke {
             Poke::Stop => None,
             Poke::NoPortal => Some(false),
-            Poke::File(event) => Some(self.folders.as_ref().is_some_and(|f| f.concerns(&event))),
+            Poke::File(event) => {
+                let concerns = self.folders.as_ref().is_some_and(|f| f.concerns(&event));
+                if concerns {
+                    self.doubt.event(Instant::now());
+                }
+                Some(concerns)
+            }
             Poke::System(system) => {
                 self.system = system;
                 Some(true)
@@ -420,30 +480,42 @@ impl State {
         }
     }
 
-    /// Read the files again and resolve. An event only for a real change, a
+    /// Resolve the selection in force. An event only for a real change, a
     /// new refusal, or the theme that [`report_next`](State::report_next)
     /// asks for.
-    fn reload(&mut self) -> Option<AppearanceEvent> {
-        let loaded = self.read().load(&self.system);
-        match loaded.error {
-            Some(error) => {
+    fn news(&mut self) -> Option<AppearanceEvent> {
+        if !self.settled {
+            return None;
+        }
+        let result = match &self.selection_error {
+            Some(error) => Err(error.clone()),
+            None => {
+                let loaded = load_with(&self.catalog, &self.selection, &self.system);
+                match loaded.error {
+                    Some(error) => Err(Arc::new(error)),
+                    None => Ok(loaded.theme),
+                }
+            }
+        };
+        match result {
+            Err(error) => {
                 let message = error.to_string();
                 if self.last_error.as_deref() == Some(message.as_str()) {
                     return None;
                 }
                 self.last_error = Some(message);
                 Some(AppearanceEvent::Rejected {
-                    error: Arc::new(error),
+                    error,
                     kept: self.theme.clone(),
                 })
             }
-            None => {
+            Ok(theme) => {
                 self.last_error = None;
                 let report = std::mem::take(&mut self.report_next);
-                if loaded.theme == *self.theme && !report {
+                if theme == *self.theme && !report {
                     return None;
                 }
-                self.theme = Arc::new(loaded.theme);
+                self.theme = Arc::new(theme);
                 Some(AppearanceEvent::Changed(self.theme.clone()))
             }
         }
@@ -455,6 +527,19 @@ mod tests {
     use super::*;
     use midgard_theme::Mode;
     use std::os::fd::AsRawFd;
+
+    impl State {
+        /// What the main loop does when nothing happens meanwhile.
+        fn reload(&mut self) -> Option<AppearanceEvent> {
+            loop {
+                let wait = self.read();
+                if wait.is_zero() {
+                    return self.news();
+                }
+                std::thread::sleep(wait);
+            }
+        }
+    }
 
     /// The watcher's first portal answer restyles when it differs from the
     /// no-preference baseline, so a `current()` that timed out to the
@@ -491,6 +576,40 @@ mod tests {
         // The same answer again changes nothing.
         assert_eq!(state.take(Poke::System(system)), Some(true));
         assert!(state.reload().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `theme.toml` with only its first part written is a valid file, and
+    /// only its age tells that more may follow.
+    #[test]
+    fn the_first_part_of_a_save_changes_nothing_yet() {
+        let dir = std::env::temp_dir().join(format!("libmidgard-part-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("theme.toml");
+        let write = |text| std::fs::write(&file, text).unwrap();
+        write("theme = \"classic\"\nmode = \"dark\"\n");
+        let mut state = State::new(Env {
+            midgard_config_dir: Some(dir.clone().into_os_string()),
+            ..Env::default()
+        });
+        assert!(state.reload().is_none());
+
+        let start = Instant::now();
+        write("theme = \"index\"\n");
+        let wait = state.read();
+        // Only a stalled machine takes the whole wait to get here.
+        if start.elapsed() < DEBOUNCE {
+            assert!(!wait.is_zero());
+            assert!(state.news().is_none());
+        }
+        write("theme = \"index\"\nmode = \"dark\"\n");
+        match state.reload() {
+            Some(AppearanceEvent::Changed(theme)) => {
+                assert_eq!((theme.id.as_str(), theme.mode), ("index", Mode::Dark));
+            }
+            event => panic!("expected Changed, got {event:?}"),
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

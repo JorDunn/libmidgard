@@ -1139,8 +1139,8 @@ start-up, and the error is reported. A v1 theme file does not load.
 
 #### Live switching
 
-A change to `theme.toml`, to the active theme file or to the system color scheme
-restyles running apps without a restart. Apps do not watch these themselves. With the
+A change to `theme.toml`, to the active theme file, to a theme that it names in
+`extends` or to the system color scheme restyles running apps without a restart. Apps do not watch these themselves. With the
 `live` feature of `libmidgard`, take the first theme from `live::initial()` and follow
 `live::subscription()`. An app with no session bus, such as the greeter, sets
 `portal: false` in `WatchOptions` and passes it to `live::initial_with` and
