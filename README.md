@@ -218,7 +218,10 @@ std::thread::spawn(|| remember("terminal".into()));
 - The folder and its files are private to the user (modes 0700 and 0600).
 - A failed step leaves the database as it was.
 - A damaged database is moved to `state-damaged-1.db` in the same folder and the app starts
-  with a new one. Nothing deletes the old file; delete it yourself when you do not need it.
+  with a new one. The error says so once, at that start. Nothing deletes the old file;
+  delete it yourself when you do not need it.
+- A database that cannot be read or written, for example on a failing or full disk, stays
+  where it is, and the app runs without saved state.
 - A database from a newer version of the app is not changed, and the app runs without
   saved state.
 - `$MIDGARD_STATE_DIR` replaces the folder `~/.local/state/midgard`, for tests.

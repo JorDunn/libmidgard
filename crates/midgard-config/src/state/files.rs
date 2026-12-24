@@ -4,7 +4,7 @@
 use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, File, OpenOptions, Permissions, TryLockError};
 use std::io::{self, ErrorKind};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -24,9 +24,36 @@ pub(super) struct Files {
 }
 
 /// Holds `state.lock` until it is dropped.
+///
+/// The file is empty, except while a damaged database is moved: then it holds
+/// the number of the new name. A move is several renames, and this lets the
+/// next start finish one that was interrupted.
 #[derive(Debug)]
 pub(super) struct Lock {
-    _file: File,
+    file: File,
+}
+
+impl Lock {
+    /// The number of a move that has begun and not ended.
+    pub(super) fn begun(&self) -> io::Result<Option<u32>> {
+        let mut text = [0; 16];
+        let length = self.file.read_at(&mut text, 0)?;
+        let text = std::str::from_utf8(&text[..length]).unwrap_or_default();
+        // Without the line end, the note was cut short and no file was moved.
+        Ok(text.strip_suffix('\n').and_then(|n| n.parse().ok()))
+    }
+
+    fn begin(&self, number: u32) -> io::Result<()> {
+        // Written over an earlier note, so a full disk cannot lose that one.
+        let note = format!("{number}\n");
+        self.file.write_all_at(note.as_bytes(), 0)?;
+        self.file.set_len(note.len() as u64)?;
+        self.file.sync_all()
+    }
+
+    fn end(&self) -> io::Result<()> {
+        self.file.set_len(0)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -67,7 +94,8 @@ impl Files {
     /// not open the files: closing one gives up the locks that SQLite holds on
     /// it anywhere in this process.
     pub(super) fn make_private(&self) -> Result<(), StateError> {
-        for path in with_companions(&self.database()) {
+        let lock = self.folder.join("state.lock");
+        for path in with_companions(&self.database()).chain([lock]) {
             match make_private(&path) {
                 Err(e) if e.kind() != ErrorKind::NotFound => return Err(file_error(&path, e)),
                 _ => {}
@@ -81,6 +109,7 @@ impl Files {
         let path = self.folder.join("state.lock");
         let error = |source| file_error(&path, source);
         let file = OpenOptions::new()
+            .read(true)
             .write(true)
             .create(true)
             .truncate(false)
@@ -94,7 +123,7 @@ impl Files {
                 Hold::Alone => file.try_lock(),
             };
             match tried {
-                Ok(()) => return Ok(Some(Lock { _file: file })),
+                Ok(()) => return Ok(Some(Lock { file })),
                 Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
                     std::thread::sleep(RETRY);
                 }
@@ -104,24 +133,53 @@ impl Files {
         }
     }
 
-    /// Rename the database and its companions to the first free
-    /// `state-damaged-<n>.db`. The caller holds the lock [`Hold::Alone`].
-    pub(super) fn move_aside(&self) -> Result<PathBuf, StateError> {
-        let from = self.database();
-        let to = (1..)
-            .map(|n| self.folder.join(format!("state-damaged-{n}.db")))
-            .find(|to| with_companions(to).all(|path| fs::symlink_metadata(path).is_err()))
-            .expect("there is always another number");
-        // The database goes last. If this is interrupted, the next start finds
-        // it damaged again and no companion is left for a new one.
-        for (from, to) in with_companions(&from).zip(with_companions(&to)) {
+    /// Rename the database and its companions to `state-damaged-<n>.db`, or
+    /// finish the move that `lock` says was interrupted. `lock` is held
+    /// [`Hold::Alone`]. Nothing is ever overwritten.
+    pub(super) fn move_aside(&self, lock: &Lock) -> Result<PathBuf, StateError> {
+        let database = self.database();
+        let lock_error = |source| file_error(&self.folder.join("state.lock"), source);
+        let begun = lock.begun().map_err(lock_error)?;
+        let resumed = begun.filter(|n| {
+            // Files of both names mean that something else made one of them.
+            with_companions(&database)
+                .zip(with_companions(&self.damaged(*n)))
+                .all(|(from, to)| !exists(&from) || !exists(&to))
+        });
+        let number = resumed.unwrap_or_else(|| {
+            (1..)
+                .find(|n| !with_companions(&self.damaged(*n)).any(|to| exists(&to)))
+                .expect("there is always another number")
+        });
+        let to = self.damaged(number);
+        lock.begin(number).map_err(lock_error)?;
+        let mut moved = resumed.is_some();
+        for (from, to) in with_companions(&database).zip(with_companions(&to)) {
             match fs::rename(&from, &to) {
-                Err(e) if e.kind() != ErrorKind::NotFound => return Err(file_error(&from, e)),
-                _ => {}
+                Ok(()) => moved = true,
+                Err(e) if e.kind() == ErrorKind::NotFound => {}
+                Err(e) => {
+                    if !moved {
+                        // Nothing to finish: the next start looks again.
+                        let _ = lock.end();
+                    }
+                    return Err(file_error(&from, e));
+                }
             }
         }
-        Ok(to)
+        lock.end().map_err(lock_error)?;
+        // Only the `-wal` file may have been left.
+        let wal = with_companions(&to).next().filter(|_| !exists(&to));
+        Ok(wal.unwrap_or(to))
     }
+
+    fn damaged(&self, number: u32) -> PathBuf {
+        self.folder.join(format!("state-damaged-{number}.db"))
+    }
+}
+
+fn exists(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok()
 }
 
 /// The companions of a database, then the database.

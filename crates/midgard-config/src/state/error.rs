@@ -29,19 +29,26 @@ pub enum StateError {
     },
     /// The database was damaged.
     ///
-    /// With a `moved_to`, the app has a new, empty database. Without one, the
-    /// damaged database is still in its place, because another process of the
-    /// app is using it, and the app runs without saved state.
-    #[error("{}: the database is damaged; {}", path.display(), match moved_to {
-        Some(to) => format!("it was moved to {}, and a new one was made", to.display()),
-        None => "it is still in use, so it was not moved aside".into(),
+    /// With a `moved_to`, it was moved there, and the app has a new, empty
+    /// database, unless `then` says why the new one failed. Without a
+    /// `moved_to`, the damaged database is still in its place, because another
+    /// process of the app is using it, and the app runs without saved state.
+    #[error("{}: the database is damaged; {}", path.display(), match (moved_to, then) {
+        (None, _) => "it is still in use, so it was not moved aside".into(),
+        (Some(to), None) => format!("it was moved to {}, and a new one was made", to.display()),
+        (Some(to), Some(then)) => {
+            format!("it was moved to {}, but the new one cannot be used: {then}", to.display())
+        }
     })]
     #[non_exhaustive]
     Damaged {
         /// The database.
         path: PathBuf,
-        /// Where the damaged database is now.
+        /// Where the damaged database is now. A name that ends in `-wal` if
+        /// that file was all there was.
         moved_to: Option<PathBuf>,
+        /// Why the new database cannot be used either.
+        then: Option<Box<StateError>>,
     },
     /// The database comes from a newer version of the app. Its contents were
     /// not changed.
@@ -71,9 +78,9 @@ pub enum StateError {
         /// What SQLite said.
         source: Arc<rusqlite::Error>,
     },
-    /// SQLite could not open or prepare the database: the disk is full, the
-    /// file may not be read, or another process kept it locked. The database
-    /// is still in its place.
+    /// SQLite could not open or prepare the database: the disk is full or
+    /// fails, the file may not be read or written, or another process kept it
+    /// locked. The database is still in its place.
     #[error("{}: {source}", path.display())]
     #[non_exhaustive]
     Database {

@@ -371,3 +371,219 @@ fn a_transaction_takes_the_write_lock_when_it_starts() {
     let _writing = one.transaction().unwrap();
     assert!(two.transaction().is_err());
 }
+
+/// Leave a `-wal` file behind when `db` closes, as a crash does.
+fn keep_wal(db: &Connection) {
+    db.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+        .unwrap();
+}
+
+#[test]
+fn a_replaced_database_is_reported_when_the_new_one_fails_too() {
+    let tmp = Tmp::new();
+    tmp.write("app/state.db", "not a database ".repeat(500));
+    let fails: Upgrade = |tx| tx.execute_batch("SELECT * FROM missing");
+    let error = refused(&tmp, &[NOTES, fails]).to_string();
+    assert!(error.contains("state-damaged-1.db"), "{error}");
+    assert!(error.contains("schema upgrade 2"), "{error}");
+}
+
+#[test]
+fn an_empty_or_missing_database_does_not_lose_its_wal() {
+    for missing in [false, true] {
+        let tmp = Tmp::new();
+        let db = good(&tmp, &[NOTES]);
+        keep_wal(&db);
+        add(&db, "only in the wal");
+        drop(db);
+        let wal = fs::read(tmp.path("app/state.db-wal")).unwrap();
+        tmp.write("app/state.db", "");
+        if missing {
+            fs::remove_file(tmp.path("app/state.db")).unwrap();
+        }
+
+        let (db, moved_to) = replaced(&tmp);
+
+        assert!(notes(&db).is_empty());
+        assert!(moved_to.exists(), "{moved_to:?}");
+        let moved = fs::read(tmp.path("app/state-damaged-1.db-wal")).unwrap();
+        assert!(moved == wal, "the old wal changed");
+    }
+}
+
+#[test]
+fn a_wal_that_was_cut_short_is_not_damage() {
+    let tmp = Tmp::new();
+    let db = good(&tmp, &[NOTES]);
+    keep_wal(&db);
+    add(&db, "kept");
+    let whole = fs::metadata(tmp.path("app/state.db-wal")).unwrap().len();
+    add(&db, "cut");
+    drop(db);
+    // A full disk stops the last write in the middle.
+    let wal = fs::read(tmp.path("app/state.db-wal")).unwrap();
+    tmp.write("app/state.db-wal", &wal[..whole as usize + 1000]);
+    assert_eq!(notes(&good(&tmp, &[NOTES])), ["kept"]);
+}
+
+/// Register what an app of its own would, through the C interface: the crate
+/// does not turn on the features of rusqlite for it.
+fn register_own(db: &Connection) {
+    use rusqlite::ffi;
+    use std::ffi::{c_int, c_void};
+
+    unsafe extern "C" fn by_length(
+        _: *mut c_void,
+        a: c_int,
+        _: *const c_void,
+        b: c_int,
+        _: *const c_void,
+    ) -> c_int {
+        a - b
+    }
+    unsafe extern "C" fn one(
+        context: *mut ffi::sqlite3_context,
+        _: c_int,
+        _: *mut *mut ffi::sqlite3_value,
+    ) {
+        ffi::sqlite3_result_int(context, 1);
+    }
+    // SAFETY: the handle is open, and the functions fit their signatures.
+    unsafe {
+        let collation = ffi::sqlite3_create_collation_v2(
+            db.handle(),
+            c"by_length".as_ptr(),
+            ffi::SQLITE_UTF8,
+            std::ptr::null_mut(),
+            Some(by_length),
+            None,
+        );
+        assert_eq!(collation, ffi::SQLITE_OK);
+        let function = ffi::sqlite3_create_function_v2(
+            db.handle(),
+            c"own".as_ptr(),
+            1,
+            ffi::SQLITE_UTF8 | ffi::SQLITE_DETERMINISTIC,
+            std::ptr::null_mut(),
+            Some(one),
+            None,
+            None,
+            None,
+        );
+        assert_eq!(function, ffi::SQLITE_OK);
+    }
+}
+
+#[test]
+fn an_app_with_its_own_collation_or_function_opens_its_database_again() {
+    let collation: Upgrade = |tx| {
+        register_own(tx);
+        tx.execute_batch(
+            "CREATE TABLE note (text TEXT NOT NULL COLLATE by_length);
+             CREATE INDEX note_text ON note (text);",
+        )
+    };
+    let function: Upgrade = |tx| {
+        register_own(tx);
+        tx.execute_batch(
+            "CREATE TABLE note (text TEXT NOT NULL, one AS (own(text)), CHECK (own(text)));
+             CREATE INDEX note_own ON note (own(text));",
+        )
+    };
+    for upgrade in [collation, function] {
+        let tmp = Tmp::new();
+        for round in 0..3 {
+            let db = good(&tmp, &[upgrade]);
+            register_own(&db);
+            assert_eq!(notes(&db).len(), round);
+            add(&db, &"x".repeat(round + 1));
+        }
+    }
+}
+
+#[test]
+fn a_database_that_cannot_be_written_is_an_error() {
+    for file in ["app/state.db", "app/state.db-wal"] {
+        let tmp = Tmp::new();
+        let db = good(&tmp, &[NOTES]);
+        keep_wal(&db);
+        add(&db, "kept");
+        drop(db);
+        let set = |mode| {
+            fs::set_permissions(tmp.path(file), fs::Permissions::from_mode(mode)).unwrap();
+        };
+        set(0o400);
+        if fs::OpenOptions::new()
+            .append(true)
+            .open(tmp.path(file))
+            .is_ok()
+        {
+            return; // root writes anyway
+        }
+
+        let error = refused(&tmp, &[NOTES]);
+
+        assert!(matches!(error, StateError::Database { .. }), "{error:?}");
+        set(0o600);
+        assert_eq!(notes(&good(&tmp, &[NOTES])), ["kept"]);
+    }
+}
+
+#[test]
+fn a_wide_lock_file_is_narrowed() {
+    let tmp = Tmp::new();
+    tmp.write("app/state.lock", "");
+    let wide = fs::Permissions::from_mode(0o666);
+    fs::set_permissions(tmp.path("app/state.lock"), wide).unwrap();
+    let _db = good(&tmp, &[NOTES]);
+    assert_eq!(mode(&tmp.path("app/state.lock")), 0o600);
+}
+
+#[test]
+fn an_interrupted_move_is_finished_and_reported() {
+    let tmp = Tmp::new();
+    let db = good(&tmp, &[NOTES]);
+    add(&db, "old");
+    db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+        .unwrap();
+    keep_wal(&db);
+    add(&db, "in the wal");
+    drop(db);
+    // The process stopped after the first file. The database that is left is
+    // sound, but older.
+    tmp.write("app/state.lock", "1\n");
+    let wal = "app/state-damaged-1.db-wal";
+    fs::rename(tmp.path("app/state.db-wal"), tmp.path(wal)).unwrap();
+
+    let (db, moved_to) = replaced(&tmp);
+
+    assert!(notes(&db).is_empty());
+    assert_eq!(moved_to, tmp.path("app/state-damaged-1.db"));
+    drop(db);
+    // The two parts are together again.
+    assert_eq!(
+        notes(&Connection::open(moved_to).unwrap()),
+        ["old", "in the wal"]
+    );
+    good(&tmp, &[NOTES]);
+}
+
+#[test]
+fn a_finished_move_never_replaces_a_file() {
+    let tmp = Tmp::new();
+    drop(good(&tmp, &[NOTES]));
+    tmp.write("app/state.lock", "1\n");
+    tmp.write("app/state-damaged-1.db", "someone else's");
+    let (_db, moved_to) = replaced(&tmp);
+    assert_eq!(moved_to, tmp.path("app/state-damaged-2.db"));
+    let kept = fs::read_to_string(tmp.path("app/state-damaged-1.db")).unwrap();
+    assert_eq!(kept, "someone else's");
+}
+
+#[test]
+fn a_move_that_was_never_noted_in_full_did_not_start() {
+    let tmp = Tmp::new();
+    add(&good(&tmp, &[NOTES]), "kept");
+    tmp.write("app/state.lock", "1");
+    assert_eq!(notes(&good(&tmp, &[NOTES])), ["kept"]);
+}
