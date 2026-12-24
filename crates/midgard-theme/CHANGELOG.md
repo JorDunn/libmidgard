@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0](https://github.com/JorDunn/libmidgard/compare/midgard-theme-v2.0.0...midgard-theme-v2.1.0) - 2026-12-24
+
+### Added
+
+- *(midgard-config)* give an app its own SQLite database for saved state ([#176](https://github.com/JorDunn/libmidgard/pull/176))
+
+### Fixed
+
+- *(midgard-theme)* release both crates when only a theme file changes ([#173](https://github.com/JorDunn/libmidgard/pull/173))
+
 ## [2.0.0](https://github.com/JorDunn/libmidgard/compare/saola-tokens-v0.10.0...midgard-theme-v2.0.0) - 2026-12-23
 
 The desktop is now called Midgard and the API changed. To move from 0.x, follow the
