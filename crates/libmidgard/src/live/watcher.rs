@@ -1,13 +1,15 @@
 //! The watcher behind `watch()` (spec section 5.3).
 //!
-//! `spawn` sets up the inotify watches and reads the starting theme before
+//! `spawn` reads the starting theme and sets up the inotify watches before
 //! it returns, so a file change made right after `watch()` is never lost.
+//! Every reload places the watches again before it reads, because folders may
+//! have come or gone: a change made after the watches are placed gives an
+//! event, and one made before is in the files that are read.
 //! Then a thread runs a single-thread tokio runtime with three tasks: the
 //! inotify reader, the portal listener and the stop signal. They feed one
 //! internal channel; the main loop debounces it, reloads, and sends an
 //! event out only on a real change.
 
-use std::ffi::{OsStr, OsString};
 use std::future::poll_fn;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -16,13 +18,14 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use futures_core::Stream;
-use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask, Watches};
-use midgard_theme::paths::Env;
+use inotify::{EventOwned, Inotify};
+use midgard_theme::paths::{Env, RESERVED_IDS};
 use midgard_theme::Theme;
 use midgard_theme::{Catalog, Selection, SystemAppearance};
 use tokio::sync::mpsc;
 
 use super::appearance::Snapshot;
+use super::folders::Folders;
 use super::{portal, AppearanceEvent, WatchOptions};
 
 /// The first relevant event opens this window; everything else that
@@ -31,27 +34,11 @@ const DEBOUNCE: Duration = Duration::from_millis(100);
 
 const SELECTION_FILE: &str = "theme.toml";
 
-/// The ways a file's content changes under its name in a watched
-/// directory: an in-place save, an atomic rename onto it, created, deleted,
-/// or moved away. Directories are watched, not files, because an atomic
-/// save replaces the file's inode.
-fn file_mask() -> WatchMask {
-    WatchMask::CLOSE_WRITE
-        | WatchMask::MOVED_TO
-        | WatchMask::MOVED_FROM
-        | WatchMask::CREATE
-        | WatchMask::DELETE
-}
-
 /// What the tasks tell the main loop.
 #[derive(Debug)]
 enum Poke {
-    /// An inotify event: which watch, and the file name it is about.
-    File {
-        wd: WatchDescriptor,
-        mask: EventMask,
-        name: Option<OsString>,
-    },
+    /// An inotify event.
+    File(EventOwned),
     /// The portal's values: first when the listener starts, then after
     /// each `SettingChanged`.
     ///
@@ -82,6 +69,11 @@ pub(crate) fn spawn(o: WatchOptions) -> impl Stream<Item = AppearanceEvent> + Se
     let (out, events) = mpsc::channel(8);
     let mut state = State::new(o.env());
     let inotify = state.watch_files();
+    if let Some(event) = state.reload() {
+        // Changed between the first read and the watches. The channel is
+        // new, so there is room.
+        let _ = out.try_send(event);
+    }
     let portal = o.portal;
     let started = std::thread::Builder::new()
         .name("libmidgard".into())
@@ -172,12 +164,7 @@ async fn read_files(mut stream: inotify::EventStream<[u8; 4096]>, tx: mpsc::Unbo
                 return;
             }
         };
-        let poke = Poke::File {
-            wd: event.wd,
-            mask: event.mask,
-            name: event.name,
-        };
-        if tx.send(poke).is_err() {
+        if tx.send(Poke::File(event)).is_err() {
             return;
         }
     }
@@ -232,30 +219,23 @@ async fn listen_portal(tx: mpsc::UnboundedSender<Poke>) {
     }
 }
 
-/// The active theme's file, when it is a file: the directory watched and
-/// the name followed in it.
-#[derive(Debug)]
-struct ThemeTarget {
-    dir: PathBuf,
-    name: OsString,
-    wd: WatchDescriptor,
-}
-
 #[derive(Debug)]
 struct State {
     env: Env,
     system: SystemAppearance,
-    /// The catalog and selection of the last reload, for following the
-    /// active theme's file.
+    /// The catalog and selection of the last read, for following the
+    /// selected theme's file.
     catalog: Catalog,
     selection: Selection,
     theme: Arc<Theme>,
     /// The last refusal reported, so the same error is not reported again
     /// for every portal change while the file stays broken.
     last_error: Option<String>,
-    watches: Option<Watches>,
-    config: Option<(PathBuf, WatchDescriptor)>,
-    target: Option<ThemeTarget>,
+    /// `None` when files are not watched at all.
+    folders: Option<Folders>,
+    /// The last folder that could not be watched, so that it is reported
+    /// once and not on every reload.
+    unwatched: Option<PathBuf>,
 }
 
 impl State {
@@ -271,69 +251,78 @@ impl State {
             selection,
             theme: Arc::new(loaded.theme),
             last_error: loaded.error.map(|e| e.to_string()),
-            watches: None,
-            config: None,
-            target: None,
+            folders: None,
+            unwatched: None,
         }
     }
 
-    /// Watch the config directory and the active theme's directory. `None`
-    /// (with one stderr line) when there is nothing to watch.
+    /// Turn file watching on. The next [`reload`](State::reload) places the
+    /// watches. `None` (with one stderr line) when there is nothing to watch.
     fn watch_files(&mut self) -> Option<Inotify> {
-        let Some(dir) = self.env.config_dir() else {
+        if self.env.config_dir().is_none() {
             eprintln!("libmidgard: no config directory; file watching is off");
             return None;
-        };
-        let inotify = match Inotify::init() {
-            Ok(inotify) => inotify,
+        }
+        match Inotify::init() {
+            Ok(inotify) => {
+                self.folders = Some(Folders::new(&inotify));
+                Some(inotify)
+            }
             Err(e) => {
                 eprintln!("libmidgard: inotify unavailable ({e}); file watching is off");
-                return None;
-            }
-        };
-        let mut watches = inotify.watches();
-        let mask = file_mask() | WatchMask::DELETE_SELF | WatchMask::MOVE_SELF;
-        match watches.add(&dir, mask) {
-            Ok(wd) => self.config = Some((dir, wd)),
-            Err(e) => {
-                eprintln!(
-                    "libmidgard: cannot watch {} ({e}); file watching is off",
-                    dir.display()
-                );
-                return None;
+                None
             }
         }
-        self.watches = Some(watches);
-        self.retarget();
-        Some(inotify)
     }
 
-    /// Follow the file of the selected theme, if it has one. Built-ins
-    /// need no watch.
-    fn retarget(&mut self) {
-        let want = self
-            .catalog
-            .path(&self.selection.theme)
-            .and_then(|p| Some((p.parent()?.to_path_buf(), p.file_name()?.to_os_string())));
-        let (Some(watches), Some((config_dir, config_wd))) = (&mut self.watches, &self.config)
-        else {
-            return;
-        };
-        match (&mut self.target, want) {
-            (Some(target), Some((dir, name))) if target.dir == dir => target.name = name,
-            (old, want) => {
-                if let Some(old) = old.take() {
-                    if old.wd != *config_wd {
-                        let _ = watches.remove(old.wd);
+    /// The files that decide the theme, whether they exist or not: the
+    /// selection, and every place the selected theme is looked for, up to the
+    /// one it is found in. Built-ins have no file.
+    fn files(&self) -> Vec<PathBuf> {
+        let mut files = Vec::new();
+        files.extend(self.env.config_dir().map(|dir| dir.join(SELECTION_FILE)));
+        let id = self.selection.theme.as_str();
+        if !RESERVED_IDS.contains(&id) {
+            let found = self.catalog.path(id);
+            for dir in self.env.theme_dirs() {
+                let file = dir.join(format!("{id}.toml"));
+                let last = found == Some(file.as_path());
+                files.push(file);
+                if last {
+                    break;
+                }
+            }
+        }
+        // A relative `--config-dir` has no folder above it to wait in.
+        files
+            .into_iter()
+            .map(|file| std::path::absolute(&file).unwrap_or(file))
+            .collect()
+    }
+
+    /// Place the watches, then read the files. Which theme file to follow
+    /// depends on the selection, so when that turns out to be another one,
+    /// place the watches and read again.
+    fn read(&mut self) -> Snapshot {
+        loop {
+            let files = self.files();
+            if let Some(folders) = &mut self.folders {
+                let refused = folders.arm(&files);
+                if let Some((folder, e)) = &refused {
+                    if self.unwatched.as_ref() != Some(folder) {
+                        eprintln!(
+                            "libmidgard: cannot watch {} ({e}); changes in it are not seen",
+                            folder.display()
+                        );
                     }
                 }
-                let Some((dir, name)) = want else { return };
-                let wd = if dir == *config_dir {
-                    Some(config_wd.clone())
-                } else {
-                    watches.add(&dir, file_mask()).ok()
-                };
-                *old = wd.map(|wd| ThemeTarget { dir, name, wd });
+                self.unwatched = refused.map(|(folder, _)| folder);
+            }
+            let snapshot = Snapshot::read(&self.env);
+            self.catalog = snapshot.catalog.clone();
+            self.selection = snapshot.selection.clone();
+            if self.files() == files {
+                return snapshot;
             }
         }
     }
@@ -343,7 +332,7 @@ impl State {
     fn take(&mut self, poke: Poke) -> Option<bool> {
         match poke {
             Poke::Stop => None,
-            Poke::File { wd, mask, name } => Some(self.relevant(&wd, mask, name.as_deref())),
+            Poke::File(event) => Some(self.folders.as_ref().is_some_and(|f| f.concerns(&event))),
             Poke::System(system) => {
                 self.system = system;
                 Some(true)
@@ -351,36 +340,10 @@ impl State {
         }
     }
 
-    fn relevant(&mut self, wd: &WatchDescriptor, mask: EventMask, name: Option<&OsStr>) -> bool {
-        if let Some((dir, config_wd)) = &self.config {
-            if wd == config_wd {
-                if mask.intersects(EventMask::DELETE_SELF | EventMask::MOVE_SELF) {
-                    eprintln!(
-                        "libmidgard: {} is gone; file watching is off until restart",
-                        dir.display()
-                    );
-                    return false;
-                }
-                if name == Some(OsStr::new(SELECTION_FILE)) {
-                    return true;
-                }
-            }
-        }
-        self.target
-            .as_ref()
-            .is_some_and(|t| t.wd == *wd && name == Some(t.name.as_os_str()))
-    }
-
     /// Read the files again and resolve. An event only for a real change or
     /// a new refusal.
     fn reload(&mut self) -> Option<AppearanceEvent> {
-        let snapshot = Snapshot::read(&self.env);
-        self.catalog = snapshot.catalog.clone();
-        self.selection = snapshot.selection.clone();
-        // Follow the selected theme's file even when it is broken, so the
-        // fix is seen.
-        self.retarget();
-        let loaded = snapshot.load(&self.system);
+        let loaded = self.read().load(&self.system);
         match loaded.error {
             Some(error) => {
                 let message = error.to_string();
@@ -446,5 +409,45 @@ mod tests {
         assert_eq!(state.take(Poke::System(system)), Some(true));
         assert!(state.reload().is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The reload that places the first watches reports what changed since
+    /// the first read, when nothing was watched yet.
+    #[test]
+    fn a_folder_made_between_the_first_read_and_the_watches_is_seen() {
+        let dir = std::env::temp_dir().join(format!("libmidgard-between-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let env = Env {
+            midgard_config_dir: Some(dir.clone().into_os_string()),
+            // Not the real system folder.
+            xdg_config_dirs: Some("/nonexistent".into()),
+            ..Env::default()
+        };
+        let mut state = State::new(env);
+        let _inotify = state.watch_files().unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("theme.toml"), "theme = \"classic\"\n").unwrap();
+        match state.reload() {
+            Some(AppearanceEvent::Changed(theme)) => assert_eq!(theme.id, "classic"),
+            event => panic!("expected Changed, got {event:?}"),
+        }
+        assert!(state.reload().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// With a relative path there is no folder above to wait in.
+    #[test]
+    fn a_relative_config_folder_is_followed_from_the_current_one() {
+        let env = Env {
+            midgard_config_dir: Some("missing/midgard".into()),
+            // Not the real system folder.
+            xdg_config_dirs: Some("/nonexistent".into()),
+            ..Env::default()
+        };
+        let here = std::env::current_dir().unwrap();
+        assert_eq!(
+            State::new(env).files(),
+            [here.join("missing/midgard/theme.toml")]
+        );
     }
 }
