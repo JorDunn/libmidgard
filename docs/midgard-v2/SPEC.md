@@ -1283,7 +1283,7 @@ and Qt apps follow it (Q6, decided 2026-12-19, in 2.0 scope).
    file, so editing a theme restyles live. Re-targeted when the selection changes.
    The places searched before that file are followed too, and all of them while the
    selected theme is not found, so a theme file that appears later is picked up.
-   Built-ins need no watch.
+   A theme named by `extends` is followed in the same way. Built-ins need no watch.
 4. **Portal signal** subscription for `SettingChanged`.
 5. **Debounce**: the first relevant event opens a 100 ms window; later events in the
    window are drained; then the selection and theme are re-read once and re-resolved.

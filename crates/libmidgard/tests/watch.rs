@@ -558,3 +558,145 @@ fn a_dropped_watcher_leaves_no_thread_or_descriptor() {
     drop(watchers);
     assert_eq!(none_left(), (0, 0));
 }
+
+/// A complete theme file, to be extended. A child that states only its id
+/// and `extends` takes this name.
+fn parent(id: &str, name: &str) -> String {
+    midgard_theme::INDEX_TOML
+        .replacen("id = \"index\"", &format!("id = \"{id}\""), 1)
+        .replacen("name = \"Index\"", &format!("name = \"{name}\""), 1)
+}
+
+fn child(id: &str, extends: &str) -> String {
+    format!("schema = 2\nid = \"{id}\"\nextends = \"{extends}\"\n")
+}
+
+#[test]
+fn saving_the_theme_that_is_extended_restyles() {
+    let _env = lock();
+    let tmp = Tmp::new("parent-saved");
+    tmp.write("themes/base.toml", &parent("base", "One"));
+    tmp.write("themes/mine.toml", &child("mine", "base"));
+    tmp.write("theme.toml", SELECT_MINE);
+    let rt = runtime();
+    let mut events = watch(tmp.options(false));
+
+    tmp.save_atomic("themes/base.toml", &parent("base", "Two"));
+    expect_theme(&rt, &mut events, "Two");
+    tmp.write("themes/base.toml", &parent("base", "Three"));
+    expect_theme(&rt, &mut events, "Three");
+    // A save that changes nothing emits nothing.
+    tmp.save_atomic("themes/base.toml", &parent("base", "Three"));
+    expect_quiet(&rt, &mut events);
+}
+
+/// `extends` is one level only, so a theme two levels down is refused. The
+/// files of the whole chain are followed, and mending it restyles.
+#[test]
+fn a_chain_of_extended_themes_is_followed_until_it_loads() {
+    let _env = lock();
+    let tmp = Tmp::new("parent-chain");
+    tmp.write("themes/base.toml", &parent("base", "Base"));
+    tmp.write("themes/middle.toml", &child("middle", "base"));
+    tmp.write("themes/mine.toml", &child("mine", "middle"));
+    tmp.write("theme.toml", SELECT_MINE);
+    let rt = runtime();
+    let mut events = watch(tmp.options(false));
+
+    tmp.save_atomic("themes/base.toml", &parent("base", "Base again"));
+    expect_quiet(&rt, &mut events);
+    tmp.save_atomic("themes/middle.toml", &parent("middle", "Middle"));
+    expect_theme(&rt, &mut events, "Middle");
+    tmp.save_atomic("themes/middle.toml", &parent("middle", "Middle again"));
+    expect_theme(&rt, &mut events, "Middle again");
+}
+
+#[test]
+fn a_theme_that_starts_to_extend_another_follows_the_new_parent() {
+    let _env = lock();
+    let tmp = Tmp::new("parent-switched");
+    tmp.write("themes/old.toml", &parent("old", "Old"));
+    tmp.write("themes/new.toml", &parent("new", "New"));
+    tmp.write("themes/mine.toml", &child("mine", "old"));
+    tmp.write("theme.toml", SELECT_MINE);
+    let rt = runtime();
+    let mut events = watch(tmp.options(false));
+
+    tmp.save_atomic("themes/mine.toml", &child("mine", "new"));
+    expect_theme(&rt, &mut events, "New");
+    tmp.save_atomic("themes/new.toml", &parent("new", "Newer"));
+    expect_theme(&rt, &mut events, "Newer");
+    tmp.save_atomic("themes/old.toml", &parent("old", "Ignored"));
+    expect_quiet(&rt, &mut events);
+}
+
+#[test]
+fn an_extended_theme_that_appears_later_is_picked_up() {
+    let _env = lock();
+    let tmp = Tmp::new("parent-later");
+    tmp.write("themes/mine.toml", &child("mine", "base"));
+    tmp.write("theme.toml", SELECT_MINE);
+    let rt = runtime();
+    let mut events = watch(tmp.options(false));
+
+    tmp.save_atomic("themes/base.toml", &parent("base", "Late"));
+    expect_theme(&rt, &mut events, "Late");
+    tmp.save_atomic("themes/base.toml", &parent("base", "Later"));
+    expect_theme(&rt, &mut events, "Later");
+}
+
+#[test]
+fn an_extended_theme_in_a_data_folder_that_appears_later_is_followed() {
+    let _env = lock();
+    let tmp = Tmp::new("parent-data");
+    let _outside = Outside;
+    let themes = outside().join("data/midgard/themes");
+    tmp.write("themes/mine.toml", &child("mine", "base"));
+    tmp.write("theme.toml", SELECT_MINE);
+    let rt = runtime();
+    let mut events = watch(tmp.options(false));
+
+    std::fs::create_dir_all(&themes).unwrap();
+    std::fs::write(themes.join("base.toml"), parent("base", "Data")).unwrap();
+    expect_theme(&rt, &mut events, "Data");
+    std::fs::write(themes.join("base.toml"), parent("base", "Edited")).unwrap();
+    expect_theme(&rt, &mut events, "Edited");
+}
+
+#[test]
+fn a_broken_extended_theme_is_rejected_and_repairing_it_restyles() {
+    let _env = lock();
+    let tmp = Tmp::new("parent-broken");
+    tmp.write("themes/base.toml", &parent("base", "Sound"));
+    tmp.write("themes/mine.toml", &child("mine", "base"));
+    tmp.write("theme.toml", SELECT_MINE);
+    let rt = runtime();
+    let mut events = watch(tmp.options(false));
+
+    tmp.save_atomic("themes/base.toml", "schema = [");
+    expect_rejected(&rt, &mut events);
+    expect_quiet(&rt, &mut events);
+    tmp.save_atomic("themes/base.toml", &parent("base", "Mended"));
+    expect_theme(&rt, &mut events, "Mended");
+}
+
+#[test]
+fn themes_that_extend_in_a_circle_are_followed_until_one_is_mended() {
+    let _env = lock();
+    let tmp = Tmp::new("parent-circle");
+    tmp.write("themes/mine.toml", &child("mine", "mine"));
+    tmp.write("themes/a.toml", &child("a", "b"));
+    tmp.write("themes/b.toml", &child("b", "c"));
+    tmp.write("themes/c.toml", &child("c", "a"));
+    tmp.write("theme.toml", SELECT_MINE);
+    let rt = runtime();
+    let mut events = watch(tmp.options(false));
+
+    // Itself.
+    tmp.save_atomic("themes/mine.toml", &child("mine", "a"));
+    expect_rejected(&rt, &mut events);
+    expect_quiet(&rt, &mut events);
+    // A loop further up.
+    tmp.save_atomic("themes/a.toml", &parent("a", "Out of the loop"));
+    expect_theme(&rt, &mut events, "Out of the loop");
+}
