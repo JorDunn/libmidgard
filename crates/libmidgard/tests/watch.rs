@@ -18,7 +18,21 @@ use midgard_theme::Mode;
 static ENV: Mutex<()> = Mutex::new(());
 
 fn lock() -> MutexGuard<'static, ()> {
-    ENV.lock().unwrap_or_else(|e| e.into_inner())
+    let guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    // Keep the tests away from the real home and system folders.
+    let root = outside();
+    std::env::set_var("HOME", root.join("home"));
+    std::env::set_var("XDG_CONFIG_HOME", root.join("config"));
+    std::env::set_var("XDG_CONFIG_DIRS", root.join("etc"));
+    std::env::set_var("XDG_DATA_HOME", root.join("data"));
+    std::env::set_var("XDG_DATA_DIRS", root.join("share"));
+    guard
+}
+
+/// Where the XDG variables point during a test. A test that makes it also
+/// removes it.
+fn outside() -> PathBuf {
+    std::env::temp_dir().join(format!("libmidgard-outside-{}", std::process::id()))
 }
 
 /// How long a test waits for an event it expects.
@@ -305,4 +319,242 @@ fn current_reports_a_broken_selection_with_the_fallback() {
     let loaded = current(&tmp.options(false));
     assert!(loaded.error.is_some());
     assert_eq!(loaded.theme.id, "index");
+}
+
+/// Wait until the theme called `name` arrives. Under load the watcher may
+/// read between two steps of a test and report that state first.
+#[track_caller]
+fn expect_theme<S>(rt: &tokio::runtime::Runtime, s: &mut S, name: &str)
+where
+    S: Stream<Item = AppearanceEvent> + Unpin,
+{
+    let mut last = None;
+    while let Some(event) = next_within(rt, s, EXPECT) {
+        if matches!(&event, AppearanceEvent::Changed(theme) if theme.name == name) {
+            return;
+        }
+        last = Some(event);
+    }
+    panic!("expected the theme {name}, last got {last:?}");
+}
+
+/// Options for a config folder at `rel`, which the test makes itself.
+fn options_at(tmp: &Tmp, rel: &str) -> WatchOptions {
+    WatchOptions {
+        config_dir: Some(tmp.0.join(rel)),
+        portal: false,
+    }
+}
+
+/// Make the folder of `rel`, and at once write the file in it.
+fn make(tmp: &Tmp, rel: &str, text: &str) {
+    std::fs::create_dir_all(tmp.0.join(rel).parent().unwrap()).unwrap();
+    tmp.write(rel, text);
+}
+
+/// Index in the mode that the empty selection does not give. With no portal
+/// `auto` is the theme's own default, so read it instead of assuming it.
+fn other_mode(options: &WatchOptions) -> (Mode, &'static str) {
+    match current(options).theme.mode {
+        Mode::Light => (Mode::Dark, DARK),
+        Mode::Dark => (Mode::Light, LIGHT),
+    }
+}
+
+const CLASSIC: &str = "schema = 2\ntheme = \"classic\"\nmode = \"light\"\n";
+
+#[test]
+fn a_config_folder_made_after_the_start_is_followed() {
+    let _env = lock();
+    let tmp = Tmp::new("missing");
+    let options = options_at(&tmp, "midgard");
+    let (mode, text) = other_mode(&options);
+    let rt = runtime();
+    let mut events = watch(options);
+
+    make(&tmp, "midgard/theme.toml", text);
+    assert_eq!(expect_changed(&rt, &mut events).mode, mode);
+    // The folder itself is watched from now on.
+    tmp.save_atomic("midgard/theme.toml", CLASSIC);
+    expect_theme(&rt, &mut events, "Classic");
+    expect_quiet(&rt, &mut events);
+}
+
+#[test]
+fn several_missing_folders_made_at_once_are_followed() {
+    let _env = lock();
+    let tmp = Tmp::new("missing-many");
+    let rt = runtime();
+    let mut events = watch(options_at(&tmp, "home/.config/midgard"));
+
+    make(&tmp, "home/.config/midgard/theme.toml", CLASSIC);
+    expect_theme(&rt, &mut events, "Classic");
+    tmp.save_atomic("home/.config/midgard/theme.toml", DARK);
+    expect_theme(&rt, &mut events, "Index");
+}
+
+#[test]
+fn missing_folders_made_one_at_a_time_change_nothing_until_the_file_is_there() {
+    let _env = lock();
+    let tmp = Tmp::new("missing-steps");
+    let rt = runtime();
+    let mut events = watch(options_at(&tmp, "home/.config/midgard"));
+
+    for dir in ["home", "home/.config", "home/.config/midgard"] {
+        std::fs::create_dir(tmp.0.join(dir)).unwrap();
+        expect_quiet(&rt, &mut events);
+    }
+    tmp.write("home/.config/midgard/theme.toml", CLASSIC);
+    expect_theme(&rt, &mut events, "Classic");
+}
+
+/// The folder's own event opens the debounce window, and the watch moves into
+/// the folder at its end. Write the file at moments all around that one.
+#[test]
+fn a_file_written_while_the_watch_moves_into_a_new_folder_is_not_missed() {
+    let _env = lock();
+    let rt = runtime();
+    for delay in (90..=115).step_by(1) {
+        let tmp = Tmp::new("missing-race");
+        let mut events = watch(options_at(&tmp, "a/midgard"));
+        std::fs::create_dir_all(tmp.0.join("a/midgard")).unwrap();
+        std::thread::sleep(Duration::from_millis(delay));
+        tmp.save_atomic("a/midgard/theme.toml", CLASSIC);
+        expect_theme(&rt, &mut events, "Classic");
+    }
+}
+
+#[test]
+fn a_config_folder_deleted_and_made_again_is_followed() {
+    let _env = lock();
+    let tmp = Tmp::new("remade");
+    make(&tmp, "home/midgard/theme.toml", CLASSIC);
+    let rt = runtime();
+    let mut events = watch(options_at(&tmp, "home/midgard"));
+
+    // Gone for a while, with the folder above it.
+    std::fs::remove_dir_all(tmp.0.join("home")).unwrap();
+    expect_theme(&rt, &mut events, "Index");
+    make(&tmp, "home/midgard/theme.toml", CLASSIC);
+    expect_theme(&rt, &mut events, "Classic");
+
+    // Made again at once, so that the watcher sees only the new folder.
+    std::fs::remove_dir_all(tmp.0.join("home/midgard")).unwrap();
+    make(&tmp, "home/midgard/theme.toml", DARK);
+    expect_theme(&rt, &mut events, "Index");
+    tmp.save_atomic("home/midgard/theme.toml", CLASSIC);
+    expect_theme(&rt, &mut events, "Classic");
+}
+
+/// The kernel reports a deleted folder on the folder's own watch only when
+/// nothing uses it any more, and a shell may still be in it. The folder is
+/// empty, so no deleted file gives the change away either.
+#[test]
+fn a_deleted_config_folder_that_is_still_in_use_is_followed_when_made_again() {
+    let _env = lock();
+    let tmp = Tmp::new("remade-in-use");
+    let folder = tmp.0.join("midgard");
+    std::fs::create_dir(&folder).unwrap();
+    let rt = runtime();
+    let mut events = watch(options_at(&tmp, "midgard"));
+
+    let _in_use = std::fs::File::open(&folder).unwrap();
+    std::fs::remove_dir(&folder).unwrap();
+    make(&tmp, "midgard/theme.toml", CLASSIC);
+    expect_theme(&rt, &mut events, "Classic");
+}
+
+const MINE: &str = "schema = 2\nid = \"mine\"\nextends = \"index\"\nname = \"Mine\"\n";
+const SELECT_MINE: &str = "theme = \"mine\"\nmode = \"light\"\n";
+
+fn expect_rejected<S>(rt: &tokio::runtime::Runtime, s: &mut S)
+where
+    S: Stream<Item = AppearanceEvent> + Unpin,
+{
+    match next_within(rt, s, EXPECT) {
+        Some(AppearanceEvent::Rejected { .. }) => {}
+        other => panic!("expected Rejected, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_selected_theme_that_appears_later_is_picked_up() {
+    let _env = lock();
+    let tmp = Tmp::new("theme-later");
+    let rt = runtime();
+    let mut events = watch(options_at(&tmp, "midgard"));
+
+    make(&tmp, "midgard/theme.toml", SELECT_MINE);
+    expect_rejected(&rt, &mut events);
+    make(&tmp, "midgard/themes/mine.toml", MINE);
+    expect_theme(&rt, &mut events, "Mine");
+}
+
+/// Removes [`outside`] at the end of a test.
+struct Outside;
+
+impl Drop for Outside {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(outside());
+    }
+}
+
+#[test]
+fn a_theme_in_the_data_folder_is_followed() {
+    let _env = lock();
+    let tmp = Tmp::new("data-theme");
+    let _outside = Outside;
+    let themes = outside().join("data/midgard/themes");
+    tmp.write("theme.toml", DARK);
+    let rt = runtime();
+    let mut events = watch(tmp.options(false));
+
+    tmp.save_atomic("theme.toml", SELECT_MINE);
+    expect_rejected(&rt, &mut events);
+    std::fs::create_dir_all(&themes).unwrap();
+    std::fs::write(themes.join("mine.toml"), MINE).unwrap();
+    expect_theme(&rt, &mut events, "Mine");
+    std::fs::write(themes.join("mine.toml"), MINE.replace("Mine", "Edited")).unwrap();
+    expect_theme(&rt, &mut events, "Edited");
+}
+
+/// Watcher threads and inotify descriptors of this process.
+fn in_use() -> (usize, usize) {
+    let threads = std::fs::read_dir("/proc/self/task")
+        .unwrap()
+        .flatten()
+        .filter(|t| {
+            std::fs::read_to_string(t.path().join("comm")).is_ok_and(|n| n.trim() == "libmidgard")
+        })
+        .count();
+    let descriptors = std::fs::read_dir("/proc/self/fd")
+        .unwrap()
+        .flatten()
+        .filter(|fd| {
+            std::fs::read_link(fd.path()).is_ok_and(|to| to.to_string_lossy().contains("inotify"))
+        })
+        .count();
+    (threads, descriptors)
+}
+
+#[test]
+fn a_dropped_watcher_leaves_no_thread_or_descriptor() {
+    let _env = lock();
+    let tmp = Tmp::new("dropped");
+    // Watchers of earlier tests may still be ending.
+    let none_left = || {
+        let end = Instant::now() + EXPECT;
+        while in_use() != (0, 0) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        in_use()
+    };
+    assert_eq!(none_left(), (0, 0));
+    let watchers: Vec<_> = (0..5)
+        .map(|_| watch(options_at(&tmp, "a/midgard")))
+        .collect();
+    assert_eq!(in_use().1, 5);
+    make(&tmp, "a/midgard/theme.toml", CLASSIC);
+    drop(watchers);
+    assert_eq!(none_left(), (0, 0));
 }
