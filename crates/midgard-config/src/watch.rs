@@ -6,13 +6,19 @@
 //! (folders may have come or gone) and reads the file. The order matters: a
 //! change made after the watches are placed gives an event, and one made
 //! before is in the file that is read.
+//!
+//! A program that saves in place empties the file and then writes it. Emptying
+//! gives no event, so a read can find half a save and no sign of it. A read
+//! that may be one is not reported. The watcher waits for the end of the save,
+//! which does give an event, and reads again. If the file stays as it is, it
+//! was no half save, and it is reported after all. See [`Read::doubt`].
 
 use std::future::{poll_fn, Future};
 use std::io::{self, ErrorKind};
 use std::pin::pin;
 use std::sync::Arc;
 use std::task::Poll;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use inotify::Inotify;
 use serde::de::DeserializeOwned;
@@ -29,6 +35,10 @@ use folders::Folders;
 /// One save causes several file events. Those that arrive this soon after the
 /// first are answered with one read. The same time as `midgard::live`.
 const DEBOUNCE: Duration = Duration::from_millis(100);
+
+/// How long an empty or broken file must stay as it is before the app hears
+/// of it. Until then it may be a save in place that is only half done.
+const HALF_SAVED: Duration = Duration::from_millis(500);
 
 /// What a [`Watcher`] tells a running app.
 #[derive(Debug, Clone)]
@@ -78,6 +88,9 @@ impl Config {
     /// happens in the folder, or, while the folder is missing, in the nearest
     /// one above it that exists. System files are followed in the same way.
     ///
+    /// An empty or broken file may be a save that is only half done, so it is
+    /// reported about half a second later than other changes.
+    ///
     /// If following cannot start, the first event is a
     /// [`ConfigError::Watch`] and the watcher ends.
     ///
@@ -89,6 +102,13 @@ impl Config {
     ///   reported only when no other folder is left to watch.
     /// - inotify does not see changes that another machine makes on a network
     ///   file system.
+    /// - A program that saves in place and stops in the middle cannot be told
+    ///   from one that is done. If the file is empty or broken for more than
+    ///   half a second, the app gets the defaults or the error, and the new
+    ///   settings when the save ends. If what is written so far is valid, a
+    ///   tenth of a second is enough. A save that first deletes the file gets
+    ///   no extra time either. Saving by renaming a finished file into place
+    ///   has none of these problems.
     ///
     /// # In an iced app
     ///
@@ -192,19 +212,43 @@ where
     T: DeserializeOwned + Default + PartialEq + Clone,
 {
     let mut inotify = AsyncFd::with_interest(inotify, Interest::READABLE)?;
+    // For a read in doubt: since when, and how long no event has come.
+    let mut doubted: Option<Instant> = None;
+    let mut still = Duration::ZERO;
     loop {
         // The first read, before any event, finds a change made between
         // `load` and `watch`.
-        if let Some(event) = follower.reload() {
-            if out.send(event).await.is_err() {
-                return Ok(());
+        let read = follower.read();
+        let since = *doubted.get_or_insert_with(Instant::now);
+        let doubt = read.doubt(still, since.elapsed());
+        if doubt.is_zero() {
+            doubted = None;
+            if let Some(event) = follower.news(read.found) {
+                if out.send(event).await.is_err() {
+                    return Ok(());
+                }
+            }
+            change(&mut inotify, &folders).await?;
+        } else {
+            match tokio::time::timeout(doubt, change(&mut inotify, &folders)).await {
+                Ok(changed) => changed?,
+                Err(_no_event) => {
+                    still += doubt;
+                    continue;
+                }
             }
         }
-        while !concerned(&mut inotify, &folders).await? {}
+        still = Duration::ZERO;
         tokio::time::sleep(DEBOUNCE).await;
         drain(inotify.get_mut())?;
         folders.arm()?;
     }
+}
+
+/// Wait for a change to the file.
+async fn change(inotify: &mut AsyncFd<Inotify>, folders: &Folders) -> io::Result<()> {
+    while !concerned(inotify, folders).await? {}
+    Ok(())
 }
 
 /// Room for many events: one is 16 bytes and a file name.
@@ -238,12 +282,49 @@ fn drain(inotify: &mut Inotify) -> io::Result<()> {
     }
 }
 
+/// One look at the file.
+struct Read<T> {
+    found: Loaded<T>,
+    /// The file has no content.
+    empty: bool,
+    /// How long before the read the file was last changed.
+    age: Duration,
+}
+
+impl<T> Read<T> {
+    /// How long to wait for an event before this read is believed. Zero: it
+    /// is believed now.
+    ///
+    /// `still` is how long no event has come, and `doubted` how long ago the
+    /// first read in doubt was.
+    ///
+    /// Half a save is mostly an empty file, or one that is cut off and does
+    /// not parse. It can also be valid, with the app's table still to come;
+    /// then only the time of the last change gives it away. After an ordinary
+    /// save the debounce has already waited that out.
+    fn doubt(&self, still: Duration, doubted: Duration) -> Duration {
+        let (needed, quiet) = if self.empty || self.found.error.is_some() {
+            (HALF_SAVED, still)
+        } else {
+            (DEBOUNCE, self.age)
+        };
+        // Saves that never pause must not hold the news back for ever.
+        let limit = needed * 2;
+        needed
+            .saturating_sub(quiet)
+            .min(limit.saturating_sub(doubted))
+    }
+}
+
 /// What the app was last told.
 struct Follower<T> {
     config: Config,
     table: String,
     settings: T,
     error: Option<String>,
+    /// Lets a test change the file at an exact moment around a read.
+    #[cfg(test)]
+    hook: Option<tests::Hook>,
 }
 
 impl<T> Follower<T>
@@ -256,12 +337,39 @@ where
             table: table.into(),
             settings: loaded.settings.clone(),
             error: loaded.error.as_ref().map(ToString::to_string),
+            #[cfg(test)]
+            hook: None,
         }
     }
 
-    /// Read the file again. An event only for news.
-    fn reload(&mut self) -> Option<Event<T>> {
-        let Loaded { settings, error } = self.config.load::<T>(&self.table);
+    /// Read the file again.
+    fn read(&mut self) -> Read<T> {
+        #[cfg(test)]
+        self.call_hook(tests::Moment::BeforeRead);
+        let found = self.config.load(&self.table);
+        // After the content, so that a save that starts in between shows.
+        let file = self
+            .config
+            .files
+            .iter()
+            .find_map(|file| std::fs::metadata(file).ok());
+        // A time in the future says nothing, so it raises no doubt.
+        let age = file
+            .as_ref()
+            .and_then(|file| file.modified().ok()?.elapsed().ok())
+            .unwrap_or(DEBOUNCE);
+        #[cfg(test)]
+        self.call_hook(tests::Moment::AfterRead);
+        Read {
+            found,
+            empty: file.is_some_and(|file| file.len() == 0),
+            age,
+        }
+    }
+
+    /// Take over what was found. An event only for news.
+    fn news(&mut self, found: Loaded<T>) -> Option<Event<T>> {
+        let Loaded { settings, error } = found;
         let text = error.as_ref().map(ToString::to_string);
         let known = text == self.error;
         self.error = text;

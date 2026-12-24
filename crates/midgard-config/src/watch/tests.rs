@@ -1,5 +1,7 @@
+use std::fs::File;
+use std::io::Write;
 use std::os::unix::fs::symlink;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::*;
 use crate::testing::{panel, Panel, Tmp};
@@ -14,6 +16,36 @@ const EXPECT: Duration = Duration::from_secs(5);
 /// How long a test listens to prove that no event comes: past the debounce.
 const QUIET: Duration = Duration::from_millis(300);
 
+/// A moment around one read of the file, on the watcher's own thread.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Moment {
+    BeforeRead,
+    AfterRead,
+}
+
+/// Called at each moment, with the number of the read, from 1.
+pub(super) struct Hook {
+    reads: usize,
+    call: Box<dyn FnMut(usize, Moment) + Send>,
+}
+
+impl<T> Follower<T>
+where
+    T: DeserializeOwned + Default + PartialEq + Clone,
+{
+    pub(super) fn call_hook(&mut self, moment: Moment) {
+        if let Some(hook) = &mut self.hook {
+            hook.reads += usize::from(moment == Moment::BeforeRead);
+            (hook.call)(hook.reads, moment);
+        }
+    }
+
+    fn reload(&mut self) -> Option<Event<T>> {
+        let read = self.read();
+        self.news(read.found)
+    }
+}
+
 /// A running app: its watcher, and a runtime to wait on it.
 struct App {
     watcher: Watcher<Panel>,
@@ -27,8 +59,28 @@ impl App {
     }
 
     fn start_from(config: &Config, loaded: &Loaded<Panel>) -> App {
+        App::with(config.watch("panel", loaded))
+    }
+
+    /// Start with `call` run around every read.
+    fn start_hooked(
+        config: &Config,
+        loaded: &Loaded<Panel>,
+        call: impl FnMut(usize, Moment) + Send + 'static,
+    ) -> App {
+        let (out, events) = mpsc::channel(8);
+        let mut follower = Follower::new(config, "panel", loaded);
+        follower.hook = Some(Hook {
+            reads: 0,
+            call: Box::new(call),
+        });
+        start(config, follower, out).unwrap();
+        App::with(Watcher { events })
+    }
+
+    fn with(watcher: Watcher<Panel>) -> App {
         App {
-            watcher: config.watch("panel", loaded),
+            watcher,
             rt: tokio::runtime::Builder::new_current_thread()
                 .enable_time()
                 .build()
@@ -354,4 +406,204 @@ fn a_watcher_that_cannot_start_says_so_and_ends() {
         "{event:?}"
     );
     assert!(app.rt.block_on(app.watcher.next()).is_none());
+}
+
+// A file that is read while it is being saved in place.
+
+/// Empties `file` just before read number `read`, writes `half` at once, and
+/// the rest of `text` just after that read. So the read always finds `half`.
+fn half_saved_at(
+    read: usize,
+    file: std::path::PathBuf,
+    half: &'static str,
+    text: &'static str,
+) -> impl FnMut(usize, Moment) + Send + 'static {
+    let rest = text.strip_prefix(half).unwrap();
+    let mut open = None;
+    move |n, moment| match moment {
+        Moment::BeforeRead if n == read => {
+            let mut writer = File::create(&file).unwrap();
+            writer.write_all(half.as_bytes()).unwrap();
+            open = Some(writer);
+        }
+        Moment::AfterRead => {
+            if let Some(mut writer) = open.take() {
+                writer.write_all(rest.as_bytes()).unwrap();
+            }
+        }
+        Moment::BeforeRead => {}
+    }
+}
+
+/// What a read can find: nothing yet, a line cut short, or valid TOML that
+/// ends before the app's table.
+const HALVES: [(&str, &str); 3] = [
+    ("", LEFT),
+    ("[panel]\nposition = \"le", LEFT),
+    ("# Mine\n", "# Mine\n[panel]\nposition = \"left\"\n"),
+];
+
+#[test]
+fn a_save_caught_halfway_by_the_first_read_gives_one_event() {
+    for (half, text) in HALVES {
+        let tmp = Tmp::new();
+        tmp.write(USER, BOTTOM);
+        let config = Config::from_env(&tmp.env());
+        let hook = half_saved_at(1, tmp.path(USER), half, text);
+        let mut app = App::start_hooked(&config, &config.load("panel"), hook);
+        app.expect_change(&panel("left"));
+        app.expect_quiet();
+    }
+}
+
+#[test]
+fn a_save_caught_halfway_by_a_later_read_gives_one_event() {
+    for (half, text) in HALVES {
+        let tmp = Tmp::new();
+        // The user's file is a link, and the save goes through it.
+        tmp.write("dotfiles/midgard.toml", BOTTOM);
+        std::fs::create_dir_all(tmp.path("home/.config/midgard")).unwrap();
+        symlink(tmp.path("dotfiles/midgard.toml"), tmp.path(USER)).unwrap();
+        let config = Config::from_env(&tmp.env());
+        let mut half_saved = half_saved_at(2, tmp.path(USER), half, text);
+        let file = tmp.path(USER);
+        let hook = move |read, moment| {
+            half_saved(read, moment);
+            if (read, moment) == (1, Moment::AfterRead) {
+                // Makes the watcher read again, just as the next save starts.
+                std::fs::write(&file, BOTTOM.replace("bottom", "right")).unwrap();
+            }
+        };
+        let mut app = App::start_hooked(&config, &config.load("panel"), hook);
+        app.expect_change(&panel("left"));
+        app.expect_quiet();
+    }
+}
+
+#[test]
+fn a_system_file_caught_halfway_gives_one_event() {
+    let tmp = Tmp::new();
+    tmp.write(SYSTEM, BOTTOM);
+    let config = Config::system_from_env(&tmp.env());
+    let hook = half_saved_at(1, tmp.path(SYSTEM), "", LEFT);
+    let mut app = App::start_hooked(&config, &config.load("panel"), hook);
+    app.expect_change(&panel("left"));
+    app.expect_quiet();
+}
+
+#[test]
+fn a_writer_that_pauses_after_emptying_the_file_gives_one_event() {
+    let tmp = Tmp::new();
+    tmp.write(USER, BOTTOM);
+    let config = Config::from_env(&tmp.env());
+    let loaded = config.load("panel");
+    let mut writer = File::create(tmp.path(USER)).unwrap();
+    let (seen, first_read) = std::sync::mpsc::channel();
+    let mut app = App::start_hooked(&config, &loaded, move |read, moment| {
+        if (read, moment) == (1, Moment::AfterRead) {
+            seen.send(()).unwrap();
+        }
+    });
+    first_read.recv().unwrap();
+    let pause = app.wait(HALF_SAVED / 3);
+    assert!(pause.is_none(), "{pause:?}");
+    writer.write_all(LEFT.as_bytes()).unwrap();
+    drop(writer);
+    app.expect_change(&panel("left"));
+    app.expect_quiet();
+}
+
+/// "Within about a second", with room for a busy machine.
+const SOON: Duration = Duration::from_millis(1500);
+
+#[test]
+fn a_file_that_stays_empty_gives_the_defaults() {
+    let tmp = Tmp::new();
+    tmp.write(USER, BOTTOM);
+    let mut app = App::start(&tmp);
+    let saved = Instant::now();
+    tmp.write(USER, "");
+    app.expect_change(&Panel::default());
+    assert!(saved.elapsed() < SOON, "{:?}", saved.elapsed());
+    app.expect_quiet();
+}
+
+#[test]
+fn a_file_that_stays_broken_gives_its_error() {
+    let tmp = Tmp::new();
+    tmp.write(USER, BOTTOM);
+    let mut app = App::start(&tmp);
+    let saved = Instant::now();
+    tmp.write(USER, "[panel]\nposition = \n");
+    let event = app.wait(EXPECT);
+    assert!(
+        matches!(
+            event,
+            Some(Event::Error(ConfigError::Syntax { line: 2, .. }))
+        ),
+        "{event:?}"
+    );
+    assert!(saved.elapsed() < SOON, "{:?}", saved.elapsed());
+    app.expect_quiet();
+}
+
+#[test]
+fn nothing_is_read_while_the_file_is_quiet() {
+    // Also for a file that is empty or broken, and so was looked at twice.
+    for text in [LEFT, "", "[panel\n"] {
+        let tmp = Tmp::new();
+        tmp.write(USER, BOTTOM);
+        let config = Config::from_env(&tmp.env());
+        let loaded = config.load("panel");
+        tmp.write(USER, text);
+        let (seen, reads) = std::sync::mpsc::channel();
+        let mut app = App::start_hooked(&config, &loaded, move |read, _| {
+            let _ = seen.send(read);
+        });
+        assert!(app.wait(EXPECT).is_some());
+        while reads.try_recv().is_ok() {}
+        let after = reads.recv_timeout(HALF_SAVED * 2);
+        assert!(after.is_err(), "read number {after:?}");
+    }
+}
+
+#[test]
+fn saves_that_never_pause_do_not_hold_the_news_back() {
+    // Each read finds a file that was changed a moment ago: good, or empty.
+    for text in [LEFT, ""] {
+        let tmp = Tmp::new();
+        tmp.write(USER, BOTTOM);
+        let config = Config::from_env(&tmp.env());
+        let loaded = config.load("panel");
+        let file = tmp.path(USER);
+        // A save before every read and one after it, so that there is always
+        // an event waiting.
+        let mut app = App::start_hooked(&config, &loaded, move |_, _| {
+            std::fs::write(&file, text).unwrap();
+        });
+        let started = Instant::now();
+        assert!(app.wait(EXPECT).is_some());
+        assert!(started.elapsed() < SOON, "{:?}", started.elapsed());
+    }
+}
+
+#[test]
+fn an_ordinary_save_is_believed_at_the_first_read() {
+    let tmp = Tmp::new();
+    tmp.write(USER, BOTTOM);
+    let config = Config::from_env(&tmp.env());
+    let loaded = config.load("panel");
+    let (seen, reads) = std::sync::mpsc::channel();
+    // Let the file get old enough for the first read to be believed too.
+    std::thread::sleep(DEBOUNCE);
+    let file = tmp.path(USER);
+    let mut app = App::start_hooked(&config, &loaded, move |read, moment| {
+        if (read, moment) == (1, Moment::AfterRead) {
+            std::fs::write(&file, LEFT).unwrap();
+        }
+        seen.send(read).unwrap();
+    });
+    app.expect_change(&panel("left"));
+    app.expect_quiet();
+    assert_eq!(reads.try_iter().max(), Some(2));
 }
