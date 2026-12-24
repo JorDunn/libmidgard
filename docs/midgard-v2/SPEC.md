@@ -1273,7 +1273,7 @@ and Qt apps follow it (Q6, decided 2026-12-19, in 2.0 scope).
 
 ### 5.3 The watcher
 
-`saola_appearance::watch(options) -> impl Stream<Item = AppearanceEvent>`:
+`midgard::live::watch(options) -> impl Stream<Item = AppearanceEvent>`:
 
 1. Resolve `<config>` with `midgard_theme::paths::config_dir()`.
 2. **inotify on `<config>/`** (the directory, not the file: atomic saves replace the
@@ -1281,17 +1281,29 @@ and Qt apps follow it (Q6, decided 2026-12-19, in 2.0 scope).
    `MOVED_TO`, `CREATE`, `DELETE` on `theme.toml`.
 3. **inotify on the active theme file's directory** when the active theme is a user
    file, so editing a theme restyles live. Re-targeted when the selection changes.
+   The places searched before that file are followed too, and all of them while the
+   selected theme is not found, so a theme file that appears later is picked up.
    Built-ins need no watch.
 4. **Portal signal** subscription for `SettingChanged`.
 5. **Debounce**: the first relevant event opens a 100 ms window; later events in the
    window are drained; then the selection and theme are re-read once and re-resolved.
 6. **Emit only on change**: the resolved `Theme` is compared with the last one
    (`PartialEq`) and nothing is emitted for a no-op save.
-7. **Absent services**: no config directory → file watching is off and a single
-   stderr line says so (the panel's rule); no session bus or no portal → mode falls
-   back as in 5.2 and the stream carries on with file events only. Nothing here polls.
+7. **Absent services**: a config directory that does not exist yet, or is deleted
+   while the app runs → inotify waits on the nearest directory above it that exists,
+   and the watch moves back when the directory is made. After every burst of events the
+   watches are placed again before the files are read, so a file written in between is
+   not missed. Theme directories work the same way. No config directory can be named
+   (no `HOME`), or inotify is unavailable → file watching is off and a single stderr
+   line says so (the panel's rule); no session bus or no portal → mode falls back as in
+   5.2 and the stream carries on with file events only. Nothing here polls.
+   Not noticed: a directory further up than the config directory's parent that is moved
+   or relinked while the config directory exists; a relink of the config directory's
+   parent when that is a symbolic link (a `~/.config` that points elsewhere); a
+   directory the user may not list; and changes another machine makes on a network
+   file system.
 
-For start-up, `saola_appearance::current(options) -> Loaded` does the same reads
+For start-up, `midgard::live::current(options) -> Loaded` does the same reads
 synchronously (blocking zbus with a 250 ms timeout), so an app's first frame already
 has the right theme and mode. No flash of the default theme.
 
@@ -1370,7 +1382,7 @@ pub struct Loaded { pub theme: Theme, pub error: Option<ThemeError>, pub warning
 `load` never fails: on any error it returns Index in the effective mode plus the
 error, so a broken user theme cannot leave an app unstyled.
 
-In `saola-appearance`:
+In `midgard::live`:
 
 ```rust
 pub struct WatchOptions { pub config_dir: Option<PathBuf>, pub portal: bool }
@@ -1386,7 +1398,7 @@ In `libmidgard` with feature `live`:
 
 ```rust
 pub mod live {
-    pub fn initial() -> Arc<Theme>;                          // wraps saola_appearance::current
+    pub fn initial() -> Arc<Theme>;                          // wraps midgard::live::current
     pub fn subscription() -> iced::Subscription<AppearanceEvent>;
 }
 ```
@@ -1429,7 +1441,7 @@ The changeset is one entry: key `/org/gnome/desktop/interface/color-scheme`, val
 `Just(<'prefer-dark'>)` (GSettings stores an enum as its nick string). T21 checks the
 encoding against dconf's own `dconf_changeset_serialise` before relying on it.
 
-**API** (in `saola-appearance`, module `system`):
+**API** (in `midgard::live::system`):
 
 ```rust
 pub enum SystemScheme { Default, PreferDark, PreferLight }
@@ -1629,8 +1641,9 @@ mode.
 ### 7.3 Reaching 2.0.0
 
 release-plz on its own cannot produce 2.0.0: pre-1.0 a breaking change bumps the
-minor. The exact steps are in `docs/DISPATCH.md`, "The 2.0 release". In short, checked
-on a scratch clone with release-plz 0.5.0:
+minor. 2.0.0 shipped on 2026-12-23; the exact steps are in
+[`docs/DISPATCH.md` at that tag](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.0.0/docs/DISPATCH.md#the-20-release),
+"The 2.0 release". In short, checked on a scratch clone with release-plz 0.5.0:
 
 - A PR into `dev` sets both crates to 2.0.0 with `release-plz set-version`, which also
   updates the path dependency's `version` requirement, and adds the 2.0.0 changelog
@@ -1643,14 +1656,15 @@ on a scratch clone with release-plz 0.5.0:
 - Every path dependency keeps a `version` next to its `path`: release-plz runs
   `cargo package --workspace` at the last tag (commit 957ee68).
 - From 2.0 on, release-plz's normal semver applies (`feat:` → minor, `fix:` → patch,
-  `!`/`BREAKING CHANGE` → major), and the two crates share one version (section 7.4).
+  `!`/`BREAKING CHANGE` → major), and the crates share one version (section 7.4).
 
 ### 7.4 Semver after 2.0
 
-`libmidgard` and `midgard-theme` share one version (`version_group` in
-`release-plz.toml`): a change to either releases both at the higher level, so a theme
-change never reaches an app, which pins a `libmidgard` tag, at a lower level than it
-is. `libmidgard`'s changelog also lists the `midgard-theme` entries.
+All three crates, `midgard-theme`, `libmidgard` and `midgard-config`, share one version
+(`version_group` in `release-plz.toml`). A change to any one releases all three at the
+highest level, so a theme change never reaches an app, which pins a `libmidgard` tag,
+at a lower level than it is. `libmidgard`'s changelog also lists the `midgard-theme`
+entries; `midgard-config` (added after 2.0, 2026-12-23) lists its own.
 
 - Adding a theme, adding an optional derived role, adding a helper: minor.
 - Changing a built-in theme's *values* (a color, a radius): minor, with the change in
@@ -1733,11 +1747,16 @@ the new package, import, folder and variable names.
   warn once at start-up when it is present, and point to writing a theme with
   `extends`. The semaphore now uses `status_dot(t, Chrome::Shell, …)`; idle draws as a
   ring. Under reduced motion the running states still breathe, on the gentler curve
-  that `motion::breath` returns; the panel must not stop the animation itself. The panel's own inotify watcher for `panel.toml` stays; theme watching comes
+  that `motion::breath` returns; the panel must not stop the animation itself. Panel
+  settings live in the `[panel]` table of the shared `config.toml`: read them with
+  `midgard_config::Config::load` and follow them with `Config::watch` (feature `watch`),
+  in place of the panel's own watcher for `panel.toml`. `midgard-config` came after
+  2.0.0, so the panel pins both libraries to a release that has it. Theme watching comes
   from `live`.
-- **saola-capture.** `canvas::ScrimPainter::new(t, ScrimKind)` gains `Chrome::Shell`.
-  The dashed selection edge and handles read `interaction.active`; the selection
-  radius reads `radius.selection` (0 in Index). The editor window is `Chrome::Window`.
+- **saola-capture.** `canvas::SelectionChrome::new(theme, cx, scrim)` takes a `Chrome`
+  now; pass `Chrome::Shell`. The dashed selection edge and handles read
+  `interaction.active`; the selection radius reads `radius.selection` (0 in Index). The
+  editor window is `Chrome::Window`.
 - **saola-files.** A window app: `Chrome::Window` throughout. Selection rows, tiles,
   breadcrumbs and the status bar meter change look per theme without code changes once
   migrated. File-type dots, if any, move to `category.c1..c3`. Check that grid tile
@@ -1746,7 +1765,7 @@ the new package, import, folder and variable names.
   with `WatchOptions { portal: false, .. }` or skip `live` and call
   `midgard_theme::load` once. The greeter's selection comes from its own config dir or
   the system default `/etc/xdg/midgard/theme.toml` (section 2.4). Avatar shape reads
-  `radius.avatar`. The greeter never calls `saola_appearance::system` (section 5.5):
+  `radius.avatar`. The greeter never calls `midgard::live::system` (section 5.5):
   it has no user session bus, and the system color scheme belongs to the user. Its
   clock sits on the raised rest scrim, as on the lock screen.
 - **saola-lockscreen.** `Chrome::Shell`. The rest and awake scrims come from the
@@ -1795,9 +1814,10 @@ live.
    grounds).
 8. Components (v1 section 6), every recipe written in roles, not hex.
 9. niri specifics, the mark (v1 sections 7 and 8).
-10. Configuration: `theme.toml`, theme files and the search path, `panel.toml`; how a
-    Midgard mode switch sets the system color scheme, and the portal backend GTK and
-    Qt apps need to follow it (section 5.5).
+10. Configuration: `theme.toml`, theme files and the search path, panel settings in the
+    `[panel]` table of the shared `config.toml`, read and watched through
+    `midgard-config`; how a Midgard mode switch sets the system color scheme, and the
+    portal backend GTK and Qt apps need to follow it (section 5.5).
 11. Checklist for any new surface, rewritten in role terms.
 
 **Part II: The themes**

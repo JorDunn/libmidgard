@@ -15,9 +15,12 @@ Closes #
 - [ ] `cargo fmt --check`
 - [ ] `cargo clippy --workspace --all-targets -- -D warnings`
 - [ ] `cargo clippy -p libmidgard -- -D warnings`
+- [ ] `cargo clippy -p midgard-config -- -D warnings`
+- [ ] `cargo clippy -p midgard-config --features state -- -D warnings`
 - [ ] `cargo test --workspace`
 - [ ] `cargo build -p libmidgard --example gallery`
 - [ ] `cargo tree -p midgard-theme -e normal` shows only serde/toml/thiserror
+- [ ] `cargo tree -p midgard-config -e normal` shows no iced, inotify, tokio or SQLite
 
 ## Visual check (run by the orchestrator after merge)
 

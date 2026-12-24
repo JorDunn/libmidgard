@@ -36,10 +36,30 @@
 //!   resolved theme actually changes.
 //!
 //! The watcher never polls. It sleeps on inotify (the config directory for
-//! `theme.toml`, and the active user theme's directory) and on the portal's
-//! `SettingChanged` signal. The first event opens a 100 ms debounce window;
-//! then the selection and theme are read once, resolved, and compared with
-//! the last theme, so a save that changes nothing emits nothing.
+//! `theme.toml`, and the directories where the selected user theme is or may
+//! appear) and on the portal's `SettingChanged` signal. The first event opens
+//! a 100 ms debounce window; then the selection and theme are read once,
+//! resolved, and compared with the last theme, so a save that changes nothing
+//! emits nothing.
+//!
+//! # Files and folders that do not exist yet
+//!
+//! `theme.toml`, the config directory and the directories above it do not
+//! have to exist when the app starts, and may be deleted and made again while
+//! it runs. Until a directory exists, the watcher sleeps on the nearest one
+//! above it that does. The same holds for the file of the selected theme.
+//! Any of them may be a symbolic link.
+//!
+//! Three limits:
+//!
+//! - Moving or relinking a directory further up is not noticed while the
+//!   config directory exists. Its parent, such as `~/.config`, may be moved
+//!   or deleted, but if the parent is a symbolic link, pointing it elsewhere
+//!   is not seen.
+//! - A directory that this user may not list cannot be watched. One stderr
+//!   line says so, and the others are still followed.
+//! - inotify does not see changes that another machine makes on a network
+//!   file system.
 //!
 //! The watcher only reads. Writing the system `color-scheme`, so GTK and Qt
 //! apps follow a Midgard light/dark switch, is the [`system`] module's job,
@@ -48,6 +68,7 @@
 //! Path, selection and loading rules all come from `midgard-theme`.
 
 mod appearance;
+mod folders;
 mod portal;
 pub mod system;
 mod watcher;

@@ -99,6 +99,31 @@ pub fn config_dir() -> Option<PathBuf> {
     Env::from_process().config_dir()
 }
 
+/// The Midgard state directory for this process, where apps keep their
+/// history: `$MIDGARD_STATE_DIR`, then `$XDG_STATE_HOME/midgard`, then
+/// `~/.local/state/midgard`. `None` when none of them can be built (no
+/// `HOME`).
+pub fn state_dir() -> Option<PathBuf> {
+    let get = |k| std::env::var_os(k);
+    state_dir_from(get("MIDGARD_STATE_DIR"), get("XDG_STATE_HOME"), get("HOME"))
+}
+
+/// Not a method of [`Env`]: its fields are all public, so another one would
+/// break apps that build it.
+fn state_dir_from(
+    midgard_state_dir: Option<OsString>,
+    xdg_state_home: Option<OsString>,
+    home: Option<OsString>,
+) -> Option<PathBuf> {
+    if let Some(dir) = set(&midgard_state_dir) {
+        return Some(PathBuf::from(dir));
+    }
+    if let Some(dir) = set(&xdg_state_home) {
+        return Some(PathBuf::from(dir).join("midgard"));
+    }
+    set(&home).map(|h| PathBuf::from(h).join(".local/state/midgard"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,6 +170,19 @@ mod tests {
             ("HOME", "/h"),
         ]);
         assert_eq!(e.config_dir(), Some("/h/.config/midgard".into()));
+    }
+
+    #[test]
+    fn state_dir_chain() {
+        let dir = |midgard: &str, xdg: &str, home: &str| {
+            // An empty value counts as unset.
+            state_dir_from(Some(midgard.into()), Some(xdg.into()), Some(home.into()))
+        };
+        assert_eq!(dir("/s", "/x", "/h"), Some("/s".into()));
+        assert_eq!(dir("", "/x", "/h"), Some("/x/midgard".into()));
+        assert_eq!(dir("", "", "/h"), Some("/h/.local/state/midgard".into()));
+        assert_eq!(dir("", "", ""), None);
+        assert_eq!(state_dir_from(None, None, None), None);
     }
 
     #[test]

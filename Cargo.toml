@@ -3,6 +3,7 @@ resolver = "3"
 members = [
   "crates/midgard-theme",
   "crates/libmidgard",
+  "crates/midgard-config",
 ]
 
 [workspace.package]

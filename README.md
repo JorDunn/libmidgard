@@ -39,7 +39,8 @@ mode = "auto"     # "auto", "light" or "dark"
 
 The [style guide](design/MIDGARD-STYLE-GUIDE.md) holds the design rules. The
 [v2 spec](docs/midgard-v2/SPEC.md) holds the technical design. The built-in themes are
-[`themes/index.toml`](themes/index.toml) and [`themes/classic.toml`](themes/classic.toml).
+[`themes/index.toml`](crates/midgard-theme/themes/index.toml) and
+[`themes/classic.toml`](crates/midgard-theme/themes/classic.toml).
 
 ## See it
 
@@ -66,6 +67,9 @@ the system color scheme. The gallery restyles when the file or the system settin
 - **`libmidgard`**: style helpers for [iced](https://iced.rs) 0.14. This is what Midgard
   apps import. Its `live` feature watches `theme.toml`, the active theme file and the
   system appearance, hands out resolved themes, and writes the system color scheme.
+- **`midgard-config`**: reads the [shared settings file](#shared-settings) of the Midgard
+  apps. No GUI dependencies. Its `watch` feature tells a running app when its settings
+  change. Its `state` feature gives an app a [database of its own](#saved-state).
 
 ## Use it
 
@@ -74,7 +78,7 @@ Pin a release tag:
 ```toml
 [dependencies]
 iced = "0.14"
-libmidgard = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.0.0", version = "2.0.0", features = ["live"] }
+libmidgard = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["live"] }
 ```
 
 ```rust
@@ -91,9 +95,142 @@ Every style helper takes the theme and the chrome context it renders in. The API
 cover the rest.
 
 The `live` feature adds `midgard::live`. Take the first theme from `live::initial()`
-and follow `live::subscription()`. The app then restyles without a restart. `live` also
-turns on iced's `tokio` feature, so iced's default executor is the Tokio one. An app that
-sets its own executor has to use a Tokio one.
+and follow `live::subscription()`. The app then restyles without a restart, also when
+`~/.config/midgard` does not exist yet at start. `live` also turns on iced's `tokio`
+feature, so iced's default executor is the Tokio one. An app that sets its own executor
+has to use a Tokio one.
+
+## Shared settings
+
+All Midgard apps read one settings file, `~/.config/midgard/config.toml`. Each app has its
+own table, named by what the app does. The keys here are examples; each app documents its
+own:
+
+```toml
+[panel]
+position = "bottom"
+clock = true
+
+[lockscreen]
+blur = true
+```
+
+- `$MIDGARD_CONFIG_DIR` replaces the folder `~/.config/midgard`, as it does for
+  `theme.toml`.
+- Without a user file, apps read the system file, `/etc/xdg/midgard/config.toml` (or
+  `midgard/config.toml` in the folders of `$XDG_CONFIG_DIRS`). The two are not merged.
+- A mistake in the file never stops an app. At start the app uses its defaults, and while
+  it runs it keeps its last good settings. The error names the line.
+- A bad value in one table does not affect the other apps.
+
+The theme stays in its own file, `theme.toml`.
+
+An app reads its table into a type of its own with `midgard-config`. Pin it to the same tag
+as `libmidgard`; with two different tags, Cargo builds `midgard-theme` twice:
+
+```toml
+[dependencies]
+libmidgard = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["live"] }
+midgard-config = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["watch"] }
+serde = { version = "1", features = ["derive"] }
+```
+
+```rust
+use midgard_config::{Config, Event};
+use serde::Deserialize;
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+struct Panel {
+    position: String,
+    clock: bool,
+}
+
+impl Default for Panel {
+    fn default() -> Self {
+        Panel { position: "top".into(), clock: true }
+    }
+}
+
+async fn follow_settings() {
+    let config = Config::new();
+    let loaded = config.load::<Panel>("panel");
+    if let Some(error) = &loaded.error {
+        eprintln!("{error}"); // for example: .../config.toml:2: in [panel]: invalid type ...
+    }
+
+    // Needs the `watch` feature. An event comes only when the panel's own settings change.
+    let mut watcher = config.watch("panel", &loaded);
+    while let Some(event) = watcher.next().await {
+        match event {
+            Event::Changed(panel) => println!("{panel:?}"),
+            Event::Error(error) => eprintln!("{error}"),
+            _ => {}
+        }
+    }
+}
+```
+
+`Config::in_dir` serves an app's `--config-dir` option. `Config::system` skips the user's
+file, for the greeter, which runs as another user. The API docs show how to connect the
+watcher to iced.
+
+## Saved state
+
+An app with history or searchable data can keep it in a small SQLite database,
+`~/.local/state/midgard/<app>/state.db`. Each app has its own. Turn on the `state` feature
+of `midgard-config`:
+
+```toml
+[dependencies]
+midgard-config = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["state"] }
+```
+
+The app lists the steps that make its tables. Each step runs once, and a new version of the
+app adds its steps at the end:
+
+```rust
+use midgard_config::state::{self, rusqlite, Upgrade};
+
+const UPGRADES: &[Upgrade] = &[
+    |tx| tx.execute_batch("CREATE TABLE search (text TEXT NOT NULL)"),
+    |tx| tx.execute_batch("ALTER TABLE search ADD COLUMN used_at INTEGER"),
+];
+
+fn remember(text: String) -> rusqlite::Result<()> {
+    let opened = state::open("launcher", UPGRADES);
+    if let Some(error) = &opened.error {
+        eprintln!("{error}");
+    }
+    // Without a database, the app runs without saved state.
+    if let Some(db) = &opened.database {
+        db.execute("INSERT INTO search (text) VALUES (?1)", [text])?;
+    }
+    Ok(())
+}
+
+// Database calls can wait for the disk or for another process, so keep them off the UI
+// thread.
+std::thread::spawn(|| remember("terminal".into()));
+```
+
+- An app opens its database once and keeps it on a thread of its own. The API docs show
+  how the UI sends work to it.
+- The folder and its files are private to the user (modes 0700 and 0600).
+- A failed step leaves the database as it was.
+- A damaged database is moved to `state-damaged-1.db` in the same folder and the app starts
+  with a new one. The error says so once, at that start. Nothing deletes the old file;
+  delete it yourself when you do not need it.
+- A database that cannot be read or written, for example on a failing or full disk, stays
+  where it is, and the app runs without saved state. Before a damaged database is moved,
+  all of its files are read to the end; if one cannot be read, nothing moves.
+- A database from a newer version of the app is not changed, and the app runs without
+  saved state.
+- `$MIDGARD_STATE_DIR` replaces the folder `~/.local/state/midgard`, for tests.
+
+SQLite is compiled into the app, so building it needs a C compiler (`cc`), and the first
+build takes longer. Use the `rusqlite` that `midgard_config::state` exports: an app cannot
+contain two versions of it.
 
 ## Ghostty colors
 
@@ -283,9 +420,10 @@ for example `/usr/share/midgard/themes`. The API also changed in 2.0: the
 
 ## Versions
 
-Apps pin a release tag and move it when they choose. From 2.0, `libmidgard` and
-`midgard-theme` follow semantic versioning: removing or renaming a role or a helper is a
-major release.
+Apps pin a release tag and move it when they choose. `libmidgard`, `midgard-theme` and
+`midgard-config` share one version and follow semantic versioning: removing or renaming a
+role, a helper or part of the settings API is a major release of all three. Each crate has
+its own tag, but every tag covers the whole repository, so pin all of them to one.
 
 ## License
 

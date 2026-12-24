@@ -10,6 +10,8 @@ cargo build --workspace
 cargo test --workspace                                  # token, theme-file, contrast and widget tests
 cargo clippy --workspace --all-targets -- -D warnings   # CI gate — keep it green
 cargo clippy -p libmidgard -- -D warnings               # CI gate — the library without `live`
+cargo clippy -p midgard-config -- -D warnings           # local gate — the crate without its features
+cargo clippy -p midgard-config --features state -- -D warnings  # local gate — `state` without `watch`
 cargo fmt --check                                       # CI gate
 cargo run --example gallery                             # visual preview (needs a Wayland/X11 session)
 cargo run -p midgard-theme -- export alacritty          # print an Alacritty colours config
@@ -17,6 +19,7 @@ cargo run -p midgard-theme -- export ghostty            # print a Ghostty theme 
 cargo run -p midgard-theme -- export niri               # print a niri config file
 cargo run -p midgard-theme -- export oh-my-posh         # print an oh-my-posh shell prompt
 cargo tree -p midgard-theme -e normal                   # must show ONLY serde/toml/thiserror
+cargo tree -p midgard-config -e normal                  # must show no iced, inotify, tokio or SQLite
 ```
 
 All four build jobs (fmt, clippy, test, gallery build) must pass before any change is done;
@@ -40,13 +43,12 @@ on a PR, CI also runs `pr-title`.
 - A release is a `dev` → `main` PR, merged by Jordan with a merge commit (so each task's
   squash commit reaches the changelog). release-plz then opens its `chore: release` PR on
   `main`; the dispatcher squash-merges it once its checks are green and then brings `dev`
-  level with `main`.
-- **Until 2.0 ships, `dev` is not released** (decided 2026-12-19): no `dev` → `main`
-  release PR opens before the v2 release task (#67). An urgent 0.x fix, or a
-  theme-request a consumer needs sooner, goes through the hotfix lane: a
+  level with `main` (`docs/DISPATCH.md`, "Levelling `dev`").
+- **Hotfix lane.** An urgent fix to the released version (or a theme-request a consumer
+  cannot wait for), when `dev` holds work that is not ready to release, goes through a
   `hotfix/<issue>-<slug>` branch off `main`, squash-merged into `main` and released from
-  there, then `main` merged back into `dev` with a merge commit. Details: the "Hotfix
-  lane" procedure in `docs/DISPATCH.md`.
+  there; then `dev` is levelled with `main`. Details: the "Hotfix lane" procedure in
+  `docs/DISPATCH.md`.
 - Dispatching, review, merge and release mechanics: `docs/DISPATCH.md`.
 
 ## Architecture
@@ -58,8 +60,10 @@ Crates in a virtual workspace, plus a directory example:
   here** — the crate boundary exists so exporters (Alacritty, Ghostty, niri and
   oh-my-posh) can read tokens without iced. `cargo tree` is the proof. In v2 it also holds
   theme parsing and resolution, the contrast rules and theme discovery, still with no async
-  runtime and no D-Bus. The exporters live in `midgard_theme::export`, one module per
-  format, and the crate's binary runs them: `midgard-theme export <alacritty|ghostty|niri>
+  runtime and no D-Bus. The built-in theme files live in `crates/midgard-theme/themes/`;
+  `themes/` at the root is a symlink to that folder. Keep them real files inside the crate:
+  release-plz does not follow symlinks. The exporters live in
+  `midgard_theme::export`, one module per format, and the crate's binary runs them: `midgard-theme export <alacritty|ghostty|niri>
   [--theme <id>] [--mode <light|dark|auto>]` and `midgard-theme export oh-my-posh
   [--layout <prompt|claude>] [--theme <id>]`.
 - `crates/libmidgard` — the iced integration layer consumers import: package
@@ -68,18 +72,28 @@ Crates in a virtual workspace, plus a directory example:
   `examples/gallery/` is the preview app (an example, not its own crate). The
   off-by-default `live` feature adds `midgard::live` (`src/live.rs` and `src/live/`): it
   watches the theme selection and the system light/dark setting, hands out resolved
-  themes, and writes the system `color-scheme`. It is the only code allowed zbus, inotify
-  and tokio (see Boundaries). The crate dev-depends on itself with `live` on, so the
+  themes, and writes the system `color-scheme`. It is the only code in the crate allowed
+  zbus, inotify and tokio (see Boundaries). The crate dev-depends on itself with `live` on, so the
   gallery and the tests always have it; only `cargo clippy -p libmidgard` (and `build`,
   `check`) sees the library without it.
+- `crates/midgard-config` — the shared settings file: `Config::load` reads an app's own
+  table from `<config>/config.toml` into the app's serde type. No iced. The folders come
+  from `midgard_theme::paths`; never add a second set of path rules. The off-by-default
+  `watch` feature adds `Config::watch` (`src/watch.rs` and `src/watch/`), which follows
+  the file; it is the only code in the crate allowed inotify and tokio (see Boundaries).
+  Tables are named by function (`[panel]`), never by a codename. The off-by-default
+  `state` feature adds `midgard_config::state` (`src/state.rs` and `src/state/`): a SQLite
+  database per app in `<state>/<app>/state.db`. It is the only code that uses `rusqlite`,
+  and it never uses tokio. The crate owns opening, upgrades and errors; each app owns its
+  tables. The crate dev-depends on itself with both features on, as `libmidgard` does with
+  `live`.
 
 Target: **stable iced 0.14** (`iced_layershell` 0.19.x tracks it).
 
 ## Design language (binding — not suggestions)
 
 These are the Midgard v2 rules. The full design is `docs/midgard-v2/SPEC.md`, and the visual
-rules are in `design/MIDGARD-STYLE-GUIDE.md`. The released 0.x line on `main` has its own
-rules in `main`'s copy of this file; follow those for a hotfix.
+rules are in `design/MIDGARD-STYLE-GUIDE.md`.
 
 - **Themes and modes.** There are two built-in themes, Index (the default) and Classic
   (the original ink, ivory and terracotta look). Every theme ships a light and a dark mode.
@@ -176,21 +190,18 @@ rules in `main`'s copy of this file; follow those for a hotfix.
 - Releases run from `main` only. The `dev` → `main` release PR is merged with a merge
   commit by Jordan; every push to `main` makes release-plz open or update its
   `chore: release` PR there, and merging that PR pushes the tags.
-  Pre-1.0, a breaking change bumps the minor version (Cargo semantics), and so does a
-  plain `feat:` (`features_always_increment_minor` in `release-plz.toml`).
+  A breaking change bumps the major version, a `feat:` the minor and a `fix:` the patch.
 - Never bump versions in Cargo.toml or edit CHANGELOG.md files by hand — the release-plz
-  release PR does both. `libmidgard` and `midgard-theme` share one version, so a change in
-  either releases both. Config lives in `release-plz.toml`; the workflow is
-  `.github/workflows/release-plz.yml`. The one exception is the 2.0 release:
-  `docs/DISPATCH.md`, "The 2.0 release", sets both versions with `release-plz set-version`
-  and writes the 2.0.0 changelog sections with a script, on a PR into `dev`.
+  release PR does both. `libmidgard`, `midgard-theme` and `midgard-config` share one
+  version, so a change in any one releases all three. Config lives in `release-plz.toml`;
+  the workflow is `.github/workflows/release-plz.yml`.
 - release-plz runs in `git_only` mode (versions come from git tags, not crates.io) and
   runs `cargo package --workspace` at the last tag — so every workspace path dependency
   must carry a `version` alongside its `path` (a new crate depending on
   `midgard-theme` by path alone would poison the next tag and break every release-pr run
-  after it; see commit 957ee68). The one exception is
-  `libmidgard`'s dev-dependency on itself, which deliberately has no `version`: cargo
-  drops it from the packaged manifest.
+  after it; see commit 957ee68). The one exception is the dev-dependency of `libmidgard`
+  and of `midgard-config` on itself, which deliberately has no `version`: cargo drops it
+  from the packaged manifest.
 - Changes that shouldn't appear in a changelog use `chore:`/`ci:`/`docs:`/`test:` types.
 
 ## Boundaries
@@ -198,11 +209,18 @@ rules in `main`'s copy of this file; follow those for a hotfix.
 - **Dependencies.** Don't add dependencies without a reason tied to the design system.
   `midgard-theme` stays pure data: serde, toml and thiserror only, and no GUI, async or
   D-Bus crate, ever.
-- **zbus, inotify, tokio and zvariant (with its `gvariant` feature) are allowed in the
-  `live` code of `libmidgard` only,** as optional dependencies that the `live` feature
+- **zbus, inotify, tokio and zvariant (with its `gvariant` feature) are allowed in
+  `libmidgard` in the `live` code only,** as optional dependencies that the `live` feature
   turns on. They serve watching the theme selection and the system light/dark setting,
   and writing the system `color-scheme`. `live` and the gallery may turn on iced's
   `tokio` feature. Any other new dependency in any crate still needs maintainer approval.
+- **inotify and tokio are also allowed in the `watch` code of `midgard-config`,** as
+  optional dependencies that the off-by-default `watch` feature turns on (approved
+  2026-12-23). They serve following `config.toml`. The crate never depends on iced.
+- **rusqlite (with its `bundled` feature) is allowed in the `state` code of
+  `midgard-config` only,** as an optional dependency that the off-by-default
+  `state` feature turns on (approved 2026-12-23). It serves the per-app state
+  database.
 - **Live switching.** `midgard::live` watches the shared selection file
   (`<config>/theme.toml`) and the settings portal's `color-scheme`, and apps restyle
   without a restart. Consumers do not run their own watchers for the theme or the color scheme
