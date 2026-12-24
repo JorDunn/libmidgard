@@ -31,13 +31,15 @@ pub enum StateError {
     ///
     /// With a `moved_to`, it was moved there, and the app has a new, empty
     /// database, unless `then` says why the new one failed. Without a
-    /// `moved_to`, the damaged database is still in its place, because another
-    /// process of the app is using it, and the app runs without saved state.
-    #[error("{}: the database is damaged; {}", path.display(), match (moved_to, then) {
-        (None, _) => "it is still in use, so it was not moved aside".into(),
-        (Some(to), None) => format!("it was moved to {}, and a new one was made", to.display()),
+    /// `moved_to`, it is still in its place and the app runs without saved
+    /// state: another process of the app is using it, or a second look did not
+    /// find the damage again.
+    #[error("{}: the database {}", path.display(), match (moved_to, then) {
+        (None, _) => "looks damaged; it was not moved aside, because it is in use \
+                      or a second look found it sound".into(),
+        (Some(to), None) => format!("is damaged; it was moved to {}, and a new one was made", to.display()),
         (Some(to), Some(then)) => {
-            format!("it was moved to {}, but the new one cannot be used: {then}", to.display())
+            format!("is damaged; it was moved to {}, but the new one cannot be used: {then}", to.display())
         }
     })]
     #[non_exhaustive]

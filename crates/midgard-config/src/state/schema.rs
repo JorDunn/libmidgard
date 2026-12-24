@@ -1,7 +1,8 @@
 //! Checking a database and running the app's upgrades.
 
 use std::ffi::c_int;
-use std::io::{self, ErrorKind};
+use std::fs::File;
+use std::io::{self, ErrorKind, Read};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -9,7 +10,7 @@ use std::time::{Duration, Instant};
 use rusqlite::config::DbConfig;
 use rusqlite::{ffi, Connection, ErrorCode, Transaction, TransactionBehavior};
 
-use super::files::file_error;
+use super::files::{companion, file_error};
 use super::{StateError, Upgrade};
 
 /// Open the file and check it, without a change to it. `known` is the number
@@ -27,9 +28,47 @@ pub(super) fn inspect(path: &Path, known: usize, wait: Duration) -> Result<Conne
         .map_err(error)?;
     // First, because a newer SQLite may have written things this one would
     // call damage.
-    version(&conn, path, known)?;
-    check(&conn, path)?;
-    Ok(conn)
+    let looked = version(&conn, path, known).and_then(|_| check(&conn, path));
+    if let Err(StateError::Damaged { .. }) = looked {
+        if let Some(code) = failed_call(&conn) {
+            let message = io::Error::from_raw_os_error(code).to_string();
+            return Err(error(failure(ffi::SQLITE_IOERR_READ, &message)));
+        }
+        if has_unused_journal(path).map_err(|source| file_error(path, source))? {
+            let message = "the -journal file could not be used";
+            return Err(error(failure(ffi::SQLITE_IOERR_READ, message)));
+        }
+    }
+    looked.map(|()| conn)
+}
+
+/// The system's error for the last call that failed on the database or its
+/// `-wal` file.
+///
+/// SQLite's own code does not tell: it turns a read that failed with `EIO`
+/// into `SQLITE_CORRUPT`, on the idea that a broken disk breaks the file.
+fn failed_call(conn: &Connection) -> Option<c_int> {
+    let mut found: c_int = 0;
+    let mut journal: *mut ffi::sqlite3_file = std::ptr::null_mut();
+    // SAFETY: the handle is open for as long as `conn` lives, each operation
+    // gets a pointer of the type that SQLite documents for it, and SQLite owns
+    // the journal file while the connection is open. Without methods, that
+    // file is not open.
+    unsafe {
+        let ask = |operation, to| {
+            ffi::sqlite3_file_control(conn.handle(), c"main".as_ptr(), operation, to);
+        };
+        ask(ffi::SQLITE_FCNTL_LAST_ERRNO, (&raw mut found).cast());
+        if found == 0 {
+            ask(ffi::SQLITE_FCNTL_JOURNAL_POINTER, (&raw mut journal).cast());
+            let methods = journal.as_ref().and_then(|file| file.pMethods.as_ref());
+            if let Some(control) = methods.and_then(|methods| methods.xFileControl) {
+                let to = (&raw mut found).cast();
+                control(journal, ffi::SQLITE_FCNTL_LAST_ERRNO, to);
+            }
+        }
+    }
+    (found != 0).then_some(found)
 }
 
 /// Bring an inspected database up to date and make it ready for the app.
@@ -154,6 +193,19 @@ fn is_failed_read(finding: &str) -> bool {
     .any(|text| finding.contains(text))
 }
 
+/// Whether a `-journal` file is left that SQLite has to undo a write with. It
+/// does that before it looks at the database, and then the file is gone. So it
+/// did not get that far, and it has closed the file, with the error.
+fn has_unused_journal(path: &Path) -> io::Result<bool> {
+    let mut first = [0];
+    match File::open(companion(path, "-journal")) {
+        // A finished one starts with a zero.
+        Ok(mut file) => Ok(file.read(&mut first)? > 0 && first != [0]),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 /// Whether the database is empty or gone while its `-wal` file has something
 /// in it. SQLite would take that for a new database and delete the `-wal`.
 fn has_lost_its_database(path: &Path) -> io::Result<bool> {
@@ -163,10 +215,8 @@ fn has_lost_its_database(path: &Path) -> io::Result<bool> {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(Some(0)),
         Err(e) => Err(e),
     };
-    let mut wal = path.as_os_str().to_owned();
-    wal.push("-wal");
     // The `-wal` first: a new database gets it only after its own first page.
-    let wal = size(Path::new(&wal))?;
+    let wal = size(&companion(path, "-wal"))?;
     Ok(wal > Some(0) && size(path)? == Some(0))
 }
 
@@ -213,8 +263,9 @@ fn failure(code: c_int, message: &str) -> rusqlite::Error {
     rusqlite::Error::SqliteFailure(ffi::Error::new(code), Some(message.into()))
 }
 
-/// Only these two codes mean damage. Busy, full, read-only, no permission and
-/// a failing disk have their own.
+/// Only these two codes can mean damage. Busy, full, read-only and no
+/// permission have their own. A failed read can hide behind them: see
+/// [`failed_call`] and `replace_damaged`.
 fn sql_error(path: &Path, source: rusqlite::Error) -> StateError {
     match source.sqlite_error_code() {
         Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => damaged(path),

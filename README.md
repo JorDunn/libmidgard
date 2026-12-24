@@ -222,7 +222,8 @@ std::thread::spawn(|| remember("terminal".into()));
   with a new one. The error says so once, at that start. Nothing deletes the old file;
   delete it yourself when you do not need it.
 - A database that cannot be read or written, for example on a failing or full disk, stays
-  where it is, and the app runs without saved state.
+  where it is, and the app runs without saved state. Before a damaged database is moved,
+  all of its files are read to the end; if one cannot be read, nothing moves.
 - A database from a newer version of the app is not changed, and the app runs without
   saved state.
 - `$MIDGARD_STATE_DIR` replaces the folder `~/.local/state/midgard`, for tests.

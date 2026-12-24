@@ -2,8 +2,11 @@
 //! shared memory and memory. None of that is damage, so no file may move and
 //! no row may be lost.
 //!
-//! One test, in a process of its own, because it changes SQLite for the whole
-//! process: every file goes through a layer that can fail on demand.
+//! One test, in a process of its own, because it changes SQLite and the system
+//! calls for the whole process. Reads fail in the system's own `read` and
+//! `pread`, so SQLite and the crate see the same bad disk, and SQLite makes of
+//! it what it makes of a real one. The other calls fail in a layer under
+//! SQLite.
 #![cfg(feature = "state")]
 
 use std::ffi::{c_char, c_int, c_void, CStr};
@@ -11,31 +14,54 @@ use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering::SeqCst};
 use std::sync::OnceLock;
+use std::time::Instant;
 
 use midgard_config::state::rusqlite::config::DbConfig;
 use midgard_config::state::rusqlite::{ffi, Connection};
 use midgard_config::state::{self, Opened, StateError, Upgrade};
 
-const ROWS: i64 = 200;
+const ROWS: i64 = 60;
 const UPGRADES: &[Upgrade] = &[|tx| {
     tx.execute_batch(
         "CREATE TABLE note (id INTEGER PRIMARY KEY, text TEXT);
          CREATE INDEX by_text ON note (text);
          CREATE TABLE gone (text TEXT);",
-    )
+    )?;
+    // SQLite reads the schema before anything else. This one fills several
+    // pages.
+    for n in 0..100 {
+        tx.execute_batch(&format!(
+            "CREATE TABLE more_{n} (first_column, second_column)"
+        ))?;
+    }
+    Ok(())
 }];
 
 // ---- the layer ----
 
-/// Which calls to SQLite's file layer fail.
+/// Which calls fail.
 static KIND: AtomicUsize = AtomicUsize::new(NONE);
-/// Only calls for this offset in the database (reads), or -1 for all.
+/// Reads fail only in this file, an index in `FILES`, or `FILES.len()` for all.
+static FILE: AtomicUsize = AtomicUsize::new(FILES.len());
+/// Reads fail only in the block that starts here, or -1 for all.
 static OFFSET: AtomicI64 = AtomicI64::new(-1);
+/// Whether only SQLite's reads fail, as on a disk that works now and then.
+static ONLY_SQLITE: AtomicBool = AtomicBool::new(false);
+/// With more than 1, only one in so many calls fails.
+static ONE_IN: AtomicI64 = AtomicI64::new(1);
 /// How many calls still work.
 static WORKING: AtomicI64 = AtomicI64::new(0);
 /// Whether calls work again after one failure.
 static ONCE: AtomicBool = AtomicBool::new(false);
 static FAILURES: AtomicUsize = AtomicUsize::new(0);
+
+const FILES: [&str; 4] = [
+    "state.db",
+    "state.db-wal",
+    "state.db-journal",
+    "state.db-shm",
+];
+const BLOCK: i64 = 4096;
 
 const NONE: usize = 0;
 const READ: usize = 1;
@@ -44,12 +70,12 @@ const SHM_MAP: usize = 3;
 const SHM_LOCK: usize = 4;
 const WRITE: usize = 5;
 
-fn fails(kind: usize, offset: i64) -> bool {
-    let only = OFFSET.load(SeqCst);
-    if KIND.load(SeqCst) != kind || (only >= 0 && only != offset) {
+fn fails(kind: usize) -> bool {
+    if KIND.load(SeqCst) != kind {
         return false;
     }
-    if WORKING.fetch_sub(1, SeqCst) > 0 {
+    let working = WORKING.fetch_sub(1, SeqCst);
+    if working > 0 || working % ONE_IN.load(SeqCst) != 0 {
         return false;
     }
     FAILURES.fetch_add(1, SeqCst);
@@ -57,6 +83,78 @@ fn fails(kind: usize, offset: i64) -> bool {
         KIND.store(NONE, SeqCst);
     }
     true
+}
+
+#[repr(C)]
+struct IoVec {
+    to: *mut c_void,
+    amount: usize,
+}
+
+extern "C" {
+    fn readv(fd: c_int, to: *const IoVec, count: c_int) -> isize;
+    fn preadv64(fd: c_int, to: *const IoVec, count: c_int, offset: i64) -> isize;
+    fn lseek64(fd: c_int, offset: i64, from: c_int) -> i64;
+    fn __errno_location() -> *mut c_int;
+}
+
+/// How much of a read the disk gives before the bad block, or `None` for an
+/// error. As from a real disk, a read that starts earlier ends at the block.
+fn readable(fd: c_int, amount: usize, offset: i64) -> Option<usize> {
+    if KIND.load(SeqCst) != READ {
+        return Some(amount);
+    }
+    let path = fs::read_link(format!("/proc/self/fd/{fd}")).unwrap_or_default();
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    match FILES.get(FILE.load(SeqCst)) {
+        Some(file) if name != *file => return Some(amount),
+        None if !name.starts_with("state.") => return Some(amount),
+        _ => {}
+    }
+    let bad = OFFSET.load(SeqCst);
+    if bad >= 0 && (offset >= bad + BLOCK || offset + amount as i64 <= bad) {
+        return Some(amount);
+    }
+    if offset < bad {
+        return Some((bad - offset) as usize);
+    }
+    (!fails(READ)).then_some(amount)
+}
+
+const EIO: c_int = 5;
+
+/// Takes the place of the system's function: the Rust library reads with it.
+#[no_mangle]
+unsafe extern "C" fn read(fd: c_int, to: *mut c_void, amount: usize) -> isize {
+    let readable = if KIND.load(SeqCst) == READ && !ONLY_SQLITE.load(SeqCst) {
+        readable(fd, amount, lseek64(fd, 0, 1))
+    } else {
+        Some(amount)
+    };
+    match readable {
+        Some(amount) => readv(fd, &IoVec { to, amount }, 1),
+        None => {
+            *__errno_location() = EIO;
+            -1
+        }
+    }
+}
+
+/// The same for SQLite, which reads with one of these two.
+#[no_mangle]
+unsafe extern "C" fn pread64(fd: c_int, to: *mut c_void, amount: usize, offset: i64) -> isize {
+    match readable(fd, amount, offset) {
+        Some(amount) => preadv64(fd, &IoVec { to, amount }, 1, offset),
+        None => {
+            *__errno_location() = EIO;
+            -1
+        }
+    }
+}
+
+#[no_mangle]
+unsafe extern "C" fn pread(fd: c_int, to: *mut c_void, amount: usize, offset: i64) -> isize {
+    pread64(fd, to, amount, offset)
 }
 
 type XOpen = unsafe extern "C" fn(
@@ -92,7 +190,6 @@ unsafe extern "C" fn open(
     if code == ffi::SQLITE_OK && !(*file).pMethods.is_null() {
         let real = *(*file).pMethods;
         let mut layer = real;
-        layer.xRead = Some(read);
         layer.xWrite = Some(write);
         layer.xLock = Some(lock);
         // Only a database has shared memory.
@@ -104,32 +201,20 @@ unsafe extern "C" fn open(
     code
 }
 
-unsafe extern "C" fn read(
-    file: *mut ffi::sqlite3_file,
-    to: *mut c_void,
-    amount: c_int,
-    offset: i64,
-) -> c_int {
-    if fails(READ, offset) {
-        return ffi::SQLITE_IOERR_READ;
-    }
-    real(file).xRead.unwrap()(file, to, amount, offset)
-}
-
 unsafe extern "C" fn write(
     file: *mut ffi::sqlite3_file,
     from: *const c_void,
     amount: c_int,
     offset: i64,
 ) -> c_int {
-    if fails(WRITE, offset) {
+    if fails(WRITE) {
         return ffi::SQLITE_FULL;
     }
     real(file).xWrite.unwrap()(file, from, amount, offset)
 }
 
 unsafe extern "C" fn lock(file: *mut ffi::sqlite3_file, level: c_int) -> c_int {
-    if fails(LOCK, 0) {
+    if fails(LOCK) {
         return ffi::SQLITE_IOERR_LOCK;
     }
     real(file).xLock.unwrap()(file, level)
@@ -142,7 +227,7 @@ unsafe extern "C" fn shm_map(
     extend: c_int,
     out: *mut *mut c_void,
 ) -> c_int {
-    if fails(SHM_MAP, 0) {
+    if fails(SHM_MAP) {
         return ffi::SQLITE_IOERR_SHMMAP;
     }
     real(file).xShmMap.unwrap()(file, page, size, extend, out)
@@ -155,7 +240,7 @@ unsafe extern "C" fn shm_lock(
     flags: c_int,
 ) -> c_int {
     // Giving up a lock does not fail.
-    if flags & ffi::SQLITE_SHM_LOCK != 0 && fails(SHM_LOCK, 0) {
+    if flags & ffi::SQLITE_SHM_LOCK != 0 && fails(SHM_LOCK) {
         return ffi::SQLITE_IOERR_SHMLOCK;
     }
     real(file).xShmLock.unwrap()(file, offset, n, flags)
@@ -196,7 +281,10 @@ fn names(folder: &Path) -> Vec<String> {
 fn assert_no_damage(opened: &Opened, folder: &Path, what: &str) {
     let error = &opened.error;
     assert!(
-        matches!(error, None | Some(StateError::Database { .. })),
+        matches!(
+            error,
+            None | Some(StateError::Database { .. } | StateError::File { .. })
+        ),
         "{what}: {error:?}"
     );
     assert_eq!(opened.database.is_none(), error.is_some(), "{what}");
@@ -234,7 +322,7 @@ fn make(dir: &Path, in_wal: bool) {
     };
     let tx = db.transaction().unwrap();
     fill(&tx, "note", ROWS / 2);
-    fill(&tx, "gone", 50);
+    fill(&tx, "gone", 15);
     tx.execute_batch("DELETE FROM gone").unwrap();
     tx.commit().unwrap();
     db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
@@ -246,32 +334,160 @@ fn make(dir: &Path, in_wal: bool) {
     }
 }
 
+/// A database from a file system without WAL, left by a crash in the middle of
+/// a write: some pages are already changed, and the journal has the old ones.
+fn make_with_journal(dir: &Path, _: bool) {
+    make(dir, false);
+    let folder = dir.join("app");
+    let database = folder.join("state.db");
+    let conn = Connection::open(&database).unwrap();
+    conn.execute_batch(
+        "PRAGMA journal_mode = DELETE; PRAGMA cache_size = 5;
+         BEGIN; UPDATE note SET text = 'changed' || text;",
+    )
+    .unwrap();
+    let files = read_files(&folder);
+    conn.execute_batch("ROLLBACK").unwrap();
+    drop(conn);
+    write_files(&folder, &files);
+}
+
+fn read_files(folder: &Path) -> Vec<(String, Vec<u8>)> {
+    let entries = fs::read_dir(folder).unwrap();
+    let mut files: Vec<_> = entries
+        .map(|entry| {
+            let entry = entry.unwrap();
+            let name = entry.file_name().into_string().unwrap();
+            (name, fs::read(entry.path()).unwrap())
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+/// Make the folder hold these files and no others.
+fn write_files(folder: &Path, files: &[(String, Vec<u8>)]) {
+    fs::remove_dir_all(folder).unwrap();
+    fs::create_dir_all(folder).unwrap();
+    for (name, bytes) in files {
+        fs::write(folder.join(name), bytes).unwrap();
+    }
+}
+
 #[test]
 fn a_failure_of_the_system_is_never_damage() {
     install();
     let dir = std::env::temp_dir().join(format!("midgard-state-faults-{}", std::process::id()));
     let folder = dir.join("app");
-    let database = folder.join("state.db");
 
-    // Every page of the database in turn, for as long as the error lasts.
-    make(&dir, false);
-    let before = fs::read(&database).unwrap();
-    for offset in (0..before.len() as i64).step_by(4096) {
-        let what = format!("read at {offset}");
-        FAILURES.store(0, SeqCst);
-        OFFSET.store(offset, SeqCst);
-        WORKING.store(0, SeqCst);
+    // Every block of every file in turn, for as long as the error lasts.
+    for (file, fixture) in [
+        ("state.db", make as fn(&Path, bool)),
+        ("state.db-wal", make),
+        ("state.db-shm", make),
+        ("state.db-journal", make_with_journal),
+        ("state.db", make_with_journal),
+    ] {
+        fixture(&dir, file != "state.db");
+        let files = read_files(&folder);
+        FILE.store(FILES.iter().position(|f| *f == file).unwrap(), SeqCst);
+        let size = fs::metadata(folder.join(file)).unwrap().len() as i64;
+        assert!(size > BLOCK, "{file}: {size}");
+        let mut refused = 0;
+        for offset in (0..size).step_by(BLOCK as usize) {
+            for only_sqlite in [false, true] {
+                let what = format!("{file} at {offset}, only SQLite: {only_sqlite}");
+                write_files(&folder, &files);
+                FAILURES.store(0, SeqCst);
+                OFFSET.store(offset, SeqCst);
+                ONLY_SQLITE.store(only_sqlite, SeqCst);
+                WORKING.store(0, SeqCst);
+                KIND.store(READ, SeqCst);
+                let started = Instant::now();
+                let opened = state::open_in(&dir, "app", UPGRADES);
+                KIND.store(NONE, SeqCst);
+                assert_no_damage(&opened, &folder, &what);
+                // SQLite does not read the inside of a free page.
+                assert_eq!(opened.error.is_some(), FAILURES.load(SeqCst) > 0, "{what}");
+                assert!(started.elapsed().as_secs() < 4, "{what}: it waited");
+                refused += usize::from(opened.error.is_some());
+                drop(opened);
+                assert_rows(&dir, &what);
+            }
+        }
+        // SQLite reads shared memory without a system call.
+        assert_eq!(refused > 0, file != "state.db-shm", "{file}");
+    }
+    FILE.store(FILES.len(), SeqCst);
+    OFFSET.store(-1, SeqCst);
+
+    // A disk on which one in so many reads fails, whoever reads.
+    for only_sqlite in [false, true] {
+        ONLY_SQLITE.store(only_sqlite, SeqCst);
+        for fixture in [make as fn(&Path, bool), make_with_journal] {
+            fixture(&dir, true);
+            let files = read_files(&folder);
+            for one_in in (2..60).chain((60..600).step_by(23)) {
+                for first in [0, one_in / 2] {
+                    let what = format!("one in {one_in} from {first}, only SQLite: {only_sqlite}");
+                    write_files(&folder, &files);
+                    ONE_IN.store(one_in, SeqCst);
+                    WORKING.store(first, SeqCst);
+                    KIND.store(READ, SeqCst);
+                    let opened = state::open_in(&dir, "app", UPGRADES);
+                    KIND.store(NONE, SeqCst);
+                    assert_no_damage(&opened, &folder, &what);
+                    drop(opened);
+                    assert_rows(&dir, &what);
+                }
+            }
+        }
+    }
+    ONE_IN.store(1, SeqCst);
+    ONLY_SQLITE.store(false, SeqCst);
+
+    // A damaged database stays too while any of its files cannot be read, and
+    // moves when they can.
+    for file in FILES {
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&folder).unwrap();
+        for name in FILES {
+            // The zero makes it a finished journal, which SQLite leaves alone.
+            fs::write(folder.join(name), "\0no database".repeat(900)).unwrap();
+        }
+        let before = read_files(&folder);
+        FILE.store(FILES.iter().position(|f| *f == file).unwrap(), SeqCst);
+        // A block that SQLite does not come to: it stops at the first page.
+        OFFSET.store(BLOCK, SeqCst);
         KIND.store(READ, SeqCst);
         let opened = state::open_in(&dir, "app", UPGRADES);
         KIND.store(NONE, SeqCst);
-        assert_no_damage(&opened, &folder, &what);
-        // SQLite does not read the inside of a free page.
-        assert_eq!(opened.error.is_some(), FAILURES.load(SeqCst) > 0, "{what}");
-        drop(opened);
-        assert!(fs::read(&database).unwrap() == before, "{what}");
+        assert!(
+            matches!(opened.error, Some(StateError::File { .. })),
+            "{file}: {:?}",
+            opened.error
+        );
+        let after = read_files(&folder);
+        for ((name, before), (_, after)) in before.iter().zip(&after) {
+            // SQLite makes the shared memory anew by itself.
+            assert!(before == after || name == "state.db-shm", "{file}: {name}");
+        }
+        let opened = state::open_in(&dir, "app", UPGRADES);
+        assert!(
+            matches!(
+                opened.error,
+                Some(StateError::Damaged {
+                    moved_to: Some(_),
+                    then: None,
+                    ..
+                })
+            ),
+            "{file}: {:?}",
+            opened.error
+        );
     }
+    FILE.store(FILES.len(), SeqCst);
     OFFSET.store(-1, SeqCst);
-    assert_rows(&dir, "after the failed reads");
 
     // Every call in turn, once and for good, with and without a `-wal` file.
     for in_wal in [false, true] {
@@ -327,7 +543,11 @@ fn a_failure_of_the_system_is_never_damage() {
                 assert!(
                     matches!(
                         error,
-                        None | Some(StateError::Database { .. } | StateError::Upgrade { .. })
+                        None | Some(
+                            StateError::Database { .. }
+                                | StateError::Upgrade { .. }
+                                | StateError::File { .. }
+                        )
                     ),
                     "{what}: {error:?}"
                 );

@@ -27,15 +27,16 @@ pub(super) struct Files {
 ///
 /// The file is empty, except while a damaged database is moved: then it holds
 /// the number of the new name. A move is several renames, and this lets the
-/// next start finish one that was interrupted.
+/// next start bring the rest of the files to the same name. The note never
+/// causes a move of a database: see [`Files::interrupted_move`].
 #[derive(Debug)]
 pub(super) struct Lock {
     file: File,
 }
 
 impl Lock {
-    /// The number of a move that has begun and not ended.
-    pub(super) fn begun(&self) -> io::Result<Option<u32>> {
+    /// The number of a move that may not have ended.
+    fn noted(&self) -> io::Result<Option<u32>> {
         let mut text = [0; 16];
         let length = self.file.read_at(&mut text, 0)?;
         let text = std::str::from_utf8(&text[..length]).unwrap_or_default();
@@ -43,7 +44,7 @@ impl Lock {
         Ok(text.strip_suffix('\n').and_then(|n| n.parse().ok()))
     }
 
-    fn begin(&self, number: u32) -> io::Result<()> {
+    fn note(&self, number: u32) -> io::Result<()> {
         // Written over an earlier note, so a full disk cannot lose that one.
         let note = format!("{number}\n");
         self.file.write_all_at(note.as_bytes(), 0)?;
@@ -51,8 +52,13 @@ impl Lock {
         self.file.sync_all()
     }
 
-    fn end(&self) -> io::Result<()> {
-        self.file.set_len(0)
+    /// Remove a note, if there is one, before a new database is made.
+    pub(super) fn clear(&self) -> io::Result<()> {
+        if self.file.metadata()?.len() == 0 {
+            return Ok(());
+        }
+        self.file.set_len(0)?;
+        self.file.sync_all()
     }
 }
 
@@ -133,44 +139,92 @@ impl Files {
         }
     }
 
-    /// Rename the database and its companions to `state-damaged-<n>.db`, or
-    /// finish the move that `lock` says was interrupted. `lock` is held
-    /// [`Hold::Alone`]. Nothing is ever overwritten.
-    pub(super) fn move_aside(&self, lock: &Lock) -> Result<PathBuf, StateError> {
-        let database = self.database();
-        let lock_error = |source| file_error(&self.folder.join("state.lock"), source);
-        let begun = lock.begun().map_err(lock_error)?;
-        let resumed = begun.filter(|n| {
-            // Files of both names mean that something else made one of them.
-            with_companions(&database)
-                .zip(with_companions(&self.damaged(*n)))
-                .all(|(from, to)| !exists(&from) || !exists(&to))
-        });
-        let number = resumed.unwrap_or_else(|| {
-            (1..)
-                .find(|n| !with_companions(&self.damaged(*n)).any(|to| exists(&to)))
-                .expect("there is always another number")
-        });
-        let to = self.damaged(number);
-        lock.begin(number).map_err(lock_error)?;
-        let mut moved = resumed.is_some();
-        for (from, to) in with_companions(&database).zip(with_companions(&to)) {
-            match fs::rename(&from, &to) {
-                Ok(()) => moved = true,
-                Err(e) if e.kind() == ErrorKind::NotFound => {}
-                Err(e) => {
-                    if !moved {
-                        // Nothing to finish: the next start looks again.
-                        let _ = lock.end();
+    /// Read every file of the database to its end, without SQLite.
+    ///
+    /// SQLite reports some failed reads as damage. What cannot be read here is
+    /// an error, and then nothing may be moved. `state.lock` is held
+    /// [`Hold::Alone`]: closing a file gives up the locks that SQLite holds on
+    /// it anywhere in this process.
+    pub(super) fn read_all(&self) -> Result<(), StateError> {
+        for path in with_companions(&self.database()) {
+            read_to_end(&path).map_err(|source| file_error(&path, source))?;
+        }
+        Ok(())
+    }
+
+    /// The new name of a database whose move was interrupted.
+    ///
+    /// The database is renamed first, so while it is in its place there is
+    /// nothing to finish, whatever the note says. Only companions of a
+    /// database that is gone can be left.
+    pub(super) fn interrupted_move(&self, lock: &Lock) -> Result<Option<PathBuf>, StateError> {
+        let find = || {
+            let Some(number) = lock.noted()? else {
+                return Ok(None);
+            };
+            if exists(&self.database())? {
+                return Ok(None);
+            }
+            let to = self.damaged(number);
+            let mut begun = false;
+            for (from, to) in with_companions(&self.database()).zip(with_companions(&to)) {
+                if exists(&to)? {
+                    begun = true;
+                    if exists(&from)? {
+                        // They are not from the same move.
+                        return Ok(None);
                     }
-                    return Err(file_error(&from, e));
                 }
             }
+            Ok(begun.then_some(to))
+        };
+        find().map_err(|source| file_error(&self.folder.join("state.lock"), source))
+    }
+
+    /// Rename the database and its companions to the next free
+    /// `state-damaged-<n>.db`. `lock` is held [`Hold::Alone`]. Nothing is ever
+    /// overwritten.
+    pub(super) fn move_aside(&self, lock: &Lock) -> Result<PathBuf, StateError> {
+        let mut number = 1;
+        while self.is_taken(number)? {
+            number += 1;
         }
-        lock.end().map_err(lock_error)?;
+        lock.note(number)
+            .map_err(|source| file_error(&self.folder.join("state.lock"), source))?;
+        self.finish_move(lock, self.damaged(number))
+    }
+
+    /// Rename what is still in its place, and remove the note.
+    pub(super) fn finish_move(&self, lock: &Lock, to: PathBuf) -> Result<PathBuf, StateError> {
+        for (from, to) in with_companions(&self.database()).zip(with_companions(&to)) {
+            match fs::rename(&from, &to) {
+                // Each name is on the disk before the next one changes, so a
+                // power failure cannot leave the database without its `-wal`.
+                Ok(()) => File::open(&self.folder)
+                    .and_then(|folder| folder.sync_all())
+                    .map_err(|source| file_error(&self.folder, source))?,
+                Err(e) if e.kind() == ErrorKind::NotFound => {}
+                Err(source) => return Err(file_error(&from, source)),
+            }
+        }
+        // The move is done, and the user must hear of it. If the note stays,
+        // the next start only says so again.
+        let _ = lock.clear();
         // Only the `-wal` file may have been left.
-        let wal = with_companions(&to).next().filter(|_| !exists(&to));
-        Ok(wal.unwrap_or(to))
+        let wal = with_companions(&to).nth(1);
+        Ok(match exists(&to) {
+            Ok(false) => wal.unwrap_or(to),
+            _ => to,
+        })
+    }
+
+    fn is_taken(&self, number: u32) -> Result<bool, StateError> {
+        for path in with_companions(&self.damaged(number)) {
+            if exists(&path).map_err(|source| file_error(&path, source))? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn damaged(&self, number: u32) -> PathBuf {
@@ -178,17 +232,48 @@ impl Files {
     }
 }
 
-fn exists(path: &Path) -> bool {
-    fs::symlink_metadata(path).is_ok()
+/// Whether there is something of this name. A failure to find out is an error:
+/// taking it for "no" could hide a database.
+fn exists(path: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
-/// The companions of a database, then the database.
+/// Read a file, if it exists, only to see that this works.
+fn read_to_end(path: &Path) -> io::Result<()> {
+    let found = match fs::symlink_metadata(path) {
+        Ok(found) => found,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    if !found.is_file() {
+        // SQLite follows a link and keeps the other files next to its target,
+        // where this function does not look.
+        let message = "it seems damaged, but it is not a plain file, so it was not moved aside";
+        return Err(io::Error::new(ErrorKind::InvalidInput, message));
+    }
+    let read = io::copy(&mut File::open(path)?, &mut io::sink())?;
+    if read != found.len() {
+        let message = "the file could not be read to its end";
+        return Err(io::Error::new(ErrorKind::UnexpectedEof, message));
+    }
+    Ok(())
+}
+
+/// A database, then its companions.
 fn with_companions(database: &Path) -> impl Iterator<Item = PathBuf> + '_ {
-    COMPANIONS.iter().chain([&""]).map(|suffix| {
-        let mut path = database.as_os_str().to_owned();
-        path.push(suffix);
-        path.into()
-    })
+    [""].iter()
+        .chain(&COMPANIONS)
+        .map(|suffix| companion(database, suffix))
+}
+
+pub(super) fn companion(database: &Path, suffix: &str) -> PathBuf {
+    let mut path = database.as_os_str().to_owned();
+    path.push(suffix);
+    path.into()
 }
 
 fn is_folder_name(name: &str) -> bool {

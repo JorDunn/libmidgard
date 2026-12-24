@@ -539,45 +539,153 @@ fn a_wide_lock_file_is_narrowed() {
     assert_eq!(mode(&tmp.path("app/state.lock")), 0o600);
 }
 
-#[test]
-fn an_interrupted_move_is_finished_and_reported() {
-    let tmp = Tmp::new();
-    let db = good(&tmp, &[NOTES]);
+/// A database with one row in the file and one only in its `-wal`. Both files
+/// and an empty `-journal` are left.
+fn old_and_wal(tmp: &Tmp) {
+    let db = good(tmp, &[NOTES]);
     add(&db, "old");
     db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
         .unwrap();
     keep_wal(&db);
     add(&db, "in the wal");
     drop(db);
-    // The process stopped after the first file. The database that is left is
-    // sound, but older.
+    tmp.write("app/state.db-journal", "");
+}
+
+/// Do the first `count` renames of a move to number 1.
+fn begin_move(tmp: &Tmp, count: usize) {
     tmp.write("app/state.lock", "1\n");
-    let wal = "app/state-damaged-1.db-wal";
-    fs::rename(tmp.path("app/state.db-wal"), tmp.path(wal)).unwrap();
-
-    let (db, moved_to) = replaced(&tmp);
-
-    assert!(notes(&db).is_empty());
-    assert_eq!(moved_to, tmp.path("app/state-damaged-1.db"));
-    drop(db);
-    // The two parts are together again.
-    assert_eq!(
-        notes(&Connection::open(moved_to).unwrap()),
-        ["old", "in the wal"]
-    );
-    good(&tmp, &[NOTES]);
+    for suffix in ["", "-wal", "-journal"].iter().take(count) {
+        let from = tmp.path(&format!("app/state.db{suffix}"));
+        let to = tmp.path(&format!("app/state-damaged-1.db{suffix}"));
+        fs::rename(from, to).unwrap();
+    }
 }
 
 #[test]
-fn a_finished_move_never_replaces_a_file() {
+fn an_interrupted_move_is_finished_and_reported() {
+    for done in 1..=3 {
+        let tmp = Tmp::new();
+        old_and_wal(&tmp);
+        begin_move(&tmp, done);
+
+        let (db, moved_to) = replaced(&tmp);
+
+        assert!(notes(&db).is_empty(), "{done}");
+        assert_eq!(moved_to, tmp.path("app/state-damaged-1.db"));
+        drop(db);
+        // The parts are together again.
+        assert_eq!(
+            notes(&Connection::open(moved_to).unwrap()),
+            ["old", "in the wal"],
+            "{done}"
+        );
+        good(&tmp, &[NOTES]);
+    }
+}
+
+#[test]
+fn a_noted_move_that_did_not_begin_moves_no_sound_database() {
     let tmp = Tmp::new();
-    drop(good(&tmp, &[NOTES]));
-    tmp.write("app/state.lock", "1\n");
-    tmp.write("app/state-damaged-1.db", "someone else's");
+    old_and_wal(&tmp);
+    begin_move(&tmp, 0);
+    assert_eq!(notes(&good(&tmp, &[NOTES])), ["old", "in the wal"]);
+    assert!(!names(&tmp).iter().any(|name| name.contains("damaged")));
+}
+
+#[test]
+fn an_old_note_next_to_a_new_database_moves_nothing() {
+    // What is left of the earlier damaged database: all, only the `-wal`,
+    // nothing.
+    for left in [&["", "-wal"][..], &["-wal"], &[]] {
+        let tmp = Tmp::new();
+        add(&good(&tmp, &[NOTES]), "new");
+        for suffix in left {
+            tmp.write(&format!("app/state-damaged-1.db{suffix}"), "earlier");
+        }
+        tmp.write("app/state.lock", "1\n");
+
+        assert_eq!(notes(&good(&tmp, &[NOTES])), ["new"], "{left:?}");
+
+        // It is gone, so it cannot mislead a later start either.
+        let note = fs::read(tmp.path("app/state.lock")).unwrap();
+        assert!(note.is_empty(), "{left:?}");
+        for suffix in left {
+            let kept = fs::read(tmp.path(&format!("app/state-damaged-1.db{suffix}")));
+            assert_eq!(kept.unwrap(), b"earlier", "{left:?}");
+        }
+    }
+}
+
+#[test]
+fn finishing_a_move_never_replaces_a_file() {
+    let tmp = Tmp::new();
+    old_and_wal(&tmp);
+    begin_move(&tmp, 1);
+    tmp.write("app/state-damaged-1.db-wal", "someone else's");
     let (_db, moved_to) = replaced(&tmp);
-    assert_eq!(moved_to, tmp.path("app/state-damaged-2.db"));
-    let kept = fs::read_to_string(tmp.path("app/state-damaged-1.db")).unwrap();
+    assert_eq!(moved_to, tmp.path("app/state-damaged-2.db-wal"));
+    let kept = fs::read_to_string(tmp.path("app/state-damaged-1.db-wal")).unwrap();
     assert_eq!(kept, "someone else's");
+}
+
+#[test]
+fn a_second_look_that_finds_nothing_moves_nothing() {
+    let tmp = Tmp::new();
+    old_and_wal(&tmp);
+    let files = Files::prepare(tmp.as_ref(), "app").unwrap();
+    let moved = replace_damaged(&files, 1, SHORT_WAIT).unwrap();
+    assert_eq!(moved, None);
+    assert_eq!(notes(&good(&tmp, &[NOTES])), ["old", "in the wal"]);
+}
+
+#[test]
+fn a_process_that_waited_opens_the_database_that_another_one_made() {
+    let tmp = Tmp::new();
+    // This process saw damage. Before it got the lock, another one replaced
+    // the file and kept the new one open.
+    let other = good(&tmp, &[NOTES]);
+    add(&other, "new");
+    let files = Files::prepare(tmp.as_ref(), "app").unwrap();
+    let moved = replace_damaged(&files, 1, SHORT_WAIT).unwrap();
+    assert_eq!(moved, None);
+    let db = open_files(&files, &[NOTES], SHORT_WAIT).unwrap();
+    assert_eq!(notes(&db), ["new"]);
+}
+
+#[test]
+fn a_damaged_database_behind_a_link_stays_where_it_is() {
+    let tmp = Tmp::new();
+    let garbage = "not a database ".repeat(500);
+    tmp.write("elsewhere.db", &garbage);
+    fs::create_dir(tmp.path("app")).unwrap();
+    std::os::unix::fs::symlink(tmp.path("elsewhere.db"), tmp.path("app/state.db")).unwrap();
+
+    let error = refused(&tmp, &[NOTES]);
+
+    assert!(matches!(error, StateError::File { .. }), "{error:?}");
+    assert!(error.to_string().contains("not a plain file"), "{error}");
+    assert_eq!(names(&tmp), ["state.db", "state.lock"]);
+    // A sound one behind a link is fine.
+    fs::remove_file(tmp.path("elsewhere.db")).unwrap();
+    add(&good(&tmp, &[NOTES]), "kept");
+    assert_eq!(notes(&good(&tmp, &[NOTES])), ["kept"]);
+    assert!(tmp.path("elsewhere.db").exists());
+}
+
+#[test]
+fn a_schema_that_makes_no_sense_is_damage() {
+    let tmp = Tmp::new();
+    let db = good(&tmp, &[NOTES]);
+    db.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, false)
+        .unwrap();
+    db.execute_batch(
+        "PRAGMA writable_schema = ON;
+         UPDATE sqlite_schema SET sql = 'CREATE TABLE note (';",
+    )
+    .unwrap();
+    drop(db);
+    replaced(&tmp);
 }
 
 #[test]

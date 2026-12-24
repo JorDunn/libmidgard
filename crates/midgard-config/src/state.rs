@@ -105,16 +105,42 @@
 //!
 //! - **Damaged.** The file is moved to `state-damaged-1.db` (or the next free
 //!   number) in the same folder, with SQLite's files that belong to it, and
-//!   the app gets a new database. Nothing deletes the old one. Damage is a
-//!   file that is not a database, a broken structure inside it, or a `-wal`
-//!   file whose database is empty or gone. A failed read, a full disk, a
-//!   missing permission, too little memory or a lock never moves the file, and
-//!   neither does anything that could be one of these. Damage that appears
-//!   while the app runs shows as an error from its queries, and the next start
-//!   replaces the file.
+//!   the app gets a new database. Nothing deletes the old one. The next section
+//!   says when this happens. Damage that appears while the app runs shows as an
+//!   error from its queries, and the next start replaces the file.
 //! - **Not readable or not writable.** The file stays as it is.
 //! - **From a newer version of the app.** The file stays as it is.
 //! - **A failed upgrade.** All changes of this start are undone.
+//!
+//! # When a database is moved
+//!
+//! Only [`open`] moves one, and only if all of this is true:
+//!
+//! 1. It is damaged, which means one of these:
+//!    - SQLite says that the file is not a database, that its structure is
+//!      broken, or that it cannot make sense of the stored schema.
+//!    - `state.db` is empty or gone, and its `-wal` file is not empty.
+//! 2. No read by SQLite failed during that look. SQLite reports some failed
+//!    reads as damage, so [`open`] also asks it for the system's error, and
+//!    checks that no `-journal` file is left that SQLite could not use.
+//! 3. No process of the app has the database open, this one included. [`open`]
+//!    waits up to five seconds for that, and nobody can open the database
+//!    until the move is done.
+//! 4. `state.db` and its `-wal`, `-journal` and `-shm` files are plain files,
+//!    not links, and ordinary reads get all of their bytes.
+//! 5. A second look, after those reads, finds damage too, also without a
+//!    failed read.
+//! 6. The ordinary reads work once more after that.
+//!
+//! In every other case the files stay where they are: on a failing or full
+//! disk, without permission, with too little memory, or while a lock is held.
+//! If a file cannot be read, that lasts until it can be, also for a database
+//! that is damaged as well.
+//!
+//! A move that was interrupted is finished at the next start. `state.db` goes
+//! first, so what is left are files whose database has already moved. They
+//! follow it if they can be read. A `state.db` that is in its place never moves
+//! for this reason.
 //!
 //! # Several processes
 //!
@@ -131,8 +157,8 @@
 //! `$XDG_STATE_HOME/midgard`, else `~/.local/state/midgard`. State can be
 //! private, so the app's folder gets mode 0700 and the files of the database
 //! 0600, also when they exist with a wider mode. `state.lock` in the folder
-//! tells processes of the app that a database is in use, and notes a move that
-//! is under way, so that the next start can finish it. Do not delete it while
+//! tells processes of the app that a database is in use, and notes the new name
+//! during a move, so that the next start can finish it. Do not delete it while
 //! the app runs.
 //!
 //! # Limits
@@ -281,14 +307,17 @@ fn open_files(files: &Files, upgrades: &[Upgrade], wait: Duration) -> Result<Dat
         let message = "another process is replacing a damaged database";
         file_error(&path, io::Error::new(io::ErrorKind::TimedOut, message))
     })?;
-    if lock.begun().map_err(|e| file_error(&path, e))?.is_some() {
-        // A move was interrupted: a mover at work would not share the lock.
+    // A mover at work would not share the lock.
+    if files.interrupted_move(&lock)?.is_some() {
         return Err(StateError::Damaged {
             path,
             moved_to: None,
             then: None,
         });
     }
+    // An old note means nothing next to a database, so a failure here is no
+    // reason to do without one.
+    let _ = lock.clear();
     files.make_private()?;
     let mut connection = schema::inspect(&path, upgrades.len(), wait)?;
     // Again for a new file. Nothing is in it yet, and SQLite gives its other
@@ -301,29 +330,30 @@ fn open_files(files: &Files, upgrades: &[Upgrade], wait: Duration) -> Result<Dat
     })
 }
 
-/// Move the damaged database aside. `None` if another process of the app did
-/// that first.
+/// Move the damaged database aside. `None` means: open it again. Another
+/// process may have replaced it, or this second look found it sound.
+///
+/// The module docs list the conditions for a move. Keep them in step.
 fn replace_damaged(
     files: &Files,
     known: usize,
     wait: Duration,
 ) -> Result<Option<PathBuf>, StateError> {
-    let path = files.database();
     let Some(alone) = files.lock(Hold::Alone, wait)? else {
-        return Err(StateError::Damaged {
-            path,
-            moved_to: None,
-            then: None,
-        });
+        // Others have a database open. It can be a new one by now.
+        return Ok(None);
     };
-    if alone.begun().map_err(|e| file_error(&path, e))?.is_some() {
-        return files.move_aside(&alone).map(Some);
+    files.read_all()?;
+    if let Some(to) = files.interrupted_move(&alone)? {
+        return files.finish_move(&alone, to).map(Some);
     }
-    // Look again now that nobody else can: the file may be a new one.
-    match schema::inspect(&path, known, wait) {
-        Err(StateError::Damaged { .. }) => files.move_aside(&alone).map(Some),
-        _ => Ok(None),
+    match schema::inspect(&files.database(), known, wait) {
+        Err(StateError::Damaged { .. }) => {}
+        _ => return Ok(None),
     }
+    // The disk may have begun to fail during that look.
+    files.read_all()?;
+    files.move_aside(&alone).map(Some)
 }
 
 #[cfg(test)]

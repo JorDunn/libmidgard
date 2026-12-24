@@ -3,9 +3,9 @@
 //! through the environment, as an app does.
 #![cfg(feature = "state")]
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Lines, Read};
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
 
 use midgard_config::state::{self, StateError, Upgrade};
 
@@ -56,6 +56,11 @@ fn child() {
             .unwrap();
         tx.commit().unwrap();
     }
+    if task == "stay" {
+        println!("written");
+        // Keep the database open until the parent ends this process.
+        std::thread::park();
+    }
 }
 
 /// A temp state folder, removed on drop.
@@ -82,17 +87,18 @@ impl Folder {
             .unwrap()
     }
 
+    /// Start a process and wait until it is about to open the database.
+    fn start_ready(&self, task: &str) -> (Child, Lines<BufReader<ChildStdout>>) {
+        let mut child = self.start(task);
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        assert!(lines.any(|line| line.unwrap().ends_with("ready")));
+        (child, lines)
+    }
+
     /// Let several processes open the database and write at the same moment.
     /// Returns how many of them replaced a damaged database.
     fn write_at_once(&self) -> usize {
-        let mut children: Vec<_> = (0..PROCESSES)
-            .map(|_| {
-                let mut child = self.start("write");
-                let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-                assert!(lines.any(|line| line.unwrap().ends_with("ready")));
-                (child, lines)
-            })
-            .collect();
+        let mut children: Vec<_> = (0..PROCESSES).map(|_| self.start_ready("write")).collect();
         for (child, _) in &mut children {
             drop(child.stdin.take()); // the end of its input is the signal
         }
@@ -103,6 +109,41 @@ impl Folder {
             let stderr = String::from_utf8_lossy(&output.stderr);
             assert!(output.status.success(), "{stderr}");
         }
+        replaced
+    }
+
+    /// Like `write_at_once`, but no process closes the database before all of
+    /// them have written.
+    fn write_and_stay(&self) -> usize {
+        let mut children: Vec<_> = (0..PROCESSES).map(|_| self.start_ready("stay")).collect();
+        for (child, _) in &mut children {
+            drop(child.stdin.take());
+        }
+        let mut replaced = 0;
+        let mut failed = Vec::new();
+        for (child, lines) in &mut children {
+            let mut written = false;
+            for line in lines {
+                match line.unwrap().as_str() {
+                    "replaced" => replaced += 1,
+                    "written" => {
+                        written = true;
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            if !written {
+                let mut stderr = String::new();
+                let _ = child.stderr.take().unwrap().read_to_string(&mut stderr);
+                failed.push(stderr);
+            }
+        }
+        for (mut child, _) in children {
+            child.kill().unwrap();
+            child.wait().unwrap();
+        }
+        assert!(failed.is_empty(), "{failed:?}");
         replaced
     }
 
@@ -144,6 +185,16 @@ fn processes_that_find_the_same_damage_replace_the_file_once() {
     let garbage = "not a database ".repeat(500);
     std::fs::write(folder.0.join("app/state.db"), garbage).unwrap();
     assert_eq!(folder.write_at_once(), 1);
+    assert_eq!(folder.counter(), (PROCESSES * WRITES) as i64);
+    assert_eq!(folder.damaged_files(), 1);
+}
+
+#[test]
+fn processes_that_keep_the_database_open_all_get_the_new_one() {
+    let folder = Folder::new("stay");
+    let garbage = "not a database ".repeat(500);
+    std::fs::write(folder.0.join("app/state.db"), garbage).unwrap();
+    assert_eq!(folder.write_and_stay(), 1);
     assert_eq!(folder.counter(), (PROCESSES * WRITES) as i64);
     assert_eq!(folder.damaged_files(), 1);
 }
