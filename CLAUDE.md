@@ -59,8 +59,10 @@ Crates in a virtual workspace, plus a directory example:
   here** — the crate boundary exists so exporters (Alacritty, Ghostty, niri and
   oh-my-posh) can read tokens without iced. `cargo tree` is the proof. In v2 it also holds
   theme parsing and resolution, the contrast rules and theme discovery, still with no async
-  runtime and no D-Bus. The exporters live in `midgard_theme::export`, one module per
-  format, and the crate's binary runs them: `midgard-theme export <alacritty|ghostty|niri>
+  runtime and no D-Bus. The built-in theme files live in `crates/midgard-theme/themes/`;
+  `themes/` at the root is a symlink to that folder. Keep them real files inside the crate:
+  release-plz does not follow symlinks. The exporters live in
+  `midgard_theme::export`, one module per format, and the crate's binary runs them: `midgard-theme export <alacritty|ghostty|niri>
   [--theme <id>] [--mode <light|dark|auto>]` and `midgard-theme export oh-my-posh
   [--layout <prompt|claude>] [--theme <id>]`.
 - `crates/libmidgard` — the iced integration layer consumers import: package

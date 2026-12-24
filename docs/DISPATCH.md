@@ -41,7 +41,7 @@ cargo tree -p midgard-config -e normal   # must show no iced, inotify or tokio
 
 | Label          | Meaning                                                                                   |
 | -------------- | ----------------------------------------------------------------------------------------- |
-| `lock:tokens`  | Changes a token struct or a `themes/*.toml` file.                                         |
+| `lock:tokens`  | Changes a token struct or a theme file (`crates/midgard-theme/themes/*.toml`).            |
 | `lock:icons`   | Changes the `Icon` enum or its assets.                                                    |
 | `area:tokens`  | Token structs, TOML I/O. Informational.                                                   |
 | `area:style`   | iced style helpers and widgets. Informational.                                            |
@@ -52,7 +52,7 @@ cargo tree -p midgard-config -e normal   # must show no iced, inotify or tokio
 | `area:ci`      | CI, release rig, repo workflow. Informational.                                            |
 
 Two branches that each add a token touch the same token structs and the
-same `themes/*.toml` files, so they conflict. That is what
+same theme files, so they conflict. That is what
 `lock:tokens` prevents.
 
 ## Needs human
@@ -127,9 +127,11 @@ it.
     entries (`changelog_include`). `midgard-theme`'s lists only its own, so
     a release that changed only `libmidgard` gives it a new version with no
     changelog section. A commit of a type the changelog skips (`docs:`,
-    `chore:`) that changes a crate's files still gives both a patch. A change
-    to `themes/*.toml` alone releases nothing: release-plz does not follow
-    the crate's symlinks to those files.
+    `chore:`) that changes a crate's files still gives both a patch. The theme
+    files are real files in `crates/midgard-theme/themes/` (`themes/` at the
+    root is a symlink to it), so a change to one releases both. Keep them
+    there: release-plz picks commits by crate folder and does not follow
+    symlinks.
 -   `midgard-config` has its own version, tags (`midgard-config-v...`) and
     changelog. A change to it releases only that crate. A release of the
     other two gives it a patch with no changelog section, because it depends
