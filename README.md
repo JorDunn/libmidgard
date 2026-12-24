@@ -78,7 +78,7 @@ Pin a release tag:
 ```toml
 [dependencies]
 iced = "0.14"
-libmidgard = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.0.0", version = "2.0.0", features = ["live"] }
+libmidgard = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["live"] }
 ```
 
 ```rust
@@ -124,11 +124,13 @@ blur = true
 
 The theme stays in its own file, `theme.toml`.
 
-An app reads its table into a type of its own with `midgard-config`:
+An app reads its table into a type of its own with `midgard-config`. Pin it to the same tag
+as `libmidgard`; with two different tags, Cargo builds `midgard-theme` twice:
 
 ```toml
 [dependencies]
-midgard-config = { git = "https://github.com/JorDunn/libmidgard", tag = "midgard-config-v0.1.0", version = "0.1.0", features = ["watch"] }
+libmidgard = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["live"] }
+midgard-config = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["watch"] }
 serde = { version = "1", features = ["derive"] }
 ```
 
@@ -360,9 +362,10 @@ for example `/usr/share/midgard/themes`. The API also changed in 2.0: the
 
 ## Versions
 
-Apps pin a release tag and move it when they choose. From 2.0, `libmidgard` and
-`midgard-theme` follow semantic versioning: removing or renaming a role or a helper is a
-major release. `midgard-config` has its own version and its own tags.
+Apps pin a release tag and move it when they choose. `libmidgard`, `midgard-theme` and
+`midgard-config` share one version and follow semantic versioning: removing or renaming a
+role, a helper or part of the settings API is a major release of all three. Each crate has
+its own tag, but every tag covers the whole repository, so pin all of them to one.
 
 ## License
 

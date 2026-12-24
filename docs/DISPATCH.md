@@ -118,24 +118,21 @@ it.
     git tags, not crates.io. Config is `release-plz.toml`; the workflow is
     `.github/workflows/release-plz.yml`. Never bump a version or edit a
     `CHANGELOG.md` by hand.
--   **Versions.** `libmidgard` and `midgard-theme` share one
-    version (`version_group` in `release-plz.toml`), because `libmidgard`
-    re-exports `midgard-theme` and apps pin `libmidgard` tags. A change to
-    either crate releases both at the higher level: from 2.0.0, `fix:` gives
-    2.0.1, `feat:` 2.1.0 and a breaking change 3.0.0, for both crates and
-    both tags. `libmidgard`'s changelog also lists the `midgard-theme`
-    entries (`changelog_include`). `midgard-theme`'s lists only its own, so
-    a release that changed only `libmidgard` gives it a new version with no
-    changelog section. A commit of a type the changelog skips (`docs:`,
-    `chore:`) that changes a crate's files still gives both a patch. The theme
-    files are real files in `crates/midgard-theme/themes/` (`themes/` at the
-    root is a symlink to it), so a change to one releases both. Keep them
-    there: release-plz picks commits by crate folder and does not follow
-    symlinks.
--   `midgard-config` has its own version, tags (`midgard-config-v...`) and
-    changelog. A change to it releases only that crate. A release of the
-    other two gives it a patch with no changelog section, because it depends
-    on `midgard-theme`.
+-   **Versions.** `libmidgard`, `midgard-theme` and `midgard-config` share
+    one version (`version_group` in `release-plz.toml`), so an app can pin
+    them to one tag. A change to any one releases all three at the highest
+    level: from 2.1.0, `fix:` gives 2.1.1, `feat:` 2.2.0 and a breaking
+    change (the settings API included) 3.0.0, for all three crates and tags.
+    Every tag covers the whole repo, so one tag serves every crate.
+-   **Changelogs.** Each crate lists its own commits, and `libmidgard` also
+    lists the `midgard-theme` ones (`changelog_include`). A crate that only
+    follows the others gets the new version and tag with no changelog
+    section. A commit of a type the changelog skips (`docs:`, `chore:`) that
+    changes a crate's files still gives all three a patch.
+-   The theme files are real files in `crates/midgard-theme/themes/`
+    (`themes/` at the root is a symlink to it), so a change to one is
+    released. Keep them there: release-plz picks commits by crate folder and
+    does not follow symlinks.
 -   Tags are cut only when a `chore: release` PR merges (`release_always =
     false`). The first release of a new crate goes through that PR too: it
     keeps the version in the crate's `Cargo.toml` and gets its changelog.
