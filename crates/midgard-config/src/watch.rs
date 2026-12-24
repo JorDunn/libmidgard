@@ -92,8 +92,10 @@ impl Config {
     ///
     /// The file and its folder do not have to exist yet, and either may be a
     /// symbolic link. Nothing is polled: the watcher sleeps until something
-    /// happens in the folder, or, while the folder is missing, in the nearest
-    /// one above it that exists. System files are followed in the same way.
+    /// happens in the folder or in the one that holds it, or, while the folder
+    /// is missing, in the nearest one above it that exists. It reads the file
+    /// only for a name that leads to it, so a change to anything else there
+    /// costs no read. System files are followed in the same way.
     ///
     /// An empty or broken file may be a save that is only half done, so it is
     /// reported about half a second later than other changes.
@@ -103,10 +105,15 @@ impl Config {
     ///
     /// # Limits
     ///
-    /// - Moving or relinking a folder *above* the config folder, such as
-    ///   `~/.config`, is not noticed while the config folder itself exists.
+    /// - Relinking the folder that holds the config folder, such as
+    ///   `~/.config`, or moving or relinking one further up, is not noticed
+    ///   while the config folder itself exists.
     /// - A folder that this user may not list cannot be watched. That is
-    ///   reported only when no other folder is left to watch.
+    ///   reported only when no other folder is left to watch; the folder that
+    ///   holds it does not count.
+    /// - If the folder that holds the config folder cannot be watched, a
+    ///   config folder that is deleted while a process still uses it, such as
+    ///   a shell in it, is noticed only when that process lets go.
     /// - inotify does not see changes that another machine makes on a network
     ///   file system.
     /// - A program that saves in place and stops in the middle cannot be told
@@ -118,8 +125,8 @@ impl Config {
     /// - While a program saves in place again and again without a pause, the
     ///   file is never quiet, and the app gets news later and less often. The
     ///   beginning of a save that is written in several parts can then show, if
-    ///   it is valid. An empty or broken file is reported if each read finds
-    ///   one for three seconds.
+    ///   it is valid. If each read finds an empty or broken file for three
+    ///   seconds, the app gets the defaults or the error.
     ///
     /// Saving by renaming a finished file into place has neither problem.
     ///

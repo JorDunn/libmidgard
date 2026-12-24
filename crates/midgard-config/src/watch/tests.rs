@@ -1,6 +1,7 @@
 use std::fs::File;
 use std::io::Write;
 use std::os::unix::fs::symlink;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use super::*;
@@ -307,6 +308,88 @@ fn a_folder_deleted_and_made_again_is_followed() {
     tmp.write(USER, BOTTOM);
     app.expect_change(&panel("bottom"));
     tmp.save_atomic(USER, LEFT);
+    app.expect_change(&panel("left"));
+}
+
+/// The kernel reports the deletion of a folder on the folder itself only when
+/// no process uses it any more, and a shell may still be in it.
+#[test]
+fn an_empty_folder_made_again_while_the_old_one_is_in_use_is_followed() {
+    let tmp = Tmp::new();
+    let folder = tmp.path("home/.config/midgard");
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut app = App::start(&tmp);
+    app.expect_quiet(); // past the first read
+    let _in_use = File::open(&folder).unwrap();
+    std::fs::remove_dir(&folder).unwrap();
+    std::fs::create_dir(&folder).unwrap();
+    tmp.write(USER, BOTTOM);
+    app.expect_change(&panel("bottom"));
+    tmp.save_atomic(USER, LEFT);
+    app.expect_change(&panel("left"));
+}
+
+/// Make and remove things beside the config folder, as other programs do in
+/// `~/.config`.
+fn next_door(tmp: &Tmp) {
+    tmp.write("home/.config/other.toml", LEFT);
+    tmp.save_atomic("home/.config/other.toml", BOTTOM);
+    std::fs::create_dir(tmp.path("home/.config/other")).unwrap();
+    std::fs::remove_dir(tmp.path("home/.config/other")).unwrap();
+    std::fs::remove_file(tmp.path("home/.config/other.toml")).unwrap();
+}
+
+#[test]
+fn changes_beside_the_config_folder_cause_no_read() {
+    let tmp = Tmp::new();
+    tmp.write(USER, BOTTOM);
+    let config = Config::from_env(&tmp.env());
+    let loaded = config.load("panel");
+    let (seen, reads) = std::sync::mpsc::channel();
+    // Old enough for the first read to be believed, so that it is the only one.
+    std::thread::sleep(DEBOUNCE);
+    let mut app = App::start_hooked(&config, &loaded, move |read, moment| {
+        if moment == Moment::AfterRead {
+            seen.send(read).unwrap();
+        }
+    });
+    assert_eq!(reads.recv_timeout(EXPECT), Ok(1));
+    next_door(&tmp);
+    app.expect_quiet();
+    assert_eq!(reads.try_iter().count(), 0);
+}
+
+#[test]
+fn changes_beside_the_config_folder_do_not_hold_a_broken_file_back() {
+    let tmp = Tmp::new();
+    tmp.write(USER, BOTTOM);
+    let mut app = App::start(&tmp);
+    let done = AtomicBool::new(false);
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            // Far more often than the time an empty file must stay as it is.
+            while !done.load(Ordering::Relaxed) {
+                next_door(&tmp);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        });
+        let saved = Instant::now();
+        tmp.write(USER, "");
+        let event = app.wait(EXPECT);
+        done.store(true, Ordering::Relaxed);
+        assert!(matches!(event, Some(Event::Changed(_))), "{event:?}");
+        assert!(saved.elapsed() < SOON, "{:?}", saved.elapsed());
+    });
+}
+
+#[test]
+fn moving_the_folder_that_holds_the_config_folder_is_seen() {
+    let tmp = Tmp::new();
+    tmp.write(USER, BOTTOM);
+    let mut app = App::start(&tmp);
+    std::fs::rename(tmp.path("home/.config"), tmp.path("home/old")).unwrap();
+    app.expect_change(&Panel::default());
+    tmp.write(USER, LEFT);
     app.expect_change(&panel("left"));
 }
 
