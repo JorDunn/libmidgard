@@ -66,10 +66,18 @@
 //!
 //! With the `watch` feature, `Config::watch` tells a running app when its
 //! table changes.
+//!
+//! # History and other state
+//!
+//! With the `state` feature, `midgard_config::state` opens a SQLite database
+//! for an app that has history or searchable data. It is off by default, and
+//! an app without it does not compile SQLite.
 #![warn(missing_docs)]
 
 mod config;
 mod error;
+#[cfg(feature = "state")]
+pub mod state;
 #[cfg(test)]
 mod testing;
 #[cfg(feature = "watch")]

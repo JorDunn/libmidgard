@@ -10,7 +10,8 @@ cargo build --workspace
 cargo test --workspace                                  # token, theme-file, contrast and widget tests
 cargo clippy --workspace --all-targets -- -D warnings   # CI gate — keep it green
 cargo clippy -p libmidgard -- -D warnings               # CI gate — the library without `live`
-cargo clippy -p midgard-config -- -D warnings           # local gate — the crate without `watch`
+cargo clippy -p midgard-config -- -D warnings           # local gate — the crate without its features
+cargo clippy -p midgard-config --features state -- -D warnings  # local gate — `state` without `watch`
 cargo fmt --check                                       # CI gate
 cargo run --example gallery                             # visual preview (needs a Wayland/X11 session)
 cargo run -p midgard-theme -- export alacritty          # print an Alacritty colours config
@@ -18,7 +19,7 @@ cargo run -p midgard-theme -- export ghostty            # print a Ghostty theme 
 cargo run -p midgard-theme -- export niri               # print a niri config file
 cargo run -p midgard-theme -- export oh-my-posh         # print an oh-my-posh shell prompt
 cargo tree -p midgard-theme -e normal                   # must show ONLY serde/toml/thiserror
-cargo tree -p midgard-config -e normal                  # must show no iced, inotify or tokio
+cargo tree -p midgard-config -e normal                  # must show no iced, inotify, tokio or SQLite
 ```
 
 All four build jobs (fmt, clippy, test, gallery build) must pass before any change is done;
@@ -80,8 +81,12 @@ Crates in a virtual workspace, plus a directory example:
   from `midgard_theme::paths`; never add a second set of path rules. The off-by-default
   `watch` feature adds `Config::watch` (`src/watch.rs` and `src/watch/`), which follows
   the file; it is the only code in the crate allowed inotify and tokio (see Boundaries).
-  Tables are named by function (`[panel]`), never by a codename. The crate dev-depends on
-  itself with `watch` on, as `libmidgard` does with `live`.
+  Tables are named by function (`[panel]`), never by a codename. The off-by-default
+  `state` feature adds `midgard_config::state` (`src/state.rs` and `src/state/`): a SQLite
+  database per app in `<state>/<app>/state.db`. It is the only code that uses `rusqlite`,
+  and it never uses tokio. The crate owns opening, upgrades and errors; each app owns its
+  tables. The crate dev-depends on itself with both features on, as `libmidgard` does with
+  `live`.
 
 Target: **stable iced 0.14** (`iced_layershell` 0.19.x tracks it).
 
@@ -212,6 +217,10 @@ rules are in `design/MIDGARD-STYLE-GUIDE.md`.
 - **inotify and tokio are also allowed in the `watch` code of `midgard-config`,** as
   optional dependencies that the off-by-default `watch` feature turns on (approved
   2026-12-23). They serve following `config.toml`. The crate never depends on iced.
+- **rusqlite (with its `bundled` feature) is allowed in the `state` code of
+  `midgard-config` only,** as an optional dependency that the off-by-default
+  `state` feature turns on (approved 2026-12-23). It serves the per-app state
+  database.
 - **Live switching.** `midgard::live` watches the shared selection file
   (`<config>/theme.toml`) and the settings portal's `color-scheme`, and apps restyle
   without a restart. Consumers do not run their own watchers for the theme or the color scheme
