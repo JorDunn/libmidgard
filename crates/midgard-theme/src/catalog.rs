@@ -103,6 +103,19 @@ impl Catalog {
         }
     }
 
+    /// The id that the file of theme `id` names in `extends`, whether a
+    /// theme with that id exists or not. `None` for a built-in, an unknown id, a
+    /// file that cannot be read or parsed, and a name that is no theme id.
+    /// Reads the file. The watcher uses it to follow the parent.
+    pub fn extends(&self, id: &str) -> Option<String> {
+        self.path(id)?;
+        let source = self.source(id).ok()?;
+        source
+            .extends()
+            .filter(|parent| is_theme_id(parent))
+            .map(str::to_string)
+    }
+
     /// Problems found while searching (files ignored for a reserved id).
     pub fn warnings(&self) -> &[Warning] {
         &self.warnings

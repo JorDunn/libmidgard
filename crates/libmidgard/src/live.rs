@@ -45,19 +45,19 @@
 //!   theme at the start.
 //!
 //! The watcher never polls. It sleeps on inotify (the config directory for
-//! `theme.toml`, and the directories where the selected user theme is or may
-//! appear) and on the portal's `SettingChanged` signal. The first event opens
-//! a 100 ms debounce window; then the selection and theme are read once,
-//! resolved, and compared with the last theme, so a save that changes nothing
-//! emits nothing.
+//! `theme.toml`, and the directories where the selected user theme, and each
+//! theme it `extends`, is or may appear) and on the portal's `SettingChanged`
+//! signal. The first event opens a 100 ms debounce window; then the selection
+//! and theme are read once, resolved, and compared with the last theme, so a
+//! save that changes nothing emits nothing.
 //!
 //! # Files and folders that do not exist yet
 //!
 //! `theme.toml`, the config directory and the directories above it do not
 //! have to exist when the app starts, and may be deleted and made again while
 //! it runs. Until a directory exists, the watcher sleeps on the nearest one
-//! above it that does. The same holds for the file of the selected theme.
-//! Any of them may be a symbolic link.
+//! above it that does. The same holds for the file of the selected theme and
+//! of each theme it `extends`. Any of them may be a symbolic link.
 //!
 //! Three limits:
 //!

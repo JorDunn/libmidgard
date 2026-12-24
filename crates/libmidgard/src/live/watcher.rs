@@ -14,6 +14,7 @@
 //! ([`Start::Report`]), because the watcher cannot know which theme the app
 //! read before. That first event waits for the portal's first answer.
 
+use std::collections::HashSet;
 use std::future::poll_fn;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -288,7 +289,7 @@ struct State {
     env: Env,
     system: SystemAppearance,
     /// The catalog and selection of the last read, for following the
-    /// selected theme's file.
+    /// selected theme's files.
     catalog: Catalog,
     selection: Selection,
     theme: Arc<Theme>,
@@ -344,14 +345,23 @@ impl State {
     }
 
     /// The files that decide the theme, whether they exist or not: the
-    /// selection, and every place the selected theme is looked for, up to the
-    /// one it is found in. Built-ins have no file.
+    /// selection, and for the selected theme and each theme it is built on
+    /// through `extends`, every place it is looked for, up to the one it is
+    /// found in. Built-ins have no file.
+    ///
+    /// The loader allows one level of `extends` today. The whole chain is
+    /// followed all the same, and a circle ends at the first theme seen
+    /// twice.
     fn files(&self) -> Vec<PathBuf> {
         let mut files = Vec::new();
         files.extend(self.env.config_dir().map(|dir| dir.join(SELECTION_FILE)));
-        let id = self.selection.theme.as_str();
-        if !RESERVED_IDS.contains(&id) {
-            let found = self.catalog.path(id);
+        let mut seen = HashSet::new();
+        let mut next = Some(self.selection.theme.clone());
+        while let Some(id) = next.take() {
+            if RESERVED_IDS.contains(&id.as_str()) || !seen.insert(id.clone()) {
+                break;
+            }
+            let found = self.catalog.path(&id);
             for dir in self.env.theme_dirs() {
                 let file = dir.join(format!("{id}.toml"));
                 let last = found == Some(file.as_path());
@@ -360,6 +370,7 @@ impl State {
                     break;
                 }
             }
+            next = self.catalog.extends(&id);
         }
         // A relative `--config-dir` has no folder above it to wait in.
         files
@@ -368,9 +379,9 @@ impl State {
             .collect()
     }
 
-    /// Place the watches, then read the files. Which theme file to follow
-    /// depends on the selection, so when that turns out to be another one,
-    /// place the watches and read again.
+    /// Place the watches, then read the files. Which theme files to follow
+    /// depends on the selection and on what the themes extend, so when
+    /// those turn out to be others, place the watches and read again.
     fn read(&mut self) -> Snapshot {
         loop {
             let files = self.files();
@@ -443,6 +454,7 @@ impl State {
 mod tests {
     use super::*;
     use midgard_theme::Mode;
+    use std::os::fd::AsRawFd;
 
     /// The watcher's first portal answer restyles when it differs from the
     /// no-preference baseline, so a `current()` that timed out to the
@@ -503,6 +515,106 @@ mod tests {
             event => panic!("expected Changed, got {event:?}"),
         }
         assert!(state.reload().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A config folder with these themes, each `(id, extends)`, and `mine`
+    /// selected.
+    fn themes(name: &str, files: &[(&str, &str)]) -> (PathBuf, Env) {
+        let dir = std::env::temp_dir().join(format!("libmidgard-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("themes")).unwrap();
+        std::fs::write(dir.join("theme.toml"), "theme = \"mine\"\n").unwrap();
+        for (id, extends) in files {
+            extend(&dir, id, extends);
+        }
+        let env = Env {
+            midgard_config_dir: Some(dir.clone().into_os_string()),
+            // Not the real system folders.
+            xdg_config_dirs: Some("/nonexistent".into()),
+            xdg_data_home: Some(dir.join("data").into_os_string()),
+            xdg_data_dirs: Some("/nonexistent".into()),
+            ..Env::default()
+        };
+        (dir, env)
+    }
+
+    fn extend(dir: &std::path::Path, id: &str, extends: &str) {
+        std::fs::write(
+            dir.join(format!("themes/{id}.toml")),
+            format!("schema = 2\nid = \"{id}\"\nextends = \"{extends}\"\n"),
+        )
+        .unwrap();
+    }
+
+    /// The ids of the theme files in the user's folder that are followed.
+    fn followed(state: &State, dir: &std::path::Path) -> Vec<String> {
+        state
+            .files()
+            .iter()
+            .filter(|file| file.parent() == Some(&dir.join("themes")))
+            .map(|file| file.file_stem().unwrap().to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn the_whole_chain_of_extended_themes_is_followed() {
+        let (dir, env) = themes("chain", &[("mine", "a"), ("a", "b"), ("b", "index")]);
+        let mut state = State::new(env);
+        assert_eq!(followed(&state, &dir), ["mine", "a", "b"]);
+        // Only the new parent is followed, whether it is there or not.
+        extend(&dir, "mine", "c");
+        state.read();
+        assert_eq!(followed(&state, &dir), ["mine", "c"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_circle_of_extended_themes_is_followed_once() {
+        for (name, files, expected) in [
+            ("self", &[("mine", "mine")][..], &["mine"][..]),
+            (
+                "circle",
+                &[("mine", "a"), ("a", "b"), ("b", "mine")],
+                &["mine", "a", "b"],
+            ),
+        ] {
+            let (dir, env) = themes(name, files);
+            assert_eq!(followed(&State::new(env), &dir), expected);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// A parent that is missing is looked for in more folders than one that
+    /// is found, so changing parents adds and drops watches.
+    #[test]
+    fn changing_parents_leaves_no_watch_behind() {
+        let (dir, env) = themes("watches", &[("mine", "base")]);
+        std::fs::create_dir_all(dir.join("data/midgard/themes")).unwrap();
+        std::fs::write(dir.join("themes/base.toml"), "schema = 2\nid = \"base\"\n").unwrap();
+        let mut state = State::new(env);
+        let inotify = state.watch_files().unwrap();
+        let watches = || {
+            let info = format!("/proc/self/fdinfo/{}", inotify.as_raw_fd());
+            let info = std::fs::read_to_string(info).unwrap();
+            info.lines()
+                .filter(|l| l.starts_with("inotify wd:"))
+                .count()
+        };
+        state.read();
+        let found = watches();
+        extend(&dir, "mine", "missing");
+        state.read();
+        let missing = watches();
+        assert!(missing > found, "{missing} and {found}");
+        for _ in 0..3 {
+            extend(&dir, "mine", "base");
+            state.read();
+            assert_eq!(watches(), found);
+            extend(&dir, "mine", "missing");
+            state.read();
+            assert_eq!(watches(), missing);
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
