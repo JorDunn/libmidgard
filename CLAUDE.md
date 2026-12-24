@@ -187,9 +187,9 @@ rules are in `design/MIDGARD-STYLE-GUIDE.md`.
   `chore: release` PR there, and merging that PR pushes the tags.
   A breaking change bumps the major version, a `feat:` the minor and a `fix:` the patch.
 - Never bump versions in Cargo.toml or edit CHANGELOG.md files by hand — the release-plz
-  release PR does both. `libmidgard` and `midgard-theme` share one version, so a change in
-  either releases both. `midgard-config` has a version of its own. Config lives in `release-plz.toml`; the workflow is
-  `.github/workflows/release-plz.yml`.
+  release PR does both. `libmidgard`, `midgard-theme` and `midgard-config` share one
+  version, so a change in any one releases all three. Config lives in `release-plz.toml`;
+  the workflow is `.github/workflows/release-plz.yml`.
 - release-plz runs in `git_only` mode (versions come from git tags, not crates.io) and
   runs `cargo package --workspace` at the last tag — so every workspace path dependency
   must carry a `version` alongside its `path` (a new crate depending on

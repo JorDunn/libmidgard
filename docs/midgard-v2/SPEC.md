@@ -1651,7 +1651,8 @@ minor. 2.0.0 shipped on 2026-12-23; the exact steps are in
 `libmidgard` and `midgard-theme` share one version (`version_group` in
 `release-plz.toml`): a change to either releases both at the higher level, so a theme
 change never reaches an app, which pins a `libmidgard` tag, at a lower level than it
-is. `libmidgard`'s changelog also lists the `midgard-theme` entries.
+is. `libmidgard`'s changelog also lists the `midgard-theme` entries. `midgard-config`,
+added after 2.0, shares the same version (2026-12-23).
 
 - Adding a theme, adding an optional derived role, adding a helper: minor.
 - Changing a built-in theme's *values* (a color, a radius): minor, with the change in
