@@ -20,6 +20,8 @@ const QUIET: Duration = Duration::from_millis(300);
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Moment {
     BeforeRead,
+    /// The content has been read, and nothing else about the file.
+    AfterContent,
     AfterRead,
 }
 
@@ -431,7 +433,7 @@ fn half_saved_at(
                 writer.write_all(rest.as_bytes()).unwrap();
             }
         }
-        Moment::BeforeRead => {}
+        _ => {}
     }
 }
 
@@ -570,7 +572,7 @@ fn nothing_is_read_while_the_file_is_quiet() {
 #[test]
 fn saves_that_never_pause_do_not_hold_the_news_back() {
     // Each read finds a file that was changed a moment ago: good, or empty.
-    for text in [LEFT, ""] {
+    for (text, limit) in [(LEFT, SOON), ("", LIMIT_HALF_SAVED * 2)] {
         let tmp = Tmp::new();
         tmp.write(USER, BOTTOM);
         let config = Config::from_env(&tmp.env());
@@ -581,9 +583,7 @@ fn saves_that_never_pause_do_not_hold_the_news_back() {
         let mut app = App::start_hooked(&config, &loaded, move |_, _| {
             std::fs::write(&file, text).unwrap();
         });
-        let started = Instant::now();
-        assert!(app.wait(EXPECT).is_some());
-        assert!(started.elapsed() < SOON, "{:?}", started.elapsed());
+        assert!(app.wait(limit).is_some(), "{text:?}");
     }
 }
 
@@ -606,4 +606,88 @@ fn an_ordinary_save_is_believed_at_the_first_read() {
     app.expect_change(&panel("left"));
     app.expect_quiet();
     assert_eq!(reads.try_iter().max(), Some(2));
+}
+
+#[test]
+fn a_half_save_counts_as_one_when_the_file_is_full_right_after_the_read() {
+    // Not a cut-off line: it does not parse, so it counts as one anyway.
+    for (half, text) in [HALVES[0], HALVES[2]] {
+        let tmp = Tmp::new();
+        tmp.write(USER, BOTTOM);
+        let config = Config::from_env(&tmp.env());
+        let loaded = config.load("panel");
+        let file = tmp.path(USER);
+        // One save after another, each caught halfway and done a moment later.
+        // For longer than a second, so the watcher holds on until it reads a
+        // whole file.
+        let hook = move |read, moment| match moment {
+            Moment::BeforeRead if read <= 12 => std::fs::write(&file, half).unwrap(),
+            Moment::AfterContent if read <= 12 => std::fs::write(&file, text).unwrap(),
+            _ => {}
+        };
+        let mut app = App::start_hooked(&config, &loaded, hook);
+        app.expect_change(&panel("left"));
+        app.expect_quiet();
+    }
+}
+
+/// Reads 100 ms apart, as while saves never pause, until one is believed.
+/// `half_saved` says what each read finds, by its number from 0.
+fn believed_after(half_saved: impl Fn(u32) -> bool) -> Duration {
+    let mut doubt = Doubt::default();
+    let start = Instant::now();
+    let believed = (0..1000).find(|read| {
+        let now = start + DEBOUNCE * *read;
+        doubt
+            .wait(half_saved(*read), Some(Duration::ZERO), now)
+            .is_zero()
+    });
+    DEBOUNCE * believed.expect("held back for ever")
+}
+
+#[test]
+fn doubt_ends_whatever_the_reads_find() {
+    assert_eq!(believed_after(|_| false), LIMIT_WHOLE);
+    assert_eq!(believed_after(|_| true), LIMIT_HALF_SAVED);
+    // A whole file now and then: it is the one that is believed.
+    for every in 2..20 {
+        let believed = believed_after(|read| read % every != 0);
+        assert!(believed <= LIMIT_HALF_SAVED * 2, "{every}: {believed:?}");
+        assert_eq!(believed.as_millis() % (100 * u128::from(every)), 0);
+    }
+}
+
+#[test]
+fn doubt_about_an_empty_file_leaves_the_time_for_a_valid_one() {
+    let tmp = Tmp::new();
+    tmp.write(USER, BOTTOM);
+    let config = Config::from_env(&tmp.env());
+    let loaded = config.load("panel");
+    // The first read finds an empty file, and the second a valid first line.
+    let mut first = half_saved_at(1, tmp.path(USER), "", BOTTOM);
+    let mut second = half_saved_at(2, tmp.path(USER), HALVES[2].0, HALVES[2].1);
+    let hook = move |read, moment| {
+        if (read, moment) == (2, Moment::BeforeRead) {
+            std::thread::sleep(DEBOUNCE * 2);
+        }
+        first(read, moment);
+        second(read, moment);
+    };
+    let mut app = App::start_hooked(&config, &loaded, hook);
+    app.expect_change(&panel("left"));
+    app.expect_quiet();
+}
+
+#[test]
+fn a_save_that_starts_as_the_wait_for_a_broken_file_ends_gives_one_event() {
+    let tmp = Tmp::new();
+    tmp.write(USER, BOTTOM);
+    let config = Config::from_env(&tmp.env());
+    let loaded = config.load("panel");
+    tmp.write(USER, "[panel\n");
+    // No event comes before the second read: the wait has run out.
+    let hook = half_saved_at(2, tmp.path(USER), "", LEFT);
+    let mut app = App::start_hooked(&config, &loaded, hook);
+    app.expect_change(&panel("left"));
+    app.expect_quiet();
 }

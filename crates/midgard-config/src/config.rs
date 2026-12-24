@@ -1,4 +1,5 @@
-use std::io::ErrorKind;
+use std::fs::File;
+use std::io::{ErrorKind, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -86,7 +87,38 @@ impl Config {
     ///
     /// `table` is the name of a top-level table, such as `"panel"`.
     pub fn load<T: DeserializeOwned + Default>(&self, table: &str) -> Loaded<T> {
-        match self.read(table) {
+        let found = self.open().and_then(|file| match file {
+            Some(mut file) => {
+                let bytes = file.content()?;
+                parse(&file.path, &bytes, table)
+            }
+            None => Ok(None),
+        });
+        Loaded::new(found)
+    }
+
+    /// Open the first file that exists.
+    pub(crate) fn open(&self) -> Result<Option<OpenFile>, ConfigError> {
+        for path in &self.files {
+            match File::open(path) {
+                Ok(file) => {
+                    return Ok(Some(OpenFile {
+                        path: path.clone(),
+                        file,
+                    }))
+                }
+                Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {}
+                Err(e) => return Err(read_error(path, e)),
+            }
+        }
+        Ok(None)
+    }
+}
+
+impl<T: Default> Loaded<T> {
+    /// No settings and no error means no file, or no table in it.
+    pub(crate) fn new(found: Result<Option<T>, ConfigError>) -> Loaded<T> {
+        match found {
             Ok(settings) => Loaded {
                 settings: settings.unwrap_or_default(),
                 error: None,
@@ -97,27 +129,35 @@ impl Config {
             },
         }
     }
+}
 
-    fn read<T: DeserializeOwned>(&self, table: &str) -> Result<Option<T>, ConfigError> {
-        for path in &self.files {
-            match std::fs::read(path) {
-                Ok(bytes) => return parse(path, &bytes, table),
-                Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {}
-                Err(e) => {
-                    return Err(ConfigError::Read {
-                        path: path.clone(),
-                        source: Arc::new(e),
-                    })
-                }
-            }
+/// The `config.toml` that is read. It stays the same file, also when another
+/// one takes its place.
+pub(crate) struct OpenFile {
+    pub(crate) path: PathBuf,
+    pub(crate) file: File,
+}
+
+impl OpenFile {
+    pub(crate) fn content(&mut self) -> Result<Vec<u8>, ConfigError> {
+        let mut bytes = Vec::new();
+        match self.file.read_to_end(&mut bytes) {
+            Ok(_) => Ok(bytes),
+            Err(e) => Err(read_error(&self.path, e)),
         }
-        Ok(None)
+    }
+}
+
+fn read_error(path: &Path, source: std::io::Error) -> ConfigError {
+    ConfigError::Read {
+        path: path.to_path_buf(),
+        source: Arc::new(source),
     }
 }
 
 /// Take one table out of the file. Only that table is checked against a type,
 /// so a bad value elsewhere does no harm.
-fn parse<T: DeserializeOwned>(
+pub(crate) fn parse<T: DeserializeOwned>(
     path: &Path,
     bytes: &[u8],
     table: &str,
