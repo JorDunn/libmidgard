@@ -9,6 +9,10 @@
 //! inotify reader, the portal listener and the stop signal. They feed one
 //! internal channel; the main loop debounces it, reloads, and sends an
 //! event out only on a real change.
+//!
+//! The iced subscription also asks for the theme at the start
+//! ([`Start::Report`]), because the watcher cannot know which theme the app
+//! read before. That first event waits for the portal's first answer.
 
 use std::future::poll_fn;
 use std::path::PathBuf;
@@ -32,7 +36,22 @@ use super::{portal, AppearanceEvent, WatchOptions};
 /// arrives in it is folded into one reload.
 const DEBOUNCE: Duration = Duration::from_millis(100);
 
+/// How long the first event of [`Start::Report`] waits for the portal. A
+/// theme sent before the answer could be in the wrong mode and flash on the
+/// screen, so this is well above what a busy login needs. It ends the wait
+/// for a bus that never answers.
+const PORTAL_START: Duration = Duration::from_secs(1);
+
 const SELECTION_FILE: &str = "theme.toml";
+
+/// What a watcher does with the theme it finds at its start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Start {
+    /// Keep it to compare with: only later changes are reported.
+    Compare,
+    /// Report it as the first [`AppearanceEvent::Changed`].
+    Report,
+}
 
 /// What the tasks tell the main loop.
 #[derive(Debug)]
@@ -48,8 +67,11 @@ enum Poke {
     /// theme. When `current()` did read the portal, the theme is resolved
     /// again but compares equal, so nothing is emitted unless the
     /// no-preference baseline differs; then one redundant `Changed` carries
-    /// the theme the app already has.
+    /// the theme the app already has. [`Start::Report`] waits for this
+    /// answer, so there the first event has the right mode.
     System(SystemAppearance),
+    /// There is no portal to listen to, or no longer one.
+    NoPortal,
     /// The consumer dropped the stream.
     Stop,
 }
@@ -65,11 +87,18 @@ impl Stream for Events {
     }
 }
 
-pub(crate) fn spawn(o: WatchOptions) -> impl Stream<Item = AppearanceEvent> + Send + Unpin {
+pub(crate) fn spawn(
+    o: WatchOptions,
+    start: Start,
+) -> impl Stream<Item = AppearanceEvent> + Send + Unpin {
     let (out, events) = mpsc::channel(8);
     let mut state = State::new(o.env());
     let inotify = state.watch_files();
-    if let Some(event) = state.reload() {
+    if start == Start::Report {
+        // Only place the watches; `run` reports the theme.
+        state.report_next = true;
+        state.read();
+    } else if let Some(event) = state.reload() {
         // Changed between the first read and the watches. The channel is
         // new, so there is room.
         let _ = out.try_send(event);
@@ -117,7 +146,11 @@ async fn run(
         }
     }
     if portal {
-        tokio::spawn(listen_portal(tx.clone()));
+        let tx = tx.clone();
+        tokio::spawn(async move {
+            listen_portal(&tx).await;
+            let _ = tx.send(Poke::NoPortal);
+        });
     }
     {
         let out = out.clone();
@@ -128,6 +161,17 @@ async fn run(
         });
     }
     drop(tx);
+
+    if state.report_next {
+        if portal && wait_for_portal(&mut state, &mut rx).await.is_none() {
+            return;
+        }
+        if let Some(event) = state.reload() {
+            if out.send(event).await.is_err() {
+                return;
+            }
+        }
+    }
 
     while let Some(poke) = rx.recv().await {
         match state.take(poke) {
@@ -151,6 +195,25 @@ async fn run(
     }
 }
 
+/// Wait until the portal answered, turned out to be missing, or took longer
+/// than [`PORTAL_START`]. The caller reloads next, so a file event that
+/// arrives meanwhile needs nothing more. `None` when the watcher should stop.
+async fn wait_for_portal(state: &mut State, rx: &mut mpsc::UnboundedReceiver<Poke>) -> Option<()> {
+    let answer = async {
+        while let Some(poke) = rx.recv().await {
+            let settled = matches!(poke, Poke::System(_) | Poke::NoPortal);
+            state.take(poke)?;
+            if settled {
+                break;
+            }
+        }
+        Some(())
+    };
+    tokio::time::timeout(PORTAL_START, answer)
+        .await
+        .unwrap_or(Some(()))
+}
+
 async fn next<S: Stream + Unpin>(s: &mut S) -> Option<S::Item> {
     poll_fn(|cx| Pin::new(&mut *s).poll_next(cx)).await
 }
@@ -170,7 +233,8 @@ async fn read_files(mut stream: inotify::EventStream<[u8; 4096]>, tx: mpsc::Unbo
     }
 }
 
-async fn listen_portal(tx: mpsc::UnboundedSender<Poke>) {
+/// Returns when there is no portal, or no longer one.
+async fn listen_portal(tx: &mpsc::UnboundedSender<Poke>) {
     let conn = match zbus::Connection::session().await {
         Ok(conn) => conn,
         Err(e) => {
@@ -228,6 +292,9 @@ struct State {
     catalog: Catalog,
     selection: Selection,
     theme: Arc<Theme>,
+    /// Report the next theme that loads, even if it equals `theme`: the app
+    /// was not told about any theme yet and may hold another one.
+    report_next: bool,
     /// The last refusal reported, so the same error is not reported again
     /// for every portal change while the file stays broken.
     last_error: Option<String>,
@@ -250,6 +317,7 @@ impl State {
             catalog,
             selection,
             theme: Arc::new(loaded.theme),
+            report_next: false,
             last_error: loaded.error.map(|e| e.to_string()),
             folders: None,
             unwatched: None,
@@ -332,6 +400,7 @@ impl State {
     fn take(&mut self, poke: Poke) -> Option<bool> {
         match poke {
             Poke::Stop => None,
+            Poke::NoPortal => Some(false),
             Poke::File(event) => Some(self.folders.as_ref().is_some_and(|f| f.concerns(&event))),
             Poke::System(system) => {
                 self.system = system;
@@ -340,8 +409,9 @@ impl State {
         }
     }
 
-    /// Read the files again and resolve. An event only for a real change or
-    /// a new refusal.
+    /// Read the files again and resolve. An event only for a real change, a
+    /// new refusal, or the theme that [`report_next`](State::report_next)
+    /// asks for.
     fn reload(&mut self) -> Option<AppearanceEvent> {
         let loaded = self.read().load(&self.system);
         match loaded.error {
@@ -358,7 +428,8 @@ impl State {
             }
             None => {
                 self.last_error = None;
-                if loaded.theme == *self.theme {
+                let report = std::mem::take(&mut self.report_next);
+                if loaded.theme == *self.theme && !report {
                     return None;
                 }
                 self.theme = Arc::new(loaded.theme);

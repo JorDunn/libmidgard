@@ -24,16 +24,25 @@
 //! Tokio runtime the app panics with "there is no reactor running". The
 //! watcher itself owns its thread and runtime.
 //!
-//! After start-up it may send one `Changed` that repeats the theme
-//! the app already has (the portal read differs from the no-preference
-//! baseline), so treat a swap as idempotent.
+//! The first event is a `Changed` with the theme at the moment the
+//! subscription starts. It usually repeats the theme the app already has, so
+//! treat a swap as idempotent. It is there because the theme or the system
+//! mode may change after [`initial`] and before the subscription, and the
+//! subscription cannot know which theme the app holds. An app that never
+//! calls [`initial`] gets its theme from this event.
+//!
+//! The first event waits for the settings portal, for at most one second, so
+//! that it does not show the wrong mode for a moment. If the selection or the
+//! theme does not load at the start, the app keeps its theme, and the first
+//! theme that loads is sent instead.
 //!
 //! # Without the iced `Subscription`
 //!
 //! - [`current`] reads everything once, synchronously, for an app's first
 //!   frame. The settings portal gets at most 250 ms.
 //! - [`watch`] returns a stream of [`AppearanceEvent`]s: one each time the
-//!   resolved theme actually changes.
+//!   resolved theme actually changes after the call. It does not send the
+//!   theme at the start.
 //!
 //! The watcher never polls. It sleeps on inotify (the config directory for
 //! `theme.toml`, and the directories where the selected user theme is or may
@@ -96,7 +105,9 @@ pub fn initial_with(options: &WatchOptions) -> Arc<Theme> {
     Arc::new(current(options).theme)
 }
 
-/// Follow the theme selection with default options.
+/// Follow the theme selection with default options. The first event is the
+/// theme at the start, so a change since [`initial`] is not missed; see the
+/// [module docs](self).
 pub fn subscription() -> Subscription<AppearanceEvent> {
     subscription_with(WatchOptions::default())
 }
@@ -104,11 +115,14 @@ pub fn subscription() -> Subscription<AppearanceEvent> {
 /// [`subscription`] with explicit options. Two subscriptions with equal
 /// options are the same subscription to iced.
 pub fn subscription_with(options: WatchOptions) -> Subscription<AppearanceEvent> {
-    Subscription::run_with(Key(options), |key| stream(key.0.clone()))
+    Subscription::run_with(Key(options), |key| {
+        watcher::spawn(key.0.clone(), watcher::Start::Report)
+    })
 }
 
-/// The raw event stream behind [`subscription_with`]; public so tests and
-/// non-iced code can drive it directly.
+/// [`watch`] under another name, for tests and non-iced code. Unlike
+/// [`subscription_with`] it reports only changes made after the call, not the
+/// theme at the start.
 pub fn stream(
     options: WatchOptions,
 ) -> impl Stream<Item = AppearanceEvent> + Send + Unpin + 'static {

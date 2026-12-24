@@ -1307,6 +1307,12 @@ For start-up, `midgard::live::current(options) -> Loaded` does the same reads
 synchronously (blocking zbus with a 250 ms timeout), so an app's first frame already
 has the right theme and mode. No flash of the default theme.
 
+`watch` reports only what changes after it is called. The iced
+`live::subscription()` also reports the theme at its own start as its first `Changed`,
+so a change between `live::initial()` and the subscription reaches the app. That event
+waits for the portal's first answer, for at most one second, so that it has the right
+mode.
+
 ### 5.4 The API
 
 In `midgard-theme`:
