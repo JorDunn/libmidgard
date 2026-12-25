@@ -250,9 +250,9 @@ pub fn badge(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
     move |_| filled(background, text, radius)
 }
 
-/// The state of one minimap dash. The panel's centre module draws the niri
-/// column strip as one dash per column; exactly one is
-/// [`DashState::Focused`].
+/// The state of one column in a strip of niri columns, drawn as a [`dash`]
+/// or as a part of the panel's braid ([`crate::style::braid`]). Exactly one
+/// column is [`DashState::Focused`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DashState {
     /// An on-screen, unfocused column.

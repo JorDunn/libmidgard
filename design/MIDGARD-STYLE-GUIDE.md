@@ -1123,7 +1123,7 @@ are `icon_bar`, at the theme's `stroke.icon`.
 
 The column strip is a braid. It has one part for each niri column and grows with the
 number of columns. The maintainer approved the design on 2026-12-25. There are three
-shapes, and every theme may use any of them:
+shapes. The shape is the panel's setting, not part of a theme:
 
 | Shape | Strands | Form |
 |---|---|---|
@@ -1169,8 +1169,8 @@ Midgard ships six marks and can read an SVG from disk.
 
 In the bar the mark is `icon_bar_mark` (24 px) with a heavy line of `mark_stroke` (3.5
 units of the view box), in every theme. `icon::heavy_mark` draws every built-in mark this
-way. It is 46 px on boot, 76 px on the splash and 112 px on the lock screen, at the
-theme's `stroke.icon`; no size token exists for these three.
+way. Outside the bar the mark is drawn at the theme's `stroke.icon`: 46 px on boot, 76 px
+on the splash and 112 px on the lock screen. No size token exists for these three.
 
 Each built-in drawing is a `mark-*.svg` file, named after its setting, in
 `crates/libmidgard/assets/icons/`. Three marks have a second drawing for the heavy line,

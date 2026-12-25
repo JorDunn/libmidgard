@@ -56,8 +56,9 @@ pub struct Sizes {
     /// Maximum width of a text-bearing bar pill (the media "title — artist"
     /// pill) before its label truncates.
     pub pill_max_width: f32,
-    /// Minimap dash geometry: the panel's centre module maps the niri column
-    /// strip as one dash per column. A rest dash is a **round dot** (width
+    /// Minimap dash geometry, for a niri column strip drawn as one dash per
+    /// column (the panel draws a braid instead: see the `braid_*` sizes). A
+    /// rest dash is a **round dot** (width
     /// equals `dash_height`, so `radius.indicator` closes it into a circle); the
     /// focused one keeps that height but is about twice as wide (per concept
     /// listing 2a — corrected from an earlier thin-rule geometry, Jordan's
