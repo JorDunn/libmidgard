@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0](https://github.com/JorDunn/libmidgard/compare/libmidgard-v2.1.0...libmidgard-v2.2.0) - 2026-12-25
+
+### Added
+
+- *(live)* restyle when an extended theme file is edited ([#194](https://github.com/JorDunn/libmidgard/pull/194))
+
+### Fixed
+
+- *(live)* keep the theme while theme.toml is being saved ([#195](https://github.com/JorDunn/libmidgard/pull/195))
+- *(live)* apply a theme change made while an app starts ([#193](https://github.com/JorDunn/libmidgard/pull/193))
+
 ## [2.1.0](https://github.com/JorDunn/libmidgard/compare/libmidgard-v2.0.0...libmidgard-v2.1.0) - 2026-12-24
 
 ### Added
