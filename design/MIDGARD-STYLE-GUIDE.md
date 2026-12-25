@@ -155,9 +155,10 @@ Type roles are fixed. Each one is a family, size, weight, tracking and case, rea
 `theme.typography.role(TypeRole::...)`. All roles share `theme.typography.line_height`.
 iced cannot set letter-spacing, so tracking is stored and not drawn.
 
-Every size and the line height must be a finite number above 0. A theme with any other
-value is refused when it loads, because an app that drew with it could crash or freeze.
-A size that is only small loads, with the warning of rule A10.
+Every size and the line height must be a finite number above 0, and no size may be above
+200 px, the clock included. A theme with any other value is refused when it loads,
+because an app that drew with it could crash or freeze. The line height has no upper
+limit. A size that is only small loads, with the warning of rule A10.
 
 | `TypeRole` | Used for |
 |---|---|
@@ -195,7 +196,7 @@ Geometry is themeable. Use the token that names your element, and never a fixed 
 | `radius.window` | Midgard window corners and niri's window corners |
 | `radius.selection` | Capture selection |
 | `radius.indicator` | Status and category dots |
-| `radius.avatar` | Avatars: initials, placeholder and photo (the software renderer draws a photo square) |
+| `radius.avatar` | Avatars: initials, placeholder and photo (both renderers cut a non-square photo to its slot; the software renderer draws it square) |
 | `stroke.hairline`, `stroke.rule_strong` | Divider and heavy rule widths |
 | `stroke.ring`, `stroke.ring_offset` | Focus ring width and offset. A negative offset draws inside |
 | `stroke.window_border` | The niri focus border |
@@ -1708,3 +1709,4 @@ black draws only its dividers.
 | 2026-12-25 | An agent tile breathes from 0.75 to 1, under reduced motion too, so the icon on it stays readable. Set from measured contrast while building the looks |
 | 2026-12-25 | The panel's column strip is a [braid](#the-braid), in place of one dash per column, with three shapes (`knotwork`, the default, `twist` and `beard`) and three color levels. The maintainer approved the design; its sizes start at the mockup's values |
 | 2026-12-25 | [The mark](#the-mark) in the bar is 24 px with a heavy line, in place of 16 px with the theme's icon line, for every built-in mark. The other bar icons do not change. The maintainer approved the change; the size and line are the mockup's values |
+| 2026-12-25 | No text size in a theme is above 200 px, the clock included. A theme with a larger one is refused when it loads. The maintainer chose the limit |

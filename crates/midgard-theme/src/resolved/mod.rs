@@ -70,8 +70,9 @@ impl Theme {
     ///
     /// Refuses the theme with [`ThemeError::MissingKey`] when a required
     /// value is absent and with [`ThemeError::InvalidValue`] when a scrim
-    /// alpha is outside 0 to 1, or a text size or the line height is not a
-    /// finite number above 0. Contrast is not checked here: the advisory
+    /// alpha is outside 0 to 1, a text size or the line height is not a
+    /// finite number above 0, or a text size is above [`MAX_TEXT_SIZE`].
+    /// Contrast is not checked here: the advisory
     /// rules run separately and never refuse a theme.
     pub fn resolve(file: &ThemeFile, opts: ResolveOptions) -> Result<Theme, ThemeError> {
         let map = file.modes.get(opts.mode);
@@ -190,6 +191,24 @@ fn usable(value: Option<f32>, path: impl Fn() -> String) -> Result<f32, ThemeErr
 }
 
 // ---- Typography ---------------------------------------------------------
+
+/// The largest size, in logical px, that a theme may give a type role, the
+/// clock included. A theme with a larger one is refused: drawing very large
+/// text can use all the memory of an app.
+pub const MAX_TEXT_SIZE: f32 = 200.0;
+
+/// A [`usable`] text size of at most [`MAX_TEXT_SIZE`].
+fn text_size(value: Option<f32>, path: impl Fn() -> String) -> Result<f32, ThemeError> {
+    let size = usable(value, &path)?;
+    if size <= MAX_TEXT_SIZE {
+        Ok(size)
+    } else {
+        Err(ThemeError::InvalidValue {
+            path: path(),
+            reason: format!("{size} is above the limit of {MAX_TEXT_SIZE} px"),
+        })
+    }
+}
 
 /// The fixed type role names (spec section 3.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -357,7 +376,7 @@ fn resolve_typography(file: &ThemeFile) -> Result<Typography, ThemeError> {
         let w = required(role.written(t), || format!("type.{key}"))?;
         Ok(TypeStyle {
             family: required(w.family, || format!("type.{key}.family"))?,
-            size: usable(w.size, || format!("type.{key}.size"))?,
+            size: text_size(w.size, || format!("type.{key}.size"))?,
             weight: required(w.weight, || format!("type.{key}.weight"))?,
             tracking: w.tracking.unwrap_or(0.0),
             case: w.case.unwrap_or(Case::None),
