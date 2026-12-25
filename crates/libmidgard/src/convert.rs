@@ -586,4 +586,51 @@ mod tests {
         assert_palette_matches(&t);
         assert_eq!(terminal_palette(&t).selection.a, f32::from(0x44_u8) / 255.0);
     }
+
+    /// The largest size a theme may ask for draws, at each built-in theme's
+    /// line height.
+    #[test]
+    fn text_at_the_largest_theme_size_draws() {
+        use iced::advanced::renderer::Headless;
+        use iced::advanced::{layout, renderer, widget::Tree, Layout};
+        use iced::{mouse, Pixels, Rectangle, Size};
+        use midgard_theme::MAX_TEXT_SIZE;
+
+        const SIDE: u32 = 600;
+        for t in [Theme::index(Mode::Light), Theme::classic(Mode::Dark)] {
+            let mut element: iced::Element<'_, ()> = iced::widget::text("8")
+                .size(MAX_TEXT_SIZE)
+                .line_height(t.typography.line_height)
+                .into();
+            let mut renderer =
+                iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
+                    iced::Font::DEFAULT,
+                    Pixels(16.0),
+                    Some("tiny-skia"),
+                ))
+                .expect("the software renderer needs no display");
+            let room = Size::new(SIDE as f32, SIDE as f32);
+            let mut tree = Tree::new(&element);
+            let node = element.as_widget_mut().layout(
+                &mut tree,
+                &renderer,
+                &layout::Limits::new(Size::ZERO, room),
+            );
+            iced::advanced::Renderer::reset(&mut renderer, Rectangle::with_size(room));
+            element.as_widget().draw(
+                &tree,
+                &mut renderer,
+                &iced::Theme::Dark,
+                &renderer::Style {
+                    text_color: iced::Color::WHITE,
+                },
+                Layout::new(&node),
+                mouse::Cursor::Unavailable,
+                &Rectangle::with_size(room),
+            );
+            let rgba = renderer.screenshot(Size::new(SIDE, SIDE), 1.0, iced::Color::BLACK);
+            let lit = rgba.chunks(4).filter(|p| p[0] > 128).count();
+            assert!(lit > 1000, "{}: {lit} px lit", t.id);
+        }
+    }
 }
