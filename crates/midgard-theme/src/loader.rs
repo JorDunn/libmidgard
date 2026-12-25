@@ -261,6 +261,28 @@ mod tests {
     }
 
     #[test]
+    fn the_catalog_says_which_theme_a_theme_extends() {
+        let tmp = Tmp::new("parent-id");
+        tmp.write("config/themes/mine.toml", &child("mine", "Mine"));
+        // A parent that is not there is still named.
+        tmp.write(
+            "config/themes/orphan.toml",
+            "schema = 2\nid = \"orphan\"\nextends = \"missing\"\n",
+        );
+        tmp.write(
+            "config/themes/path.toml",
+            "schema = 2\nid = \"path\"\nextends = \"../elsewhere\"\n",
+        );
+        tmp.write("config/themes/broken.toml", "schema = [");
+        let catalog = Catalog::discover_in(&env(&tmp));
+        assert_eq!(catalog.extends("mine").as_deref(), Some("index"));
+        assert_eq!(catalog.extends("orphan").as_deref(), Some("missing"));
+        for id in ["path", "broken", "index", "unknown"] {
+            assert_eq!(catalog.extends(id), None, "{id}");
+        }
+    }
+
+    #[test]
     fn selection_file_user_then_system_then_default() {
         let tmp = Tmp::new("selection");
         let e = env(&tmp);

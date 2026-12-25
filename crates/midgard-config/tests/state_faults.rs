@@ -11,7 +11,7 @@
 
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering::SeqCst};
 use std::sync::OnceLock;
 use std::time::Instant;
@@ -374,10 +374,22 @@ fn write_files(folder: &Path, files: &[(String, Vec<u8>)]) {
     }
 }
 
+/// Removes the folder at the end, also when the test fails.
+struct Removed(PathBuf);
+
+impl Drop for Removed {
+    fn drop(&mut self) {
+        // Or the calls that remove it could fail too.
+        KIND.store(NONE, SeqCst);
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
 fn a_failure_of_the_system_is_never_damage() {
     install();
     let dir = std::env::temp_dir().join(format!("midgard-state-faults-{}", std::process::id()));
+    let _removed = Removed(dir.clone());
     let folder = dir.join("app");
 
     // Every block of every file in turn, for as long as the error lasts.
@@ -579,6 +591,4 @@ fn a_failure_of_the_system_is_never_damage() {
     }
     assert!((1..512).contains(&refused), "{refused}");
     assert_rows(&dir, "after too little memory");
-
-    let _ = fs::remove_dir_all(&dir);
 }

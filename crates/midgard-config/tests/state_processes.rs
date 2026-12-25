@@ -207,3 +207,20 @@ fn a_process_killed_in_an_upgrade_leaves_the_database_as_it_was() {
     assert_eq!(status.code(), Some(9));
     assert_eq!(folder.counter(), 0);
 }
+
+#[test]
+fn damage_is_reported_once_after_the_process_that_moved_it_died() {
+    let folder = Folder::new("unreported");
+    let garbage = "not a database ".repeat(500);
+    std::fs::write(folder.0.join("app/state.db"), garbage).unwrap();
+    // It moves the file and dies while it makes the new one.
+    let status = folder.start("killed").wait().unwrap();
+    assert_eq!(status.code(), Some(9));
+    assert_eq!(folder.damaged_files(), 1);
+
+    assert_eq!(folder.write_at_once(), 1);
+    assert_eq!(folder.write_at_once(), 0);
+
+    assert_eq!(folder.counter(), (2 * PROCESSES * WRITES) as i64);
+    assert_eq!(folder.damaged_files(), 1);
+}

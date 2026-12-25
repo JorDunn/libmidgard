@@ -142,6 +142,25 @@
 //! follow it if they can be read. A `state.db` that is in its place never moves
 //! for this reason.
 //!
+//! # Who hears of a move
+//!
+//! One start reports each move, as a [`StateError::Damaged`] that says where
+//! the old database is:
+//!
+//! - It is the start that moved the file. If that process dies before [`open`]
+//!   returns, the next start reports it, also when a new database exists by
+//!   then.
+//! - When [`open`] has returned the error, the report counts as given, and later
+//!   starts do not repeat it. If the app dies after that and before it showed
+//!   the message, the user does not hear of it. So show or log the error at
+//!   once. The old database is still in `state-damaged-<n>.db`.
+//! - The same report can come twice if the system failed when [`open`] was
+//!   writing down that it was given, or if the power failed soon after.
+//! - It is not reported if the old file is no longer there. If the new database
+//!   is found damaged before the first move was reported, one error reports
+//!   both moves: the later one is in `then`. If the process dies during this
+//!   second move or after it, only the second one is sure to be reported.
+//!
 //! # Several processes
 //!
 //! Two processes of an app can use the database at once. It is in WAL mode,
@@ -157,9 +176,9 @@
 //! `$XDG_STATE_HOME/midgard`, else `~/.local/state/midgard`. State can be
 //! private, so the app's folder gets mode 0700 and the files of the database
 //! 0600, also when they exist with a wider mode. `state.lock` in the folder
-//! tells processes of the app that a database is in use, and notes the new name
-//! during a move, so that the next start can finish it. Do not delete it while
-//! the app runs.
+//! tells processes of the app that a database is in use. It also notes the new
+//! name from the start of a move until the move was reported, so that the next
+//! start can finish or report it. Do not delete it while the app runs.
 //!
 //! # Limits
 //!
@@ -224,7 +243,7 @@ pub struct Database {
     /// Tells other processes that the file is in use, so that none of them
     /// moves it aside. When SQLite closes a file that was moved, it deletes
     /// the `-wal` file of the new one that took its place.
-    _in_use: Lock,
+    in_use: Lock,
 }
 
 impl Deref for Database {
@@ -276,29 +295,43 @@ pub fn open_in(dir: impl AsRef<Path>, app: &str, upgrades: &[Upgrade]) -> Opened
 }
 
 fn open_with(dir: &Path, app: &str, upgrades: &[Upgrade], wait: Duration) -> Opened {
-    let mut moved_to = None;
-    let result = Files::prepare(dir, app).and_then(|files| {
-        let first = open_files(&files, upgrades, wait);
-        if !matches!(first, Err(StateError::Damaged { .. })) {
-            return first;
+    let files = match Files::prepare(dir, app) {
+        Ok(files) => files,
+        Err(error) => {
+            return Opened {
+                database: None,
+                error: Some(error),
+            }
         }
-        moved_to = replace_damaged(&files, upgrades.len(), wait)?;
-        open_files(&files, upgrades, wait)
-    });
-    let (database, error) = match result {
+    };
+    let (database, mut error) = match open_or_replace(&files, upgrades, wait) {
         Ok(database) => (Some(database), None),
         Err(error) => (None, Some(error)),
     };
-    let error = match moved_to {
-        // Always tell the user, whatever happened after it.
-        Some(to) => Some(StateError::Damaged {
-            path: to.with_file_name("state.db"),
+    // Always tell the user of a move, whatever happened after it.
+    for to in files.reports().into_iter().rev() {
+        error = Some(StateError::Damaged {
+            path: files.database(),
             moved_to: Some(to),
             then: error.map(Box::new),
-        }),
-        None => error,
-    };
+        });
+    }
+    // Last: until here, the next start reports it if this process dies.
+    files.reported(database.as_ref().map(|db| &db.in_use));
     Opened { database, error }
+}
+
+fn open_or_replace(
+    files: &Files,
+    upgrades: &[Upgrade],
+    wait: Duration,
+) -> Result<Database, StateError> {
+    let first = open_files(files, upgrades, wait);
+    if !matches!(first, Err(StateError::Damaged { .. })) {
+        return first;
+    }
+    replace_damaged(files, upgrades.len(), wait)?;
+    open_files(files, upgrades, wait)
 }
 
 fn open_files(files: &Files, upgrades: &[Upgrade], wait: Duration) -> Result<Database, StateError> {
@@ -315,9 +348,9 @@ fn open_files(files: &Files, upgrades: &[Upgrade], wait: Duration) -> Result<Dat
             then: None,
         });
     }
-    // An old note means nothing next to a database, so a failure here is no
-    // reason to do without one.
-    let _ = lock.clear();
+    // A failure here is no reason to do without a database. The note is then
+    // still there for the next start.
+    let _ = files.take_over_report(&lock);
     files.make_private()?;
     let mut connection = schema::inspect(&path, upgrades.len(), wait)?;
     // Again for a new file. Nothing is in it yet, and SQLite gives its other
@@ -326,7 +359,7 @@ fn open_files(files: &Files, upgrades: &[Upgrade], wait: Duration) -> Result<Dat
     schema::prepare(&mut connection, &path, upgrades, wait)?;
     Ok(Database {
         connection,
-        _in_use: lock,
+        in_use: lock,
     })
 }
 
@@ -344,8 +377,8 @@ fn replace_damaged(
         return Ok(None);
     };
     files.read_all()?;
-    if let Some(to) = files.interrupted_move(&alone)? {
-        return files.finish_move(&alone, to).map(Some);
+    if let Some(number) = files.interrupted_move(&alone)? {
+        return files.finish_move(&alone, number).map(Some);
     }
     match schema::inspect(&files.database(), known, wait) {
         Err(StateError::Damaged { .. }) => {}

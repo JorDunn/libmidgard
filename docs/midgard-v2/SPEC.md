@@ -1283,10 +1283,15 @@ and Qt apps follow it (Q6, decided 2026-12-19, in 2.0 scope).
    file, so editing a theme restyles live. Re-targeted when the selection changes.
    The places searched before that file are followed too, and all of them while the
    selected theme is not found, so a theme file that appears later is picked up.
-   Built-ins need no watch.
+   A theme named by `extends` is followed in the same way. Built-ins need no watch.
 4. **Portal signal** subscription for `SettingChanged`.
 5. **Debounce**: the first relevant event opens a 100 ms window; later events in the
    window are drained; then the selection and theme are re-read once and re-resolved.
+   A `theme.toml` that may be half saved in place is not believed yet: an empty or
+   broken file counts after half a second without a change, one that parses after
+   100 ms. Until then the last selection stays in force, also for a change of the
+   system mode, and one timer brings the next look. While saves never pause, the file
+   is taken as it is after 3 s and 0.2 s.
 6. **Emit only on change**: the resolved `Theme` is compared with the last one
    (`PartialEq`) and nothing is emitted for a no-op save.
 7. **Absent services**: a config directory that does not exist yet, or is deleted
@@ -1305,7 +1310,14 @@ and Qt apps follow it (Q6, decided 2026-12-19, in 2.0 scope).
 
 For start-up, `midgard::live::current(options) -> Loaded` does the same reads
 synchronously (blocking zbus with a 250 ms timeout), so an app's first frame already
-has the right theme and mode. No flash of the default theme.
+has the right theme and mode. No flash of the default theme. If `theme.toml` is empty or
+broken and has just changed, `current` gives the save at most 100 ms to end.
+
+`watch` reports only what changes after it is called. The iced
+`live::subscription()` also reports the theme at its own start as its first `Changed`,
+so a change between `live::initial()` and the subscription reaches the app. That event
+waits for the portal's first answer, for at most one second, so that it has the right
+mode.
 
 ### 5.4 The API
 
