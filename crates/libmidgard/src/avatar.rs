@@ -47,8 +47,7 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use iced::widget::image::Handle;
-use iced::widget::Image;
-use iced::widget::{container, image, text};
+use iced::widget::{container, image, text, Space, Stack};
 use iced::{ContentFit, Element};
 use midgard_theme::Chrome;
 use midgard_theme::{Theme, TypeRole};
@@ -231,15 +230,18 @@ pub fn initials_from(display_name: &str) -> String {
 /// site passes `t.sizes.avatar_lock` (88 px, the lock/greeter avatar circle
 /// diameter token).
 ///
-/// A photo is cover-fit: a non-square photo is cropped to the square slot
-/// rather than distorted. It is cut to `radius.avatar`, the shape of the
-/// initials disc ([`style::container::disc`]), so all avatars of a theme
-/// look alike.
+/// A photo is cover-fit: a non-square photo is cut to the square slot
+/// rather than distorted, and its centre is shown. This holds in every
+/// renderer and for every [`Handle`], so an app that builds
+/// [`Avatar::Photo`] itself has nothing to do: no cropping of its own.
 ///
-/// The GPU renderer (`wgpu`) rounds the photo. The software renderer
-/// (`tiny-skia`) ignores the radius and draws the photo square; it also
-/// does not cut a photo that is not square to the slot, so decode to a
-/// square if that matters.
+/// The photo has the shape of the initials disc
+/// ([`style::container::disc`], `radius.avatar`), so all avatars of a theme
+/// look alike. The GPU renderer (`wgpu`) rounds it. The software renderer
+/// (`tiny-skia`) ignores the radius and draws the photo square.
+///
+/// An RGBA handle with no pixels, or with fewer bytes than its size needs,
+/// draws the [`placeholder`]: the software renderer would panic on it.
 ///
 /// The initials are set in the UI face at the `date` type role's size (v1's
 /// `avatar_initials`, spec section 3.2), in the ground's `text.primary` —
@@ -260,6 +262,7 @@ pub fn view<'a, Message: 'a>(
     size: f32,
 ) -> Element<'a, Message> {
     match avatar {
+        Avatar::Photo(handle) if is_broken(handle) => placeholder(t, cx, size),
         Avatar::Photo(handle) => photo(t, handle, size).into(),
         Avatar::Initials(initials) => container(
             text(initials.clone())
@@ -274,13 +277,52 @@ pub fn view<'a, Message: 'a>(
     }
 }
 
+/// An RGBA buffer that cannot be the image it says it is. Only the sizes are
+/// compared, so this is cheap enough for every frame. Path and encoded
+/// handles are not checked: that takes a decoder.
+fn is_broken(handle: &Handle) -> bool {
+    match handle {
+        Handle::Rgba {
+            width,
+            height,
+            pixels,
+            ..
+        } => {
+            let needed = u64::from(*width)
+                .saturating_mul(u64::from(*height))
+                .saturating_mul(4);
+            needed == 0 || (pixels.len() as u64) < needed
+        }
+        _ => false,
+    }
+}
+
 /// The photo arm of [`view`].
-fn photo(t: &Theme, handle: &Handle, size: f32) -> Image<Handle> {
-    image(handle.clone())
-        .width(size)
-        .height(size)
-        .content_fit(ContentFit::Cover)
-        .border_radius(t.geometry.radius.avatar)
+///
+/// A cover-fit image is larger than its slot on one axis. `wgpu` cuts it to
+/// the widget's bounds, but `iced_tiny_skia` 0.14 cuts an image to its
+/// *layer* only, so `container(..).clip(true)` alone does nothing. A clipped
+/// [`Stack`] draws every child above the first in a layer of the slot's
+/// size; the empty first child exists to make the photo one of those.
+fn photo<'a, Message, Renderer>(
+    t: &Theme,
+    handle: &Handle,
+    size: f32,
+) -> Stack<'a, Message, iced::Theme, Renderer>
+where
+    Message: 'a,
+    Renderer: iced::advanced::image::Renderer<Handle = Handle> + 'a,
+{
+    Stack::new()
+        .push(Space::new().width(size).height(size))
+        .push(
+            image(handle.clone())
+                .width(size)
+                .height(size)
+                .content_fit(ContentFit::Cover)
+                .border_radius(t.geometry.radius.avatar),
+        )
+        .clip(true)
 }
 
 /// The placeholder avatar: `Icon::UserRound` centred in the same disc
@@ -557,7 +599,7 @@ mod tests {
         let mut widget = photo(t, &handle, 88.0);
         let widget: &mut dyn Widget<(), iced::Theme, recorder::Recorder> = &mut widget;
         let mut renderer = recorder::Recorder::default();
-        let mut tree = Tree::empty();
+        let mut tree = Tree::new(&*widget);
         let limits = layout::Limits::new(iced::Size::ZERO, iced::Size::new(200.0, 200.0));
         let node = widget.layout(&mut tree, &renderer, &limits);
         widget.draw(
@@ -581,6 +623,136 @@ mod tests {
         for t in [Theme::index(Mode::Light), Theme::classic(Mode::Dark)] {
             let disc = style::container::disc(&t, Chrome::Shell)(&iced::Theme::Dark);
             assert_eq!(photo_radius(&t), disc.border.radius, "{}", t.id);
+        }
+    }
+
+    // ---- photo slot --------------------------------------------------------
+
+    const CANVAS: u32 = 96;
+    const SLOT: u32 = 32;
+    const OFFSET: u32 = 32;
+    const BLACK: [u8; 3] = [0, 0, 0];
+    const GREEN: [u8; 3] = [0, 255, 0];
+    const WHITE: [u8; 3] = [255, 255, 255];
+
+    /// A photo that shows how it was fitted: magenta outside the centre
+    /// square, green inside it, and a white square of half that side in the
+    /// middle. None of the colors changes if red and blue are swapped.
+    fn marked_photo(width: u32, height: u32) -> Handle {
+        let side = width.min(height) as f32;
+        let mut pixels = Vec::new();
+        for y in 0..height {
+            for x in 0..width {
+                let dx = (x as f32 + 0.5 - width as f32 / 2.0).abs();
+                let dy = (y as f32 + 0.5 - height as f32 / 2.0).abs();
+                let off = dx.max(dy);
+                let color = if off < side / 4.0 {
+                    WHITE
+                } else if off < side / 2.0 {
+                    GREEN
+                } else {
+                    [255, 0, 255]
+                };
+                pixels.extend_from_slice(&color);
+                pixels.push(255);
+            }
+        }
+        Handle::from_rgba(width, height, pixels)
+    }
+
+    /// Draws a `SLOT` px avatar in the middle of a black canvas with the
+    /// software renderer, and returns a pixel reader.
+    fn draw_photo(handle: Handle) -> impl Fn(u32, u32) -> [u8; 3] {
+        use iced::advanced::renderer::{self, Headless};
+        use iced::advanced::widget::Tree;
+        use iced::advanced::{layout, Layout};
+        use iced::{mouse, Color, Font, Pixels, Rectangle, Size};
+
+        let mut element: Element<'_, ()> = container(view(
+            &Theme::default(),
+            Chrome::Shell,
+            &Avatar::Photo(handle),
+            SLOT as f32,
+        ))
+        .padding(OFFSET as f32)
+        .into();
+        let mut renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
+            Font::DEFAULT,
+            Pixels(16.0),
+            Some("tiny-skia"),
+        ))
+        .expect("the software renderer needs no display");
+        let room = Size::new(CANVAS as f32, CANVAS as f32);
+        let mut tree = Tree::new(&element);
+        let node = element.as_widget_mut().layout(
+            &mut tree,
+            &renderer,
+            &layout::Limits::new(Size::ZERO, room),
+        );
+        iced::advanced::Renderer::reset(&mut renderer, Rectangle::with_size(room));
+        element.as_widget().draw(
+            &tree,
+            &mut renderer,
+            &iced::Theme::Dark,
+            &renderer::Style {
+                text_color: Color::WHITE,
+            },
+            Layout::new(&node),
+            mouse::Cursor::Unavailable,
+            &Rectangle::with_size(room),
+        );
+        let rgba = renderer.screenshot(Size::new(CANVAS, CANVAS), 1.0, Color::BLACK);
+        move |x, y| {
+            let at = ((y * CANVAS + x) * 4) as usize;
+            [rgba[at], rgba[at + 1], rgba[at + 2]]
+        }
+    }
+
+    /// Wide, tall, odd-sized and square photos all stay in the slot, with
+    /// the centre square filling it at its own proportions.
+    #[test]
+    fn a_photo_stays_in_its_slot_in_the_software_renderer() {
+        for (width, height) in [(128, 64), (64, 128), (129, 65), (65, 129), (64, 64)] {
+            let pixel = draw_photo(marked_photo(width, height));
+            let case = format!("{width}x{height}");
+            let slot = OFFSET..OFFSET + SLOT;
+            for y in 0..CANVAS {
+                for x in 0..CANVAS {
+                    if !(slot.contains(&x) && slot.contains(&y)) {
+                        assert_eq!(pixel(x, y), BLACK, "{case} spills at {x},{y}");
+                    }
+                }
+            }
+            // Two px in from each edge of the slot is the centre square's
+            // border; the middle of the slot is the white square, half its
+            // side on both axes.
+            let (near, far) = (OFFSET + 2, OFFSET + SLOT - 3);
+            let mid = OFFSET + SLOT / 2;
+            for (x, y) in [(near, near), (far, near), (near, far), (far, far)] {
+                assert_eq!(pixel(x, y), GREEN, "{case} at {x},{y}");
+            }
+            let (first, last) = (OFFSET + SLOT / 4 + 2, OFFSET + SLOT * 3 / 4 - 3);
+            for (x, y) in [(first, mid), (last, mid), (mid, first), (mid, last)] {
+                assert_eq!(pixel(x, y), WHITE, "{case} at {x},{y}");
+            }
+            for (x, y) in [(first - 4, mid), (mid, first - 4)] {
+                assert_eq!(pixel(x, y), GREEN, "{case} at {x},{y}");
+            }
+        }
+    }
+
+    /// A buffer that does not match its size, or has no pixels, draws
+    /// nothing outside the slot and does not panic.
+    #[test]
+    fn a_broken_photo_buffer_does_not_panic() {
+        for handle in [
+            Handle::from_rgba(0, 0, Vec::new()),
+            Handle::from_rgba(0, 8, Vec::new()),
+            Handle::from_rgba(8, 0, Vec::new()),
+            Handle::from_rgba(8, 4, vec![255; 7]),
+        ] {
+            let pixel = draw_photo(handle);
+            assert_eq!(pixel(OFFSET - 1, OFFSET), BLACK);
         }
     }
 
