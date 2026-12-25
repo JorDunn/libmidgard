@@ -34,7 +34,11 @@ tables follow the same rule: `[panel]`, `[greeter]`.
 
 ## App names
 
-| App | Name | Alias |
+An app's program and its package have the app's own name. The alias says what the app
+does: it is a symlink to the program, installed by the same package. Neither is used on
+D-Bus or as an app-id; see "Forms" above.
+
+| App | Program and package | Alias |
 |---|---|---|
 | Panel | `hlidskjalf` | `midgard-panel` |
 | Greeter | `modgud` | `midgard-greeter` |
@@ -65,6 +69,6 @@ you copied the panel's scripts to another place, update the copies at the same t
 ## Not decided yet
 
 - The namespaces of layer-shell surfaces (`saola-capture-overlay` and others today).
-- The repository names of the apps.
+- The repository names of the apps, except the greeter (`JorDunn/modgud`).
 - Environment variables that belong to one app.
 - Whether an app moves its old files to the new folders.
