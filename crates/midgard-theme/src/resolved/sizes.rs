@@ -56,8 +56,9 @@ pub struct Sizes {
     /// Maximum width of a text-bearing bar pill (the media "title — artist"
     /// pill) before its label truncates.
     pub pill_max_width: f32,
-    /// Minimap dash geometry: the panel's centre module maps the niri column
-    /// strip as one dash per column. A rest dash is a **round dot** (width
+    /// Minimap dash geometry, for a niri column strip drawn as one dash per
+    /// column (the panel draws a braid instead: see the `braid_*` sizes). A
+    /// rest dash is a **round dot** (width
     /// equals `dash_height`, so `radius.indicator` closes it into a circle); the
     /// focused one keeps that height but is about twice as wide (per concept
     /// listing 2a — corrected from an earlier thin-rule geometry, Jordan's
@@ -345,6 +346,34 @@ pub struct Sizes {
     /// [`Sizes::icon_bar`]. The value is the one drawn in the mockup for
     /// issue #214.
     pub agent_tile: f32,
+    /// Height of the braid, the panel's column strip (style guide §9, "The
+    /// braid"). The `braid_*` sizes are the values drawn in the mockup for
+    /// issue #217; the panel draws the strands itself.
+    pub braid_height: f32,
+    /// Distance between the centres of the two outer strands of the braid.
+    pub braid_span: f32,
+    /// Line width of a braid strand.
+    pub braid_strand: f32,
+    /// Line width of a strand in the focused column of the `beard` braid. The
+    /// other two shapes keep [`Sizes::braid_strand`] and fill the focused
+    /// loop.
+    pub braid_strand_focused: f32,
+    /// Length of one column of the `knotwork` and `twist` braids.
+    pub braid_column: f32,
+    /// Length of the focused column, in all three braid shapes.
+    pub braid_column_focused: f32,
+    /// Length of one unfocused column of the `beard` braid.
+    pub braid_column_beard: f32,
+    /// Clear ground on each side of the over strand where a braid strand
+    /// passes under it.
+    pub braid_crossing_gap: f32,
+    /// Size of the mark in the bar. Every other bar icon is
+    /// [`Sizes::icon_bar`].
+    pub icon_bar_mark: f32,
+    /// Line width of the mark in the bar, in units of the mark's 24 by 24 view
+    /// box and not in px. It is the same in every theme: `midgard::icon::heavy_mark`
+    /// draws with it in place of the theme's `stroke.icon`.
+    pub mark_stroke: f32,
 }
 
 impl Sizes {
@@ -482,6 +511,16 @@ pub const SIZES: Sizes = Sizes {
     scrim_blur_modal: 7.0,
     agent_badge_dot: 8.0,
     agent_tile: 24.0,
+    braid_height: 16.0,
+    braid_span: 12.4,
+    braid_strand: 2.2,
+    braid_strand_focused: 3.1,
+    braid_column: 19.0,
+    braid_column_focused: 27.0,
+    braid_column_beard: 18.0,
+    braid_crossing_gap: 1.3,
+    icon_bar_mark: 24.0,
+    mark_stroke: 3.5,
 };
 
 /// The Midgard-fixed control paddings, `[vertical, horizontal]` logical

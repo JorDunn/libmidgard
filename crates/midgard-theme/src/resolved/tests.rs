@@ -598,6 +598,44 @@ fn a_scrim_alpha_outside_zero_to_one_is_refused() {
     }
 }
 
+/// Text drawn at such a size or line height panics or never returns.
+const UNUSABLE: [f32; 5] = [0.0, -4.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY];
+
+fn invalid(f: &ThemeFile) -> String {
+    match Theme::resolve(f, light()) {
+        Err(ThemeError::InvalidValue { path, .. }) => path,
+        other => panic!("expected InvalidValue, got {other:?}"),
+    }
+}
+
+#[test]
+fn an_unusable_text_size_is_refused_with_its_key() {
+    for size in UNUSABLE {
+        let mut f = file(MINIMAL);
+        f.typography.bar.as_mut().unwrap().size = Some(size);
+        assert_eq!(invalid(&f), "type.bar.size", "{size}");
+    }
+}
+
+#[test]
+fn an_unusable_line_height_is_refused_with_its_key() {
+    for line_height in UNUSABLE {
+        let mut f = file(MINIMAL);
+        f.typography.metrics.as_mut().unwrap().line_height = Some(line_height);
+        assert_eq!(invalid(&f), "type.metrics.line_height", "{line_height}");
+    }
+}
+
+#[test]
+fn a_small_but_usable_text_size_loads_with_its_warning() {
+    let mut f = file(MINIMAL);
+    f.typography.meta.as_mut().unwrap().size = Some(0.5);
+    let theme = Theme::resolve(&f, light()).expect("a small size is advisory");
+    assert!(crate::rules::check(&theme)
+        .iter()
+        .any(|w| w.to_string().contains("type.meta.size")));
+}
+
 // ---- Modes and contexts --------------------------------------------------
 
 #[test]
@@ -955,6 +993,16 @@ fn sizes_are_the_fixed_constant_with_v1_values() {
         meter_width,
         agent_badge_dot,
         agent_tile,
+        braid_height,
+        braid_span,
+        braid_strand,
+        braid_strand_focused,
+        braid_column,
+        braid_column_focused,
+        braid_column_beard,
+        braid_crossing_gap,
+        icon_bar_mark,
+        mark_stroke,
     } = SIZES;
     // Added since v1, so not in the v1 list above (style guide, "Bare-icon
     // menu").
@@ -977,6 +1025,17 @@ fn sizes_are_the_fixed_constant_with_v1_values() {
     // And the panel's agent icon sizes (style guide §5).
     assert_eq!(agent_badge_dot, 8.0);
     assert_eq!(agent_tile, 24.0);
+    // And the braid and the mark in the bar (style guide §9).
+    assert_eq!(braid_height, 16.0);
+    assert_eq!(braid_span, 12.4);
+    assert_eq!(braid_strand, 2.2);
+    assert_eq!(braid_strand_focused, 3.1);
+    assert_eq!(braid_column, 19.0);
+    assert_eq!(braid_column_focused, 27.0);
+    assert_eq!(braid_column_beard, 18.0);
+    assert_eq!(braid_crossing_gap, 1.3);
+    assert_eq!(icon_bar_mark, 24.0);
+    assert_eq!(mark_stroke, 3.5);
     // And the file-view zoom steps (style guide §5, "Zoom steps"), in the
     // order list row, list icon, grid tile, grid label, grid gap, thumbnail.
     assert_eq!(zoom_default, 1);

@@ -213,12 +213,14 @@ fn hit_targets_section(t: &Theme, on: &Ground) -> Element<'static, Message> {
     wrap_rows(tiles, 4)
 }
 
-/// The four icon sizes, drawn at actual size, plus the stroke width they
-/// all share (`geometry.stroke.icon`, shown as text).
+/// The icon sizes, drawn at actual size, plus the stroke width the icons
+/// share (`geometry.stroke.icon`) and the heavy line of the mark in the bar
+/// (`sizes.mark_stroke`), both shown as text.
 fn icon_sizes_section(t: &Theme, on: &Ground) -> Element<'static, Message> {
     let s = t.sizes;
-    let entries: [(&str, f32); 4] = [
+    let entries: [(&str, f32); 5] = [
         ("icon_bar", s.icon_bar),
+        ("icon_bar_mark", s.icon_bar_mark),
         ("icon_row", s.icon_row),
         ("icon_menu", s.icon_menu),
         ("icon_bare", s.icon_bare),
@@ -231,6 +233,15 @@ fn icon_sizes_section(t: &Theme, on: &Ground) -> Element<'static, Message> {
         text(format!(
             "stroke.icon · {:.2} in a 24 by 24 view box",
             t.geometry.stroke.icon
+        ))
+        .size(t.typography.role(TypeRole::Label).size)
+        .color(on.text.secondary.into_iced())
+        .into(),
+    );
+    tiles.push(
+        text(format!(
+            "mark_stroke · {:.2} in a 24 by 24 view box",
+            s.mark_stroke
         ))
         .size(t.typography.role(TypeRole::Label).size)
         .color(on.text.secondary.into_iced())

@@ -63,7 +63,7 @@ function:
 
 | What | Form | Example |
 |---|---|---|
-| Environment variable | `MIDGARD_<FUNCTION>_<NAME>` | `MIDGARD_GREETER_CONFIG` |
+| Environment variable | `MIDGARD_<FUNCTION>_<NAME>` | `MIDGARD_CAPTURE_FFMPEG_LOGLEVEL` |
 | System folder | `midgard-<function>` | `/var/lib/midgard-greeter` |
 | systemd user unit | `midgard-<function>.service` | `midgard-session.service` |
 | PAM service | `midgard-<function>` | `/etc/pam.d/midgard-lockscreen` |

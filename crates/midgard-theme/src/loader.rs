@@ -193,6 +193,27 @@ mod tests {
         ));
     }
 
+    /// A theme laid over another with `extends` is checked like any other,
+    /// and the app gets Index instead of a theme that would crash it.
+    #[test]
+    fn an_unusable_size_in_a_child_theme_falls_back_to_index() {
+        let tmp = Tmp::new("size");
+        tmp.write(
+            "config/themes/broken.toml",
+            &(child("broken", "Broken") + "[type.body]\nsize = 0\n"),
+        );
+        let loaded = load_with(
+            &Catalog::discover_in(&env(&tmp)),
+            &sel("broken"),
+            &SystemAppearance::default(),
+        );
+        assert_eq!(loaded.theme.id, "index");
+        assert!(matches!(
+            loaded.error,
+            Some(ThemeError::InvalidValue { path, .. }) if path == "type.body.size"
+        ));
+    }
+
     #[test]
     fn reserved_ids_on_disk_are_ignored_with_a_warning() {
         let tmp = Tmp::new("reserved");
