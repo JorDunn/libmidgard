@@ -240,9 +240,10 @@ pub fn initials_from(display_name: &str) -> String {
 /// [`Avatar::Photo`] itself has nothing to do: no cropping of its own.
 ///
 /// One limit: the software renderer (`tiny-skia`) may draw a *square* photo
-/// that has fewer pixels than the slot a little outside it, because of how
-/// it rounds the position of an upscaled image. Decode such a photo at the
-/// slot's size in physical pixels or larger.
+/// a little outside its slot, because of how it rounds an image's position.
+/// A photo with at least as many pixels as the slot spills by one pixel at
+/// most; a smaller one can spill further, so decode at the slot's size in
+/// physical pixels or larger.
 ///
 /// The photo has the shape of the initials disc
 /// ([`style::container::disc`], `radius.avatar`), so all avatars of a theme

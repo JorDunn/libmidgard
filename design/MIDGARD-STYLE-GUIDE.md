@@ -1532,7 +1532,7 @@ Both themes use a line height of 1.25.
 | `radius.window` | 0 | 24 |
 | `radius.selection` | 0 | 6 |
 | `radius.indicator` | 999 | 999 |
-| `radius.avatar` | Avatars: initials, placeholder and photo (both renderers cut a non-square photo to its slot; the software renderer draws it square) |
+| `radius.avatar` | 2 | 999 |
 | `stroke.hairline` | 1 | 1 |
 | `stroke.rule_strong` | 1 | 1 |
 | `stroke.ring` | 2 | 2 |
