@@ -45,6 +45,13 @@ D-Bus or as an app-id; see "Forms" above.
 
 The other apps have no Midgard name yet.
 
+## Release tags
+
+| Repository | Form | Example |
+|---|---|---|
+| An app | `v<version>` | `v1.2.0` |
+| This one, which holds several crates | `<crate>-v<version>` | `libmidgard-v2.2.0` |
+
 ## Old and new names
 
 | Old | New | Served by | Used by |
