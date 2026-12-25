@@ -32,8 +32,8 @@ use crate::convert::ColorExt;
 /// A tile carries its icon in the ground color, so the fill cannot fade as
 /// far as a dot does: at the breath floor of 0.45 the icon falls to between
 /// 1.8:1 and 2.8:1 against it in the built-in themes. From 0.75 up it keeps
-/// at least 3:1 in both of them, in both modes. [`tile`] maps the breath onto this range, so a
-/// tile and a dot fed the same `breath` stay in step.
+/// at least 3:1 in both of them, in both modes. [`tile`] maps the breath
+/// onto this range, so a tile and a dot fed the same `breath` stay in step.
 pub const TILE_BREATH_FLOOR: f32 = 0.75;
 
 /// Maps a breath in `floor..=1.0`, `floor` being the theme's
@@ -148,7 +148,9 @@ pub fn badge_gap(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clon
 }
 
 /// The `tile` look: the session tile, `sizes.agent_tile` square, at
-/// `radius.tile`. Filled with the status role; idle an outline in
+/// `radius.checkbox`, the theme's radius for a small square. (Not
+/// `radius.tile`: at 13 in Classic it would turn the tile into a disc, which
+/// reads as the semaphore dot.) Filled with the status role; idle an outline in
 /// `text.tertiary`, `stroke.ring` wide. The icon on it takes [`tile_icon`].
 ///
 /// The fill breathes over a shallower range than the other looks, from
@@ -165,7 +167,7 @@ pub fn tile(
 ) -> impl Fn(&iced::Theme) -> Style + Clone {
     let g = t.ground(cx);
     let breath = tile_breath(t, breath);
-    let radius = t.geometry.radius.tile;
+    let radius = t.geometry.radius.checkbox;
     let (background, border) = match status.role(g) {
         None => (
             None,
@@ -300,7 +302,7 @@ mod tests {
     }
 
     #[test]
-    fn tile_fills_with_the_status_role_at_the_tile_radius() {
+    fn tile_fills_with_the_status_role_at_the_checkbox_radius() {
         for (t, cx) in every_theme_and_chrome() {
             let floor = t.motion.breathe.floor;
             for (status, role) in filled(&t, cx) {
@@ -308,7 +310,7 @@ mod tests {
                     let s = tile(&t, cx, status, breath)(&TH);
                     assert_eq!(color(s.background), role.with_opacity(opacity));
                     assert_eq!(s.border.width, 0.0);
-                    assert_eq!(s.border.radius, t.geometry.radius.tile.into());
+                    assert_eq!(s.border.radius, t.geometry.radius.checkbox.into());
                 }
                 assert_eq!(
                     tile_icon(&t, cx, status),
@@ -326,8 +328,20 @@ mod tests {
             assert_eq!(s.background, None);
             assert_eq!(s.border.color, tertiary);
             assert_eq!(s.border.width, t.geometry.stroke.ring);
-            assert_eq!(s.border.radius, t.geometry.radius.tile.into());
+            assert_eq!(s.border.radius, t.geometry.radius.checkbox.into());
             assert_eq!(tile_icon(&t, cx, SessionStatus::Idle), tertiary);
+        }
+    }
+
+    /// A radius of half the side or more would draw a disc, which reads as
+    /// the semaphore dot.
+    #[test]
+    fn tile_is_never_a_circle_in_a_built_in_theme() {
+        for (t, cx) in every_theme_and_chrome() {
+            for status in [SessionStatus::Working, SessionStatus::Idle] {
+                let radius = tile(&t, cx, status, 1.0)(&TH).border.radius;
+                assert!(radius.top_left < t.sizes.agent_tile / 2.0, "{radius:?}");
+            }
         }
     }
 

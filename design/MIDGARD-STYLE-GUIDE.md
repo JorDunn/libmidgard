@@ -182,7 +182,7 @@ Geometry is themeable. Use the token that names your element, and never a fixed 
 |---|---|
 | `radius.control` | Buttons, chips, fields, toggle tracks, segmented controls, tabs, badges |
 | `radius.row` | List and menu rows |
-| `radius.checkbox` | Checkboxes |
+| `radius.checkbox` | Checkboxes and [agent session tiles](#agent-icons) |
 | `radius.knob` | Toggle knob, slider handle (for the toggle knob see [the gap](#toggle-checkbox-and-radio)) |
 | `radius.tile` | Grid tiles, icon tiles, keycaps, tooltips |
 | `radius.inset` | Inset panels, media rows |
@@ -281,8 +281,11 @@ icon is `sizes.icon_bar`.
 |---|---|---|---|
 | `tint` | The icon in the status color | The icon in `text.tertiary` | `agent::tint` |
 | `badge` | The icon in `text.primary`, with a status dot, `sizes.agent_badge_dot` across, on its corner | The dot is a ring, `stroke.ring` wide, in `text.tertiary` | `agent::badge_icon`, `widget::agent_badge` |
-| `tile` | A tile, `sizes.agent_tile` square at `radius.tile`, filled with the status color, with the icon in `surface.base` | An outline, `stroke.ring` wide, in `text.tertiary`, with the icon in `text.tertiary` | `agent::tile_icon`, `widget::agent_tile` |
+| `tile` | A tile, `sizes.agent_tile` square at `radius.checkbox`, filled with the status color, with the icon in `surface.base` | An outline, `stroke.ring` wide, in `text.tertiary`, with the icon in `text.tertiary` | `agent::tile_icon`, `widget::agent_tile` |
 
+- **A tile stays square.** It takes `radius.checkbox`, the theme's radius for a small
+  square, not `radius.tile`: Classic's tile radius of 13 would turn a 24 tile into a
+  disc, which reads as the semaphore dot.
 - **The badge dot** is centred on the bottom-right corner of the icon. A gap `stroke.ring`
   wide, in `surface.base`, is cut around it. Its paint is opaque, so the icon never shows
   through: the breathing color is laid over `surface.base`, and the inside of the idle
