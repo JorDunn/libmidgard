@@ -334,6 +334,17 @@ pub struct Sizes {
     /// [`Sizes::scrim_blur_overview`]) instead of a single generic
     /// "backdrop blur" token.
     pub scrim_blur_modal: f32,
+    /// Diameter of the status dot on an agent icon's corner, the `badge`
+    /// look of the panel's AI island (style guide, "Agent icons"). The
+    /// maintainer set it in issue #214 (2026-12-25). It is not
+    /// [`Sizes::dash_height`], which sizes a semaphore dot that stands
+    /// alone.
+    pub agent_badge_dot: f32,
+    /// Side of the square session tile, the `tile` look of the panel's AI
+    /// island (style guide, "Agent icons"). The icon on it is
+    /// [`Sizes::icon_bar`]. The maintainer set it in issue #214
+    /// (2026-12-25).
+    pub agent_tile: f32,
 }
 
 impl Sizes {
@@ -469,6 +480,8 @@ pub const SIZES: Sizes = Sizes {
     scrim_blur_launcher: 4.0,
     scrim_blur_overview: 6.0,
     scrim_blur_modal: 7.0,
+    agent_badge_dot: 8.0,
+    agent_tile: 24.0,
 };
 
 /// The Midgard-fixed control paddings, `[vertical, horizontal]` logical

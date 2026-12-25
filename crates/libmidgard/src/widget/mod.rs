@@ -38,12 +38,14 @@
 //! Text roles (pre-sized, pre-fonted, pre-colored `Text` constructors) live
 //! in the [`text`] submodule.
 
+mod agent;
 mod disclosure_row;
 mod panel;
 mod split_view;
 mod tab_bar;
 pub mod text;
 
+pub use agent::{agent_badge, agent_tile};
 pub(crate) use disclosure_row::build as disclosure_row_with;
 pub use disclosure_row::{disclosure_row, Disclosure, DisclosureRow};
 pub use panel::{panel, Dock, PanelSpec};
