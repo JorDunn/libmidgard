@@ -34,16 +34,33 @@ tables follow the same rule: `[panel]`, `[greeter]`.
 
 ## App names
 
-An app's program and its package have the app's own name. The alias says what the app
+An app's repository, program and package have the app's own name. The alias says what the app
 does: it is a symlink to the program, installed by the same package. Neither is used on
 D-Bus or as an app-id; see "Forms" above.
 
-| App | Program and package | Alias |
+| App | Repository, program and package | Alias |
 |---|---|---|
 | Panel | `hlidskjalf` | `midgard-panel` |
 | Greeter | `modgud` | `midgard-greeter` |
 
-The other apps have no Midgard name yet.
+The other apps have no Midgard name yet and keep their repositories until they do.
+
+## Variables and folders
+
+An environment variable or a folder that belongs to one app is named by function:
+
+| What | Form | Example |
+|---|---|---|
+| Environment variable | `MIDGARD_<FUNCTION>_<NAME>` | `MIDGARD_GREETER_CONFIG` |
+| System folder | `midgard-<function>` | `/var/lib/midgard-greeter` |
+
+Settings and saved state that belong to a user are in the shared Midgard folders; see the
+[README](../README.md#shared-settings).
+
+## Old names
+
+An app does not read old names and does not move old files. The user moves them by hand,
+and the app's release notes say which.
 
 ## Release tags
 
@@ -76,6 +93,4 @@ you copied the panel's scripts to another place, update the copies at the same t
 ## Not decided yet
 
 - The namespaces of layer-shell surfaces (`saola-capture-overlay` and others today).
-- The repository names of the apps, except the greeter (`JorDunn/modgud`).
-- Environment variables that belong to one app.
-- Whether an app moves its old files to the new folders.
+- The names of the apps that are not in the table under "App names".
