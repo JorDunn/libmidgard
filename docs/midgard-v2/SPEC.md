@@ -575,7 +575,8 @@ checks, then the accessibility rules in section 4.4 for every ground in use.
 
 - **Errors refuse a theme.** A schema or parse error (a bad value, a missing required
   role, an unresolved reference, a mode that names a missing ground, a type size or
-  line height that is not a finite number above 0, `schema` too new) is refused: the loader returns the error, the app keeps its current theme (or
+  line height that is not a finite number above 0, a type size above 200 px, `schema`
+  too new) is refused: the loader returns the error, the app keeps its current theme (or
   Index, at start-up), and the error is reported through the live channel (section
   5.4).
 - **Contrast rules never refuse a theme.** The rules A1 to A14 (section 4.4) are

@@ -627,6 +627,39 @@ fn an_unusable_line_height_is_refused_with_its_key() {
 }
 
 #[test]
+fn every_text_size_is_limited_to_200_px() {
+    let mut f = file(MINIMAL);
+    f.typography.clock.as_mut().unwrap().size = Some(200.0);
+    let theme = Theme::resolve(&f, light()).expect("200 px is allowed");
+    assert_eq!(theme.typography.role(TypeRole::Clock).size, 200.0);
+
+    for role in [TypeRole::Clock, TypeRole::Meta, TypeRole::Date] {
+        let mut f = file(MINIMAL);
+        let written = match role {
+            TypeRole::Clock => &mut f.typography.clock,
+            TypeRole::Meta => &mut f.typography.meta,
+            _ => &mut f.typography.date,
+        };
+        written.as_mut().unwrap().size = Some(200.01);
+        match Theme::resolve(&f, light()) {
+            Err(ThemeError::InvalidValue { path, reason }) => {
+                assert_eq!(path, format!("type.{}.size", role.key()));
+                assert!(reason.contains("200 px"), "{reason}");
+            }
+            other => panic!("expected InvalidValue, got {other:?}"),
+        }
+    }
+}
+
+/// The limit is for text sizes. The line height is a ratio.
+#[test]
+fn the_line_height_has_no_200_limit() {
+    let mut f = file(MINIMAL);
+    f.typography.metrics.as_mut().unwrap().line_height = Some(201.0);
+    Theme::resolve(&f, light()).expect("no upper limit");
+}
+
+#[test]
 fn a_small_but_usable_text_size_loads_with_its_warning() {
     let mut f = file(MINIMAL);
     f.typography.meta.as_mut().unwrap().size = Some(0.5);
