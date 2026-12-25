@@ -47,6 +47,7 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use iced::widget::image::Handle;
+use iced::widget::Image;
 use iced::widget::{container, image, text};
 use iced::{ContentFit, Element};
 use midgard_theme::Chrome;
@@ -231,12 +232,14 @@ pub fn initials_from(display_name: &str) -> String {
 /// diameter token).
 ///
 /// A photo is cover-fit: a non-square photo is cropped to the square slot
-/// rather than distorted. **Known iced 0.14 constraint** (documented at the
-/// lockscreen's call site and flagged in its Stage handoff): iced 0.14 has
-/// no way to clip a raster image to a rounded rect — a container's border
-/// radius does not clip its children — so a photo avatar renders *square*
-/// while the initials fallback is a true disc
-/// ([`style::container::disc`]).
+/// rather than distorted. It is cut to `radius.avatar`, the shape of the
+/// initials disc ([`style::container::disc`]), so all avatars of a theme
+/// look alike.
+///
+/// The GPU renderer (`wgpu`) rounds the photo. The software renderer
+/// (`tiny-skia`) ignores the radius and draws the photo square; it also
+/// does not cut a photo that is not square to the slot, so decode to a
+/// square if that matters.
 ///
 /// The initials are set in the UI face at the `date` type role's size (v1's
 /// `avatar_initials`, spec section 3.2), in the ground's `text.primary` —
@@ -257,11 +260,7 @@ pub fn view<'a, Message: 'a>(
     size: f32,
 ) -> Element<'a, Message> {
     match avatar {
-        Avatar::Photo(handle) => image(handle.clone())
-            .width(size)
-            .height(size)
-            .content_fit(ContentFit::Cover)
-            .into(),
+        Avatar::Photo(handle) => photo(t, handle, size).into(),
         Avatar::Initials(initials) => container(
             text(initials.clone())
                 .font(ui_font(t))
@@ -273,6 +272,15 @@ pub fn view<'a, Message: 'a>(
         .style(style::container::disc(t, cx))
         .into(),
     }
+}
+
+/// The photo arm of [`view`].
+fn photo(t: &Theme, handle: &Handle, size: f32) -> Image<Handle> {
+    image(handle.clone())
+        .width(size)
+        .height(size)
+        .content_fit(ContentFit::Cover)
+        .border_radius(t.geometry.radius.avatar)
 }
 
 /// The placeholder avatar: `Icon::UserRound` centred in the same disc
@@ -486,6 +494,94 @@ mod tests {
 
         assert_eq!(seen_len.get(), Some(cap as usize));
         assert!(matches!(resolution.avatar, Avatar::Photo(_)));
+    }
+
+    // ---- photo shape -------------------------------------------------------
+
+    /// The software renderer ignores an image's radius and a test cannot
+    /// count on a GPU, so this records what the widget asks a renderer for.
+    mod recorder {
+        use iced::advanced::{image, renderer, Renderer};
+        use iced::{border, Background, Rectangle, Size, Transformation};
+
+        use super::Handle;
+
+        #[derive(Default)]
+        pub struct Recorder {
+            pub radius: Option<border::Radius>,
+        }
+
+        impl Renderer for Recorder {
+            fn start_layer(&mut self, _bounds: Rectangle) {}
+            fn end_layer(&mut self) {}
+            fn start_transformation(&mut self, _transformation: Transformation) {}
+            fn end_transformation(&mut self) {}
+            fn fill_quad(&mut self, _quad: renderer::Quad, _background: impl Into<Background>) {}
+            fn reset(&mut self, _new_bounds: Rectangle) {}
+            fn allocate_image(
+                &mut self,
+                _handle: &Handle,
+                _callback: impl FnOnce(Result<image::Allocation, image::Error>) + Send + 'static,
+            ) {
+            }
+        }
+
+        impl image::Renderer for Recorder {
+            type Handle = Handle;
+
+            fn load_image(&self, _handle: &Handle) -> Result<image::Allocation, image::Error> {
+                unimplemented!("the image widget does not load")
+            }
+
+            fn measure_image(&self, _handle: &Handle) -> Option<Size<u32>> {
+                Some(Size::new(160, 80))
+            }
+
+            fn draw_image(
+                &mut self,
+                image: image::Image<Handle>,
+                _bounds: Rectangle,
+                _clip_bounds: Rectangle,
+            ) {
+                self.radius = Some(image.border_radius);
+            }
+        }
+    }
+
+    /// The radius a photo is drawn with.
+    fn photo_radius(t: &Theme) -> iced::border::Radius {
+        use iced::advanced::widget::{Tree, Widget};
+        use iced::advanced::{layout, renderer, Layout};
+
+        let handle = Handle::from_rgba(1, 1, vec![0u8; 4]);
+        let mut widget = photo(t, &handle, 88.0);
+        let widget: &mut dyn Widget<(), iced::Theme, recorder::Recorder> = &mut widget;
+        let mut renderer = recorder::Recorder::default();
+        let mut tree = Tree::empty();
+        let limits = layout::Limits::new(iced::Size::ZERO, iced::Size::new(200.0, 200.0));
+        let node = widget.layout(&mut tree, &renderer, &limits);
+        widget.draw(
+            &tree,
+            &mut renderer,
+            &iced::Theme::Dark,
+            &renderer::Style {
+                text_color: iced::Color::WHITE,
+            },
+            Layout::new(&node),
+            iced::mouse::Cursor::Unavailable,
+            &iced::Rectangle::with_size(iced::Size::new(200.0, 200.0)),
+        );
+        renderer.radius.expect("the photo is drawn")
+    }
+
+    #[test]
+    fn a_photo_has_the_shape_of_the_initials_disc_in_each_theme() {
+        use midgard_theme::Mode;
+
+        for t in [Theme::index(Mode::Light), Theme::classic(Mode::Dark)] {
+            let disc = style::container::disc(&t, Chrome::Shell)(&iced::Theme::Dark);
+            assert_eq!(photo_radius(&t), disc.border.radius, "{}", t.id);
+        }
     }
 
     // ---- placeholder -------------------------------------------------------

@@ -195,7 +195,7 @@ Geometry is themeable. Use the token that names your element, and never a fixed 
 | `radius.window` | Midgard window corners and niri's window corners |
 | `radius.selection` | Capture selection |
 | `radius.indicator` | Status and category dots |
-| `radius.avatar` | Avatars |
+| `radius.avatar` | Avatars: initials, placeholder and photo (the software renderer draws a photo square) |
 | `stroke.hairline`, `stroke.rule_strong` | Divider and heavy rule widths |
 | `stroke.ring`, `stroke.ring_offset` | Focus ring width and offset. A negative offset draws inside |
 | `stroke.window_border` | The niri focus border |
