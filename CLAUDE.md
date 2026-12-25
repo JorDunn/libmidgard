@@ -109,25 +109,33 @@ rules are in `design/MIDGARD-STYLE-GUIDE.md`.
   accent text), status (info, success, warning, danger), three free category slots, and
   scrims. A widget written once must look right in every theme and mode. Do not
   hard-code a hex value or a theme's raw color in a style helper.
-- **Status and category roles.** The four status
-  roles are for marks, icons, badges, banners and status text. Category slots are for
-  marks only (dots, chips, swatches); their label text stays in a `text` role. A
-  control's live action still uses `interaction.active`, including a destructive
+- **Status and category roles.** The four status roles are for marks, icons, badges,
+  banners and status text. One exception: in the panel's AI island only, the session
+  colors may also tint an agent's brand icon or fill its session tile (approved
+  2026-12-25). They are still never used on controls, buttons, rows or borders. Category
+  slots are for marks only (dots, chips, swatches); their label text stays in a `text`
+  role. A control's live action still uses `interaction.active`, including a destructive
   confirm: the wording and a second step carry the danger, not a red button.
 - **The session semaphore draws from the status roles.** Working is `status.warning`,
   subagents `status.info`, attention `status.danger`, done `status.success`, idle a
-  hollow ring in `text.tertiary`. Midgard fixes this mapping for every theme. Only the two
-  running states breathe. Under reduced motion they still breathe, on a gentler curve
-  (4.8 s, opacity 0.70 to 1); the semaphore is never made static.
+  hollow ring in `text.tertiary`. Midgard fixes this mapping for every theme. Only the
+  two running states breathe. Under reduced motion they still breathe, on a gentler
+  curve (4.8 s, opacity 0.70 to 1); the semaphore is never made static. In the panel's
+  AI island a session may instead be its agent's brand icon, in one of three looks from
+  `style::agent`: `tint`, `badge` or `tile`. They use the same mapping and breath, with
+  two differences: idle is a `text.tertiary` icon in `tint` and an outlined tile in
+  `tile`, and a tile breathes only between 0.75 and 1, so that the icon on it stays
+  readable.
 - **Context axis.** `Chrome::Shell` and `Chrome::Window` are the only context argument
   to a style helper, `(&Theme, Chrome)`. The ground a widget sits on is
   `t.ground(cx)`; the mode is already inside the theme. Hover and press move through the
   neutral fill ladder (`fill.subtle`, `fill.default`, `fill.strong`) or the derived
   hover and pressed roles, never through new hues.
 - **Shape and focus.** Radii, borders and strokes come from the theme's geometry tokens
-  (`radius.control`, `radius.row`, and so on), not from a fixed pill. Keyboard focus is
-  always visible, drawn as a ring in `interaction.focus` at least 2 px wide, never a
-  platform default.
+  (`radius.control`, `radius.row`, and so on), not from a fixed pill. One line width is
+  fixed instead: the mark in the bar is drawn at `sizes.mark_stroke` in every theme.
+  Keyboard focus is always visible, drawn as a ring in `interaction.focus` at least 2 px
+  wide, never a platform default.
 - **Contrast is measured, not enforced.** The rules A1 to A14 live in
   `midgard-theme::rules`. A theme that fails one loads and produces a warning naming the
   rule and the measured contrast. Nothing refuses a theme for contrast, the built-in

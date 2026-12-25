@@ -48,7 +48,7 @@ contrast and reports it, and never refuses a theme for it.
 |---|---|
 | Role names (section 3) and what each role means | Every color |
 | Layout sizes: panel heights, widths, gaps, hit targets, row heights, paddings | Type: families, sizes, weights, tracking, case |
-| Accessibility behaviour: focus visibility, touch targets (`design/TOUCH.md`), reduced motion. Contrast is not fixed: it is measured and reported (section 4.4) | Geometry: radii, borders, stroke widths, icon stroke |
+| Accessibility behaviour: focus visibility, touch targets (`design/TOUCH.md`), reduced motion. Contrast is not fixed: it is measured and reported (section 4.4) | Geometry: radii, borders, stroke widths, icon stroke (except the mark in the bar: `design/MIDGARD-STYLE-GUIDE.md`, "Icons") |
 | Behaviour: what may animate, notification timing, the session semaphore's breathing split, popover rules, the marquee | Elevation: shadows and outlines |
 | The two contexts (shell, window) and the two modes (light, dark) | Motion: durations, easing, travel distances |
 
@@ -574,8 +574,8 @@ mapping checks (every mode names existing grounds and a terminal), required-role
 checks, then the accessibility rules in section 4.4 for every ground in use.
 
 - **Errors refuse a theme.** A schema or parse error (a bad value, a missing required
-  role, an unresolved reference, a mode that names a missing ground, `schema` too
-  new) is refused: the loader returns the error, the app keeps its current theme (or
+  role, an unresolved reference, a mode that names a missing ground, a type size or
+  line height that is not a finite number above 0, `schema` too new) is refused: the loader returns the error, the app keeps its current theme (or
   Index, at start-up), and the error is reported through the live channel (section
   5.4).
 - **Contrast rules never refuse a theme.** The rules A1 to A14 (section 4.4) are
@@ -665,7 +665,7 @@ default, not a promise of any exact alpha. A theme that wants exact values write
 | Role | Meaning | Derived from |
 |---|---|---|
 | `interaction.focus` | Keyboard focus ring (width and offset from `geometry.stroke`) | required |
-| `interaction.active` | On, live, the primary action: toggle on, primary button, progress fill, the focused workspace dash | required |
+| `interaction.active` | On, live, the primary action: toggle on, primary button, progress fill | required |
 | `interaction.on_active` | Text and glyphs on `active` | required |
 | `interaction.active_hover` | | `on_active` at 0.07 over `active` (v1's recipe) |
 | `interaction.active_pressed` | | `on_active` at 0.12 over `active` |
@@ -691,7 +691,8 @@ and text values, `status.<x>_text` is a compatible addition (derived from
 Status colors are for marks, icons, badges, banners and status text. **Controls still
 use `interaction.active` for the live action**, including a destructive confirm
 button: the wording and a second step carry the danger (v1's rule, kept), and the
-dialog may add a `status.danger` icon beside the text.
+dialog may add a `status.danger` icon beside the text. One exception, for agent icons in
+the panel, is in `design/MIDGARD-STYLE-GUIDE.md`, "Agent icons".
 
 #### Category (free slots)
 
@@ -749,6 +750,9 @@ Why this shape:
 - In Classic, three of the four filled hues are exactly the v1 values; only their
   state assignment moves (done turns sage, subagents turns blue). The owner accepted
   this (Q2, 2026-12-19).
+
+The panel may show a session as its agent's brand icon instead of a dot: see
+`design/MIDGARD-STYLE-GUIDE.md`, "Agent icons".
 
 The breathing rule is unchanged: 2.4 s, opacity 0.45 to 1 to 0.45, the two running
 states only. Under reduced motion the running states still breathe, but gentler:
