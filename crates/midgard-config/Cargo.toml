@@ -1,6 +1,6 @@
 [package]
 name = "midgard-config"
-version = "2.2.0"
+version = "2.3.0"
 edition = "2021"
 license.workspace = true
 
@@ -17,7 +17,7 @@ state = ["dep:rusqlite"]
 [dependencies]
 # For `midgard_theme::paths`, the one place that knows where Midgard's files
 # are.
-midgard-theme = { path = "../midgard-theme", version = "2.2.0" }
+midgard-theme = { path = "../midgard-theme", version = "2.3.0" }
 serde = { workspace = true }
 toml = { workspace = true }
 thiserror = { workspace = true }
