@@ -42,17 +42,30 @@ D-Bus or as an app-id; see "Forms" above.
 |---|---|---|
 | Panel | `hlidskjalf` | `midgard-panel` |
 | Greeter | `modgud` | `midgard-greeter` |
+| Session (idle, sleep and locking) | `vordr` | `midgard-session` |
+| Lock screen | `gleipnir` | `midgard-lockscreen` |
+| Notifications | `ratatoskr` | `midgard-notifications` |
+| Files | `skidbladnir` | `midgard-files` |
+| Capture | `skuggsja` | `midgard-capture` |
+| Launcher | `gungnir` | `midgard-launcher` |
+| Keyboard | `rista` | `midgard-keyboard` |
 
-The other apps have no Midgard name yet and keep their repositories until they do.
+Until an app is renamed, its repository, program and package are still called
+`saola-<function>`.
+
+An app that starts another app uses the alias, so that a new name for that app cannot
+break it. The session app starts `midgard-lockscreen`, for example.
 
 ## Variables and folders
 
-An environment variable or a folder that belongs to one app is named by function:
+An environment variable, a system folder or a PAM service that belongs to one app is named
+by function:
 
 | What | Form | Example |
 |---|---|---|
 | Environment variable | `MIDGARD_<FUNCTION>_<NAME>` | `MIDGARD_GREETER_CONFIG` |
 | System folder | `midgard-<function>` | `/var/lib/midgard-greeter` |
+| PAM service | `midgard-<function>` | `/etc/pam.d/midgard-lockscreen` |
 
 Settings and saved state that belong to a user are in the shared Midgard folders; see the
 [README](../README.md#shared-settings).
@@ -61,6 +74,9 @@ Settings and saved state that belong to a user are in the shared Midgard folders
 
 An app does not read old names and does not move old files. The user moves them by hand,
 and the app's release notes say which.
+
+**The session app and the lock screen are renamed together.** With only one of them
+renamed, the machine may not lock.
 
 ## Release tags
 
@@ -93,4 +109,4 @@ you copied the panel's scripts to another place, update the copies at the same t
 ## Not decided yet
 
 - The namespaces of layer-shell surfaces (`saola-capture-overlay` and others today).
-- The names of the apps that are not in the table under "App names".
+- The names of systemd user units (`saola-panel.service` and others today).
