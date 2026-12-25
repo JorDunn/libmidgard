@@ -106,6 +106,98 @@ fn search_id(cx: Chrome) -> iced::widget::Id {
     })
 }
 
+/// The three looks of an agent icon, as the specimen names them.
+#[derive(Debug, Clone, Copy)]
+enum AgentLook {
+    Tint,
+    Badge,
+    Tile,
+}
+
+/// One agent session in one look. `glyph` stands in for the agent's brand
+/// icon, which belongs to the panel.
+fn agent_look<'a>(
+    t: &Theme,
+    cx: Chrome,
+    look: AgentLook,
+    glyph: Icon,
+    status: SessionStatus,
+    breath: f32,
+) -> Element<'a, Message> {
+    let size = t.sizes.icon_bar;
+    match look {
+        AgentLook::Tint => {
+            let color = style::agent::tint(t, cx, status, breath);
+            icon::icon(t, glyph, size, color).into()
+        }
+        AgentLook::Badge => {
+            let mark = icon::icon(t, glyph, size, style::agent::badge_icon(t, cx));
+            widget::agent_badge(t, cx, status, breath, mark)
+        }
+        AgentLook::Tile => {
+            let mark = icon::icon(t, glyph, size, style::agent::tile_icon(t, cx, status));
+            widget::agent_tile(t, cx, status, breath, mark)
+        }
+    }
+}
+
+/// The agent icon specimen on one surface: each look in all five states,
+/// then the two running states as a filmstrip of one breath (dim end,
+/// middle, full). The settled states pass 1.0.
+fn agent_looks<'a>(t: &Theme, cx: Chrome) -> Element<'a, Message> {
+    let floor = t.motion.breathe.floor;
+    let mid = floor + (1.0 - floor) / 2.0;
+    let mut looks = column![].spacing(10);
+    for (name, look) in [
+        ("tint", AgentLook::Tint),
+        ("badge", AgentLook::Badge),
+        ("tile", AgentLook::Tile),
+    ] {
+        let states = [
+            (SessionStatus::Working, Icon::Play),
+            (SessionStatus::Subagents, Icon::Play),
+            (SessionStatus::Attention, Icon::Play),
+            (SessionStatus::Done, Icon::Monitor),
+            (SessionStatus::Idle, Icon::Monitor),
+        ];
+        let mut line = row![container(widget::text::secondary(t, cx, name)).width(48)]
+            .spacing(t.sizes.bar_element_gap)
+            .align_y(iced::Center);
+        for (status, glyph) in states {
+            line = line.push(agent_look(t, cx, look, glyph, status, 1.0));
+        }
+        for status in [SessionStatus::Working, SessionStatus::Subagents] {
+            let mut strip = row![].spacing(t.sizes.pill_gap).align_y(iced::Center);
+            for breath in [floor, mid, 1.0] {
+                strip = strip.push(agent_look(t, cx, look, Icon::Play, status, breath));
+            }
+            line = line.push(Space::new().width(t.sizes.pill_gap)).push(strip);
+        }
+        looks = looks.push(line);
+    }
+    let body = column![
+        widget::text::secondary(
+            t,
+            cx,
+            "Agent icons (panel AI island only): working, subagents, attention, done, idle; \
+             then one breath",
+        ),
+        looks,
+    ]
+    .spacing(10);
+    // One `.style(...)` call per arm, not a boxed closure.
+    match cx {
+        Chrome::Shell => container(body)
+            .style(style::container::surface(t, cx))
+            .padding(16)
+            .into(),
+        Chrome::Window => container(body)
+            .style(style::container::window(t, cx))
+            .padding(16)
+            .into(),
+    }
+}
+
 /// Index dark with the effective reduced-motion preference on.
 fn reduced_motion_theme() -> Theme {
     let file = midgard_theme::ThemeFile::from_toml_str(midgard_theme::INDEX_TOML)
@@ -776,9 +868,10 @@ impl Gallery {
     /// dots, plus the breathing range the two "still running" states sweep.
     ///
     /// Each state takes its own role (see `style::container::status_dot`), so
-    /// the specimen states it in words as well as showing it. Shell chrome
-    /// only, like the rest of the panel section: these dots only ever sit on
-    /// the bar.
+    /// the specimen states it in words as well as showing it. The dots are
+    /// shell chrome only, like the rest of the panel section: they only ever
+    /// sit on the bar. The agent icon looks below them show on both
+    /// surfaces.
     ///
     /// The gallery is a static catalog — it doesn't run an animation clock
     /// — so the breath is shown as a filmstrip: the same dot at three
@@ -849,6 +942,8 @@ impl Gallery {
             ]
             .spacing(24)
             .align_y(iced::Center),
+            agent_looks(t, Chrome::Shell),
+            agent_looks(t, Chrome::Window),
         ]
         .spacing(10)
         .into()
@@ -939,6 +1034,14 @@ impl Gallery {
             .style(style::container::surface(reduced, Chrome::Shell))
             .padding(16)
             .width(Fill),
+        );
+        // The agent icons breathe on the same reduced curve.
+        blocks = blocks.push(
+            column![
+                agent_looks(reduced, Chrome::Shell),
+                agent_looks(reduced, Chrome::Window),
+            ]
+            .spacing(8),
         );
         scrollable(blocks)
             .style(style::scrollable::rest(t, Chrome::Shell))

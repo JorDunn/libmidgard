@@ -23,6 +23,7 @@
 //! (saola-panel documented that cost three separate times before the bound
 //! existed).
 
+pub mod agent;
 pub mod button;
 pub mod combo_box;
 pub mod container;
@@ -244,6 +245,9 @@ mod tests {
             Theme::classic(Mode::Dark),
         ] {
             for cx in [Chrome::Shell, Chrome::Window] {
+                reusable(agent::badge_dot(&t, cx, SessionStatus::Working, 1.0));
+                reusable(agent::badge_gap(&t, cx));
+                reusable(agent::tile(&t, cx, SessionStatus::Idle, 1.0));
                 reusable(button::rest(&t, cx));
                 reusable(button::rest_faded(&t, cx, 0.5));
                 reusable(button::active(&t, cx));
