@@ -56,15 +56,16 @@ Until an app is renamed, its repository, program and package are still called
 An app that starts another app uses the alias, so that a new name for that app cannot
 break it. The session app starts `midgard-lockscreen`, for example.
 
-## Variables and folders
+## Variables, folders and services
 
-An environment variable, a system folder or a PAM service that belongs to one app is named
-by function:
+An environment variable, a system folder or a service that belongs to one app is named by
+function:
 
 | What | Form | Example |
 |---|---|---|
 | Environment variable | `MIDGARD_<FUNCTION>_<NAME>` | `MIDGARD_GREETER_CONFIG` |
 | System folder | `midgard-<function>` | `/var/lib/midgard-greeter` |
+| systemd user unit | `midgard-<function>.service` | `midgard-session.service` |
 | PAM service | `midgard-<function>` | `/etc/pam.d/midgard-lockscreen` |
 
 Settings and saved state that belong to a user are in the shared Midgard folders; see the
@@ -109,4 +110,3 @@ you copied the panel's scripts to another place, update the copies at the same t
 ## Not decided yet
 
 - The namespaces of layer-shell surfaces (`saola-capture-overlay` and others today).
-- The names of systemd user units (`saola-panel.service` and others today).
