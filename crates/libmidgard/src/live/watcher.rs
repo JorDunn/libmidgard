@@ -425,8 +425,14 @@ impl State {
     /// nothing happens first. Zero when it is believed; otherwise the
     /// selection in force stays the same.
     fn read(&mut self) -> Duration {
+        self.read_with(selection::read)
+    }
+
+    /// `look` lets a test choose the age of `theme.toml`, which otherwise
+    /// comes from the wall clock.
+    fn read_with(&mut self, look: impl FnOnce(&Env) -> selection::Read) -> Duration {
         let mut files = self.follow();
-        let read = selection::read(&self.env);
+        let read = look(&self.env);
         let wait = self.doubt.wait(&read, Instant::now());
         if wait.is_zero() {
             self.settled = true;
@@ -595,14 +601,15 @@ mod tests {
         });
         assert!(state.reload().is_none());
 
-        let start = Instant::now();
         write("theme = \"index\"\n");
-        let wait = state.read();
-        // Only a stalled machine takes the whole wait to get here.
-        if start.elapsed() < DEBOUNCE {
-            assert!(!wait.is_zero());
-            assert!(state.news().is_none());
-        }
+        // A fixed age: the real one is wrong when the machine stalls or its
+        // clock is set.
+        let wait = state.read_with(|env| selection::Read {
+            age: Some(Duration::ZERO),
+            ..selection::read(env)
+        });
+        assert_eq!(wait, DEBOUNCE);
+        assert!(state.news().is_none());
         write("theme = \"index\"\nmode = \"dark\"\n");
         match state.reload() {
             Some(AppearanceEvent::Changed(theme)) => {
