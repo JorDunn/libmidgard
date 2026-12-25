@@ -598,6 +598,44 @@ fn a_scrim_alpha_outside_zero_to_one_is_refused() {
     }
 }
 
+/// Text drawn at such a size or line height panics or never returns.
+const UNUSABLE: [f32; 5] = [0.0, -4.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY];
+
+fn invalid(f: &ThemeFile) -> String {
+    match Theme::resolve(f, light()) {
+        Err(ThemeError::InvalidValue { path, .. }) => path,
+        other => panic!("expected InvalidValue, got {other:?}"),
+    }
+}
+
+#[test]
+fn an_unusable_text_size_is_refused_with_its_key() {
+    for size in UNUSABLE {
+        let mut f = file(MINIMAL);
+        f.typography.bar.as_mut().unwrap().size = Some(size);
+        assert_eq!(invalid(&f), "type.bar.size", "{size}");
+    }
+}
+
+#[test]
+fn an_unusable_line_height_is_refused_with_its_key() {
+    for line_height in UNUSABLE {
+        let mut f = file(MINIMAL);
+        f.typography.metrics.as_mut().unwrap().line_height = Some(line_height);
+        assert_eq!(invalid(&f), "type.metrics.line_height", "{line_height}");
+    }
+}
+
+#[test]
+fn a_small_but_usable_text_size_loads_with_its_warning() {
+    let mut f = file(MINIMAL);
+    f.typography.meta.as_mut().unwrap().size = Some(0.5);
+    let theme = Theme::resolve(&f, light()).expect("a small size is advisory");
+    assert!(crate::rules::check(&theme)
+        .iter()
+        .any(|w| w.to_string().contains("type.meta.size")));
+}
+
 // ---- Modes and contexts --------------------------------------------------
 
 #[test]

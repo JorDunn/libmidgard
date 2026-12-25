@@ -155,6 +155,10 @@ Type roles are fixed. Each one is a family, size, weight, tracking and case, rea
 `theme.typography.role(TypeRole::...)`. All roles share `theme.typography.line_height`.
 iced cannot set letter-spacing, so tracking is stored and not drawn.
 
+Every size and the line height must be a finite number above 0. A theme with any other
+value is refused when it loads, because an app that drew with it would crash or freeze.
+A size that is only small loads, with the warning of rule A10.
+
 | `TypeRole` | Used for |
 |---|---|
 | `Clock` | Lock and greeter clock |

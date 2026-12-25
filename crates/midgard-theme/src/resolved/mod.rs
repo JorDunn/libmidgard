@@ -70,7 +70,8 @@ impl Theme {
     ///
     /// Refuses the theme with [`ThemeError::MissingKey`] when a required
     /// value is absent and with [`ThemeError::InvalidValue`] when a scrim
-    /// alpha is outside 0 to 1. Contrast is not checked here: the advisory
+    /// alpha is outside 0 to 1, or a text size or the line height is not a
+    /// finite number above 0. Contrast is not checked here: the advisory
     /// rules run separately and never refuse a theme.
     pub fn resolve(file: &ThemeFile, opts: ResolveOptions) -> Result<Theme, ThemeError> {
         let map = file.modes.get(opts.mode);
@@ -171,6 +172,21 @@ fn mode_key(mode: Mode) -> &'static str {
 
 fn required<T>(value: Option<T>, path: impl FnOnce() -> String) -> Result<T, ThemeError> {
     value.ok_or_else(|| ThemeError::MissingKey { path: path() })
+}
+
+/// A required length or ratio that text can be drawn with: finite and above
+/// 0. Zero panics the text engine and a negative value never returns from it.
+/// A small value is usable, and rule A10 warns about it.
+fn usable(value: Option<f32>, path: impl Fn() -> String) -> Result<f32, ThemeError> {
+    let value = required(value, &path)?;
+    if value.is_finite() && value > 0.0 {
+        Ok(value)
+    } else {
+        Err(ThemeError::InvalidValue {
+            path: path(),
+            reason: format!("{value} is not a finite number above 0"),
+        })
+    }
 }
 
 // ---- Typography ---------------------------------------------------------
@@ -341,7 +357,7 @@ fn resolve_typography(file: &ThemeFile) -> Result<Typography, ThemeError> {
         let w = required(role.written(t), || format!("type.{key}"))?;
         Ok(TypeStyle {
             family: required(w.family, || format!("type.{key}.family"))?,
-            size: required(w.size, || format!("type.{key}.size"))?,
+            size: usable(w.size, || format!("type.{key}.size"))?,
             weight: required(w.weight, || format!("type.{key}.weight"))?,
             tracking: w.tracking.unwrap_or(0.0),
             case: w.case.unwrap_or(Case::None),
@@ -364,7 +380,7 @@ fn resolve_typography(file: &ThemeFile) -> Result<Typography, ThemeError> {
         code: style(TypeRole::Code)?,
         date: style(TypeRole::Date)?,
     };
-    let line_height = required(t.metrics.as_ref().and_then(|m| m.line_height), || {
+    let line_height = usable(t.metrics.as_ref().and_then(|m| m.line_height), || {
         "type.metrics.line_height".into()
     })?;
     Ok(Typography {
