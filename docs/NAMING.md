@@ -1,0 +1,70 @@
+# Names of Midgard apps
+
+How an app names itself on D-Bus, to the compositor and in the shared settings. Every
+Midgard app follows this page. The names of this repository's crates, folders and
+environment variables are in the [README](../README.md#coming-from-0x).
+
+## The prefix
+
+The prefix is **`io.nodetwo.Midgard`**. It replaces `io.saola`. Write it exactly like
+this, with a capital M: D-Bus names are case-sensitive.
+
+## Name the function, not the codename
+
+What follows the prefix is what the app does: `Panel`, `Notifications`, `Files`. An app's
+own name (`hlidskjalf`, `modgud`) never appears in a name that other programs match on.
+An app can then get a new name without breaking the programs that talk to it. Settings
+tables follow the same rule: `[panel]`, `[greeter]`.
+
+## Forms
+
+| What | Form | Example |
+|---|---|---|
+| D-Bus bus name | `<prefix>.<Function><version>` | `io.nodetwo.Midgard.Notifications1` |
+| D-Bus interface | The same as the bus name | `io.nodetwo.Midgard.Notifications1` |
+| D-Bus object path | The same, with slashes | `/io/nodetwo/Midgard/Notifications1` |
+| App-id | `<prefix>.<Function>`, no version | `io.nodetwo.Midgard.Files` |
+| Desktop file and icon | The app-id | `io.nodetwo.Midgard.Files.desktop` |
+
+- **Version.** It starts at 1 and goes up only when a change breaks callers.
+- **More than one interface.** An app may serve interfaces beside its main one, each with
+  its own function name. The panel serves `ClaudeCode1`, for example.
+- **Standard names.** An app that takes the place of a standard service uses that
+  service's name, such as `org.freedesktop.Notifications`.
+
+## App names
+
+| App | Name | Alias |
+|---|---|---|
+| Panel | `hlidskjalf` | `midgard-panel` |
+| Greeter | `modgud` | `midgard-greeter` |
+
+The other apps have no Midgard name yet.
+
+## Old and new names
+
+| Old | New | Served by | Used by |
+|---|---|---|---|
+| `io.saola.Capture1` | `io.nodetwo.Midgard.Capture1` | capture | notifications |
+| `io.saola.Notifications1` | `io.nodetwo.Midgard.Notifications1` | notifications | panel |
+| `io.saola.ClaudeCode1` | `io.nodetwo.Midgard.ClaudeCode1` | panel | its Claude Code scripts |
+| `io.saola.Antigravity1` | `io.nodetwo.Midgard.Antigravity1` | panel | its Antigravity scripts |
+| `io.saola.Files1` | `io.nodetwo.Midgard.Files1` | files | files |
+| `io.saola.Files` (app-id) | `io.nodetwo.Midgard.Files` | files | its desktop file |
+| `saola-greeter` (app-id) | `io.nodetwo.Midgard.Greeter` | greeter | its niri config |
+| `io.saola.Keyboard1` (planned) | `io.nodetwo.Midgard.Keyboard1` | keyboard | launcher |
+| `io.saola.Launcher1` (planned) | `io.nodetwo.Midgard.Launcher1` | launcher | |
+
+The panel's object paths `/io/saola/ClaudeCode` and `/io/saola/Antigravity` have no
+version today. The new ones do.
+
+**Panel, notifications and capture change together.** They call each other, so a mix of
+old and new names stops notifications from working with the panel or with captures. If
+you copied the panel's scripts to another place, update the copies at the same time.
+
+## Not decided yet
+
+- The namespaces of layer-shell surfaces (`saola-capture-overlay` and others today).
+- The repository names of the apps.
+- Environment variables that belong to one app.
+- Whether an app moves its old files to the new folders.

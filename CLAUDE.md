@@ -88,6 +88,9 @@ Crates in a virtual workspace, plus a directory example:
   tables. The crate dev-depends on itself with both features on, as `libmidgard` does with
   `live`.
 
+Names that apps use on D-Bus, as app-ids and in shared settings follow `docs/NAMING.md`
+(prefix `io.nodetwo.Midgard`, the function and never the codename).
+
 Target: **stable iced 0.14** (`iced_layershell` 0.19.x tracks it).
 
 ## Design language (binding — not suggestions)
