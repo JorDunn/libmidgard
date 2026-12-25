@@ -14,8 +14,7 @@
 
 use iced::widget::container::Style;
 use iced::{Background, Border};
-use midgard_theme::Chrome;
-use midgard_theme::Theme;
+use midgard_theme::{Chrome, Color, Ground, Theme};
 
 use crate::convert::{ColorExt, GradientExt};
 
@@ -316,6 +315,22 @@ pub enum SessionStatus {
     Idle,
 }
 
+impl SessionStatus {
+    /// The status role that draws this state, or `None` for idle, which has
+    /// no hue and takes a neutral, hollow form. The one mapping behind
+    /// [`status_dot`] and [`crate::style::agent`], so they cannot drift
+    /// apart.
+    pub(crate) fn role(self, g: &Ground) -> Option<Color> {
+        match self {
+            SessionStatus::Working => Some(g.status.warning),
+            SessionStatus::Subagents => Some(g.status.info),
+            SessionStatus::Attention => Some(g.status.danger),
+            SessionStatus::Done => Some(g.status.success),
+            SessionStatus::Idle => None,
+        }
+    }
+}
+
 /// One session-status semaphore dot at `radius.indicator`, in the
 /// [`SessionStatus`]'s role at `breath` opacity, with the spec section 3.1
 /// mapping: working → `status.warning`, subagents → `status.info`,
@@ -354,8 +369,8 @@ pub fn status_dot(
     let g = t.ground(cx);
     let breath = super::clamp_alpha(breath);
     let radius = t.geometry.radius.indicator;
-    let (background, border) = match status {
-        SessionStatus::Idle => (
+    let (background, border) = match status.role(g) {
+        None => (
             None,
             Border {
                 color: g.text.tertiary.with_opacity(breath),
@@ -363,18 +378,10 @@ pub fn status_dot(
                 radius: radius.into(),
             },
         ),
-        filled_status => {
-            let fill = match filled_status {
-                SessionStatus::Working => g.status.warning,
-                SessionStatus::Subagents => g.status.info,
-                SessionStatus::Attention => g.status.danger,
-                _ => g.status.success,
-            };
-            (
-                Some(Background::Color(fill.with_opacity(breath))),
-                super::border_none(radius),
-            )
-        }
+        Some(fill) => (
+            Some(Background::Color(fill.with_opacity(breath))),
+            super::border_none(radius),
+        ),
     };
     move |_| Style {
         background,

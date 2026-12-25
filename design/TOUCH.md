@@ -55,7 +55,7 @@ test in `midgard-theme` keeps it that way).
 | Gesture | Condition | Action |
 |---|---|---|
 | Swipe up | Vertical travel upward **≥ `sizes.swipe_threshold`** (`48px`) within the grab | Open the launcher |
-| Tap | Total travel **< `sizes.tap_tolerance`** (`10px`) when the touch lifts | Call `io.saola.Keyboard1.Toggle` |
+| Tap | Total travel **< `sizes.tap_tolerance`** (`10px`) when the touch lifts | Call `io.nodetwo.Midgard.Keyboard1.Toggle` |
 | Anything between | Travel ≥ `tap_tolerance` but upward travel < `swipe_threshold` | **No action.** The touch is dropped. |
 | Swipe down | On the open launcher | Dismiss the launcher |
 | Tap the scrim | On the open launcher, outside its content | Dismiss the launcher |
@@ -73,8 +73,8 @@ separate launcher motion token.
 
 | Interface | Owner | Spec |
 |---|---|---|
-| `io.saola.Keyboard1` (`Toggle`) | saola-keyboard | `saola-keyboard/docs/keyboard-spec.md` |
-| `io.saola.Launcher1` (`Toggle`, `Show`, `Hide`; `Visible`; `VisibilityChanged`) | saola-launcher | `saola-launcher/README.md`, section "Frozen contract: io.saola.Launcher1" |
+| `io.nodetwo.Midgard.Keyboard1` (`Toggle`) | saola-keyboard | `saola-keyboard/docs/keyboard-spec.md` |
+| `io.nodetwo.Midgard.Launcher1` (`Toggle`, `Show`, `Hide`; `Visible`; `VisibilityChanged`) | saola-launcher | `saola-launcher/README.md`, section "Frozen contract: io.nodetwo.Midgard.Launcher1" |
 
 Paths are relative to the parent directory that holds the Midgard repositories. The
 D-Bus interfaces are the contract between the strip and the components it drives; this

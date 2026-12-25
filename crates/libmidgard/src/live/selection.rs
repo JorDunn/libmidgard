@@ -43,7 +43,7 @@ pub(super) struct Read {
     pub(super) half_saved: bool,
     /// How long before the read the file was last changed. `None`: there is
     /// no file, or its time is of no use.
-    age: Option<Duration>,
+    pub(super) age: Option<Duration>,
 }
 
 /// Like [`Selection::read`], with what [`Doubt`] needs to know.

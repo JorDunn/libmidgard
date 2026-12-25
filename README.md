@@ -416,7 +416,8 @@ names, so change all of these:
 | command `saola-export-alacritty` | `midgard-theme export alacritty` |
 
 Move your settings folder yourself. The data and system folders follow the same pattern,
-for example `/usr/share/midgard/themes`. The API also changed in 2.0: the
+for example `/usr/share/midgard/themes`. D-Bus names and app-ids are in
+[docs/NAMING.md](docs/NAMING.md). The API also changed in 2.0: the
 [migration guide](docs/midgard-v2/SPEC.md#8-app-migration-guide) has the steps.
 
 ## Versions

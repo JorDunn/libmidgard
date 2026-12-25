@@ -182,7 +182,7 @@ Geometry is themeable. Use the token that names your element, and never a fixed 
 |---|---|
 | `radius.control` | Buttons, chips, fields, toggle tracks, segmented controls, tabs, badges |
 | `radius.row` | List and menu rows |
-| `radius.checkbox` | Checkboxes |
+| `radius.checkbox` | Checkboxes and [agent session tiles](#agent-icons) |
 | `radius.knob` | Toggle knob, slider handle (for the toggle knob see [the gap](#toggle-checkbox-and-radio)) |
 | `radius.tile` | Grid tiles, icon tiles, keycaps, tooltips |
 | `radius.inset` | Inset panels, media rows |
@@ -264,8 +264,43 @@ for every theme. `container::status_dot` draws it.
 **Movement means work in progress.** The two running states breathe and the three
 settled states do not. Never breathe `Attention` to make it shout. Never freeze
 `Working` to calm the bar. Get the opacity from `motion::breath` for a running state and
-pass `1.0` for a settled one. The semaphore is not a severity scale, and it draws dots
-only: it never fills a button, a row or a border.
+pass `1.0` for a settled one. The semaphore is not a severity scale.
+
+#### Agent icons
+
+The panel may show each agent session as its agent's brand icon in one AI island, in place
+of a dot. The maintainer approved this rule on 2026-12-25:
+
+> The five status colors may also tint an agent's brand icon or fill its session tile, in the panel's AI island only. They're still never used on controls, buttons, rows or borders.
+
+The five status colors are the five roles of the table above. There are three looks. The
+library maps the state as `status_dot` does, and the brand icons stay in the panel. Each
+icon is `sizes.icon_bar`.
+
+| Look | What it draws | `Idle` | Helpers |
+|---|---|---|---|
+| `tint` | The icon in the status color | The icon in `text.tertiary` | `agent::tint` |
+| `badge` | The icon in `text.primary`, with a status dot, `sizes.agent_badge_dot` across, on its corner | The dot is a ring, `stroke.ring` wide, in `text.tertiary` | `agent::badge_icon`, `widget::agent_badge` |
+| `tile` | A tile, `sizes.agent_tile` square at `radius.checkbox`, filled with the status color, with the icon in `surface.base` | An outline, `stroke.ring` wide, in `text.tertiary`, with the icon in `text.tertiary` | `agent::tile_icon`, `widget::agent_tile` |
+
+- **A tile stays square.** It takes `radius.checkbox`, the theme's radius for a small
+  square, not `radius.tile`: Classic's tile radius of 13 would turn a 24 tile into a
+  disc, which reads as the semaphore dot.
+- **The badge dot** is centred on the bottom-right corner of the icon. A gap `stroke.ring`
+  wide, in `surface.base`, is cut around it. Its paint is opaque, so the icon never shows
+  through: the breathing color is laid over `surface.base`, and the inside of the idle
+  ring is `surface.base`. The dot's overhang is part of the element's size, so it is not
+  clipped.
+- **Movement** follows the semaphore: the two running states breathe by opacity, under
+  reduced motion too. In `tint` the icon breathes. In `badge` only the dot breathes. In
+  `tile` only the tile breathes, not the icon.
+- **A tile breathes less deeply**, from 0.75 to 1. Its icon is in the ground color, and at
+  the usual floor of 0.45 that icon falls to between 1.8:1 and 2.8:1 against the fill in the
+  built-in themes. From 0.75 up it keeps at least 3:1. `agent::tile` maps the value of
+  `motion::breath` onto this range, so an app passes the same value to every look.
+
+These looks are for the AI island only. The island is not a control: the colors say how
+each session is. Everywhere else a session is a dot.
 
 ### 4. Contrast and accessibility
 
@@ -355,6 +390,8 @@ numbers into an app. All values are logical pixels.
 | Panel | `dash_width_focused` | 34 | Focused column |
 | Panel | `dash_width_stub` | 10 | Off-screen column |
 | Panel | `dash_gap` | 5 | Between dashes |
+| Panel | `agent_badge_dot` | 8 | Status dot on an agent icon's corner |
+| Panel | `agent_tile` | 24 | Agent session tile |
 | Shell | `shell_edge_gap` | 26 | Popovers, toasts and the notification centre from the screen edge |
 | Popover | `popover_top` | 72 | Top of a popover from the screen top |
 | Popover | `popover_width` | 440 | Panel popover |
@@ -526,6 +563,9 @@ The fixed timings are in `BEHAVIOUR`:
 A running dot fades from full opacity down to the floor and back once per cycle. Nothing
 else about it moves: no scale, no travel, no color change. The floor is above zero so a
 dot never disappears.
+
+The same breath drives the [agent icons](#agent-icons). A session tile fades less far,
+to 0.75, so that the icon on it stays readable; its cycle is the same.
 
 #### The window-title marquee
 
@@ -1207,6 +1247,7 @@ A panel built on v2 has no `[colors]` table: colors come from the theme.
 4. Is every control at rest `control.rest` with `control.rest_text`?
 5. Do hover and press use the fill steps or the derived roles?
 6. Are status roles on marks and status text only, and category slots on marks only?
+   The one exception is the panel's [agent icons](#agent-icons).
 7. Does keyboard focus show a ring on every control?
 8. Is bar text at least 13 px, with tabular numerals on anything that counts?
 9. Do radii and strokes come from `theme.geometry` and sizes from `theme.sizes`?
@@ -1309,7 +1350,8 @@ terracotta fill is on, selected or live and takes ivory text.
 - Interaction, rest controls, text, fills and rules use these three colors, their alpha
   steps and the two accent-text shades below. Never introduce a grey.
 - The status and category roles are the only other hues, and they are marks. Do not add
-  a fourth color to controls.
+  a fourth color to controls. The one place a status role tints an icon or fills a tile as
+  a session's mark is the panel's [AI island](#agent-icons).
 - One element per surface is terracotta, with the list-selection exception of
   [section 2](#2-state-rules).
 - None of these three rules applies inside the grid of an
@@ -1611,3 +1653,5 @@ black draws only its dividers.
 | 2026-12-22 | Only true overlays cast shadows: popovers and menus, dialogs, the launcher, notification cards and Saola-drawn windows. A theme may use outlines instead |
 | 2026-12-22 | The v2 look of controls is the rule: an off toggle, checkbox or radio is a control at rest in both themes (Classic's knob is no longer ivory in both states), a selected radio shows a dot, a form field is filled as a control at rest, a hovered bare icon takes the accent text color with its own label below it, and the toast life rule counts down the rest time only |
 | 2026-12-22 | The terminal palette may be drawn inside a Saola window, in the character grid of an [embedded terminal](#embedded-terminal) only, and it follows the theme's light or dark mode. The 256-color and 24-bit colors that a program in the terminal asks for are allowed in the grid too |
+| 2026-12-25 | The five status colors may also tint an agent's brand icon or fill its session tile, in the panel's AI island only, as three looks: [agent icons](#agent-icons). They are still never used on controls, buttons, rows or borders |
+| 2026-12-25 | An agent tile breathes from 0.75 to 1, under reduced motion too, so the icon on it stays readable. Set from measured contrast while building the looks |
