@@ -46,9 +46,13 @@ use std::fs::File;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
+use iced::advanced::renderer::{self, Headless};
+use iced::advanced::widget::{Tree, Widget};
+use iced::advanced::{layout, Layout};
 use iced::widget::image::Handle;
-use iced::widget::{container, image, text, Space, Stack};
-use iced::{ContentFit, Element};
+use iced::widget::Image;
+use iced::widget::{container, image, text};
+use iced::{mouse, ContentFit, Element, Length, Rectangle, Size};
 use midgard_theme::Chrome;
 use midgard_theme::{Theme, TypeRole};
 
@@ -231,9 +235,14 @@ pub fn initials_from(display_name: &str) -> String {
 /// diameter token).
 ///
 /// A photo is cover-fit: a non-square photo is cut to the square slot
-/// rather than distorted, and its centre is shown. This holds in every
-/// renderer and for every [`Handle`], so an app that builds
+/// rather than distorted, and its centre is shown. This holds in both of
+/// iced's renderers and for every kind of [`Handle`], so an app that builds
 /// [`Avatar::Photo`] itself has nothing to do: no cropping of its own.
+///
+/// One limit: the software renderer (`tiny-skia`) may draw a *square* photo
+/// that has fewer pixels than the slot a little outside it, because of how
+/// it rounds the position of an upscaled image. Decode such a photo at the
+/// slot's size in physical pixels or larger.
 ///
 /// The photo has the shape of the initials disc
 /// ([`style::container::disc`], `radius.avatar`), so all avatars of a theme
@@ -241,7 +250,8 @@ pub fn initials_from(display_name: &str) -> String {
 /// (`tiny-skia`) ignores the radius and draws the photo square.
 ///
 /// An RGBA handle with no pixels, or with fewer bytes than its size needs,
-/// draws the [`placeholder`]: the software renderer would panic on it.
+/// draws the [`placeholder`]: `wgpu` panics on an empty one, and `tiny-skia`
+/// on one that is too short.
 ///
 /// The initials are set in the UI face at the `date` type role's size (v1's
 /// `avatar_initials`, spec section 3.2), in the ground's `text.primary` —
@@ -263,7 +273,7 @@ pub fn view<'a, Message: 'a>(
 ) -> Element<'a, Message> {
     match avatar {
         Avatar::Photo(handle) if is_broken(handle) => placeholder(t, cx, size),
-        Avatar::Photo(handle) => photo(t, handle, size).into(),
+        Avatar::Photo(handle) => Element::new(photo(t, handle, size)),
         Avatar::Initials(initials) => container(
             text(initials.clone())
                 .font(ui_font(t))
@@ -298,31 +308,70 @@ fn is_broken(handle: &Handle) -> bool {
 }
 
 /// The photo arm of [`view`].
+fn photo(t: &Theme, handle: &Handle, size: f32) -> Photo {
+    Photo(
+        image(handle.clone())
+            .width(size)
+            .height(size)
+            .content_fit(ContentFit::Cover)
+            .border_radius(t.geometry.radius.avatar),
+    )
+}
+
+/// An [`Image`] that `tiny-skia` also cuts to its bounds.
 ///
 /// A cover-fit image is larger than its slot on one axis. `wgpu` cuts it to
 /// the widget's bounds, but `iced_tiny_skia` 0.14 cuts an image to its
-/// *layer* only, so `container(..).clip(true)` alone does nothing. A clipped
-/// [`Stack`] draws every child above the first in a layer of the slot's
-/// size; the empty first child exists to make the photo one of those.
-fn photo<'a, Message, Renderer>(
-    t: &Theme,
-    handle: &Handle,
-    size: f32,
-) -> Stack<'a, Message, iced::Theme, Renderer>
+/// *layer* only, so there it is drawn in a layer of the slot's size.
+/// `wgpu` gets no layer: it rounds a layer's scissor to physical pixels
+/// differently from the image, which cuts a strip off the photo at some
+/// scales and positions.
+///
+/// The renderer is told apart by [`Headless::name`], which every iced
+/// renderer implements, and which iced's fallback renderer answers for the
+/// backend in use.
+struct Photo(Image<Handle>);
+
+impl<Message, Theme, Renderer> Widget<Message, Theme, Renderer> for Photo
 where
-    Message: 'a,
-    Renderer: iced::advanced::image::Renderer<Handle = Handle> + 'a,
+    Renderer: iced::advanced::image::Renderer<Handle = Handle> + Headless,
 {
-    Stack::new()
-        .push(Space::new().width(size).height(size))
-        .push(
-            image(handle.clone())
-                .width(size)
-                .height(size)
-                .content_fit(ContentFit::Cover)
-                .border_radius(t.geometry.radius.avatar),
-        )
-        .clip(true)
+    fn size(&self) -> Size<Length> {
+        Widget::<Message, Theme, Renderer>::size(&self.0)
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        Widget::<Message, Theme, Renderer>::layout(&mut self.0, tree, renderer, limits)
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let draw = |renderer: &mut Renderer| {
+            Widget::<Message, Theme, Renderer>::draw(
+                &self.0, tree, renderer, theme, style, layout, cursor, viewport,
+            );
+        };
+
+        if renderer.name() != "tiny-skia" {
+            draw(renderer);
+        } else if let Some(slot) = layout.bounds().intersection(viewport) {
+            // A layer is not cut to the one around it, hence the viewport.
+            renderer.with_layer(slot, draw);
+        }
+    }
 }
 
 /// The placeholder avatar: `Icon::UserRound` centred in the same disc
@@ -544,18 +593,28 @@ mod tests {
     /// count on a GPU, so this records what the widget asks a renderer for.
     mod recorder {
         use iced::advanced::{image, renderer, Renderer};
-        use iced::{border, Background, Rectangle, Size, Transformation};
+        use iced::{border, Background, Color, Font, Pixels, Rectangle, Size, Transformation};
 
         use super::Handle;
 
         #[derive(Default)]
         pub struct Recorder {
+            pub name: &'static str,
             pub radius: Option<border::Radius>,
+            pub layers: Vec<Rectangle>,
+            /// How many of `layers` were open when the photo was drawn.
+            pub image_depth: usize,
+            pub depth: usize,
         }
 
         impl Renderer for Recorder {
-            fn start_layer(&mut self, _bounds: Rectangle) {}
-            fn end_layer(&mut self) {}
+            fn start_layer(&mut self, bounds: Rectangle) {
+                self.layers.push(bounds);
+                self.depth += 1;
+            }
+            fn end_layer(&mut self) {
+                self.depth -= 1;
+            }
             fn start_transformation(&mut self, _transformation: Transformation) {}
             fn end_transformation(&mut self) {}
             fn fill_quad(&mut self, _quad: renderer::Quad, _background: impl Into<Background>) {}
@@ -586,21 +645,45 @@ mod tests {
                 _clip_bounds: Rectangle,
             ) {
                 self.radius = Some(image.border_radius);
+                self.image_depth = self.depth;
+            }
+        }
+
+        impl renderer::Headless for Recorder {
+            async fn new(
+                _default_font: Font,
+                _default_text_size: Pixels,
+                _backend: Option<&str>,
+            ) -> Option<Self> {
+                None
+            }
+
+            fn name(&self) -> String {
+                self.name.to_owned()
+            }
+
+            fn screenshot(
+                &mut self,
+                _size: Size<u32>,
+                _scale_factor: f32,
+                _background_color: Color,
+            ) -> Vec<u8> {
+                unimplemented!("nothing is rendered")
             }
         }
     }
 
-    /// The radius a photo is drawn with.
-    fn photo_radius(t: &Theme) -> iced::border::Radius {
-        use iced::advanced::widget::{Tree, Widget};
-        use iced::advanced::{layout, renderer, Layout};
-
+    /// Draws an 88 px photo on a renderer called `name`.
+    fn record(t: &Theme, name: &'static str) -> recorder::Recorder {
         let handle = Handle::from_rgba(1, 1, vec![0u8; 4]);
         let mut widget = photo(t, &handle, 88.0);
         let widget: &mut dyn Widget<(), iced::Theme, recorder::Recorder> = &mut widget;
-        let mut renderer = recorder::Recorder::default();
-        let mut tree = Tree::new(&*widget);
-        let limits = layout::Limits::new(iced::Size::ZERO, iced::Size::new(200.0, 200.0));
+        let mut renderer = recorder::Recorder {
+            name,
+            ..Default::default()
+        };
+        let mut tree = Tree::empty();
+        let limits = layout::Limits::new(Size::ZERO, Size::new(200.0, 200.0));
         let node = widget.layout(&mut tree, &renderer, &limits);
         widget.draw(
             &tree,
@@ -610,10 +693,35 @@ mod tests {
                 text_color: iced::Color::WHITE,
             },
             Layout::new(&node),
-            iced::mouse::Cursor::Unavailable,
-            &iced::Rectangle::with_size(iced::Size::new(200.0, 200.0)),
+            mouse::Cursor::Unavailable,
+            &Rectangle::with_size(Size::new(200.0, 200.0)),
         );
-        renderer.radius.expect("the photo is drawn")
+        renderer
+    }
+
+    /// Only `tiny-skia` needs the layer, and a layer costs `wgpu` a strip of
+    /// the photo at some scales.
+    #[test]
+    fn only_the_software_renderer_draws_a_photo_in_a_layer() {
+        let t = Theme::default();
+        for name in ["wgpu", "something else"] {
+            let drawn = record(&t, name);
+            assert!(drawn.layers.is_empty(), "{name}");
+            assert!(drawn.radius.is_some(), "{name}");
+        }
+        let drawn = record(&t, "tiny-skia");
+        assert_eq!(drawn.layers, [Rectangle::with_size(Size::new(88.0, 88.0))]);
+        assert_eq!(drawn.image_depth, 1);
+    }
+
+    /// The element says it is `size` wide and high, so a layout treats it as
+    /// it treats any fixed widget.
+    #[test]
+    fn a_photo_has_a_fixed_size_hint() {
+        let avatar = Avatar::Photo(Handle::from_rgba(1, 1, vec![0u8; 4]));
+        let element: Element<'_, ()> = view(&Theme::default(), Chrome::Shell, &avatar, 32.0);
+        let fixed = Length::Fixed(32.0);
+        assert_eq!(element.as_widget().size(), Size::new(fixed, fixed));
     }
 
     #[test]
@@ -622,7 +730,8 @@ mod tests {
 
         for t in [Theme::index(Mode::Light), Theme::classic(Mode::Dark)] {
             let disc = style::container::disc(&t, Chrome::Shell)(&iced::Theme::Dark);
-            assert_eq!(photo_radius(&t), disc.border.radius, "{}", t.id);
+            let radius = record(&t, "wgpu").radius;
+            assert_eq!(radius, Some(disc.border.radius), "{}", t.id);
         }
     }
 
@@ -660,13 +769,11 @@ mod tests {
         Handle::from_rgba(width, height, pixels)
     }
 
-    /// Draws a `SLOT` px avatar in the middle of a black canvas with the
-    /// software renderer, and returns a pixel reader.
-    fn draw_photo(handle: Handle) -> impl Fn(u32, u32) -> [u8; 3] {
-        use iced::advanced::renderer::{self, Headless};
-        use iced::advanced::widget::Tree;
-        use iced::advanced::{layout, Layout};
-        use iced::{mouse, Color, Font, Pixels, Rectangle, Size};
+    /// Draws a `SLOT` px avatar at `offset` on a black `CANVAS` px square
+    /// with the software renderer at `scale`, and returns a reader of its
+    /// physical pixels.
+    fn draw_photo(handle: Handle, offset: f32, scale: f32) -> impl Fn(u32, u32) -> [u8; 3] {
+        use iced::{Color, Font, Pixels};
 
         let mut element: Element<'_, ()> = container(view(
             &Theme::default(),
@@ -674,7 +781,7 @@ mod tests {
             &Avatar::Photo(handle),
             SLOT as f32,
         ))
-        .padding(OFFSET as f32)
+        .padding(offset)
         .into();
         let mut renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
             Font::DEFAULT,
@@ -701,9 +808,10 @@ mod tests {
             mouse::Cursor::Unavailable,
             &Rectangle::with_size(room),
         );
-        let rgba = renderer.screenshot(Size::new(CANVAS, CANVAS), 1.0, Color::BLACK);
+        let side = (CANVAS as f32 * scale) as u32;
+        let rgba = renderer.screenshot(Size::new(side, side), scale, Color::BLACK);
         move |x, y| {
-            let at = ((y * CANVAS + x) * 4) as usize;
+            let at = ((y * side + x) * 4) as usize;
             [rgba[at], rgba[at + 1], rgba[at + 2]]
         }
     }
@@ -713,7 +821,7 @@ mod tests {
     #[test]
     fn a_photo_stays_in_its_slot_in_the_software_renderer() {
         for (width, height) in [(128, 64), (64, 128), (129, 65), (65, 129), (64, 64)] {
-            let pixel = draw_photo(marked_photo(width, height));
+            let pixel = draw_photo(marked_photo(width, height), OFFSET as f32, 1.0);
             let case = format!("{width}x{height}");
             let slot = OFFSET..OFFSET + SLOT;
             for y in 0..CANVAS {
@@ -741,6 +849,34 @@ mod tests {
         }
     }
 
+    /// The same at fractional scales and positions, for photos larger and
+    /// smaller than the slot.
+    #[test]
+    fn a_non_square_photo_stays_in_its_slot_at_fractional_scales() {
+        for (width, height) in [(128, 64), (64, 128), (24, 12), (12, 24)] {
+            for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+                for offset in [30.0, 30.5] {
+                    let pixel = draw_photo(marked_photo(width, height), offset, scale);
+                    let case = format!("{width}x{height} at {offset} scale {scale}");
+                    // The slot in physical pixels. A pixel is outside when
+                    // its centre is.
+                    let (start, end) = (offset * scale, (offset + SLOT as f32) * scale);
+                    let outside = |at: u32| at as f32 + 0.5 < start || at as f32 + 0.5 > end;
+                    let side = (CANVAS as f32 * scale) as u32;
+                    for y in 0..side {
+                        for x in 0..side {
+                            if outside(x) || outside(y) {
+                                assert_eq!(pixel(x, y), BLACK, "{case} spills at {x},{y}");
+                            }
+                        }
+                    }
+                    let mid = ((start + end) / 2.0) as u32;
+                    assert_eq!(pixel(mid, mid), WHITE, "{case}");
+                }
+            }
+        }
+    }
+
     /// A buffer that does not match its size, or has no pixels, draws
     /// nothing outside the slot and does not panic.
     #[test]
@@ -751,7 +887,7 @@ mod tests {
             Handle::from_rgba(8, 0, Vec::new()),
             Handle::from_rgba(8, 4, vec![255; 7]),
         ] {
-            let pixel = draw_photo(handle);
+            let pixel = draw_photo(handle, OFFSET as f32, 1.0);
             assert_eq!(pixel(OFFSET - 1, OFFSET), BLACK);
         }
     }
