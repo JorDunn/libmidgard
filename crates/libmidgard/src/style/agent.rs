@@ -157,8 +157,7 @@ pub fn badge_gap(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clon
 /// [`TILE_BREATH_FLOOR`] to `1.0`, so the icon stays readable. Pass the
 /// plain [`crate::motion::breath`] value: the mapping happens here.
 ///
-/// For the panel's AI island only (see the [module docs](self)). This is
-/// the one place where a status role fills or outlines anything.
+/// For the panel's AI island only (see the [module docs](self)).
 pub fn tile(
     t: &Theme,
     cx: Chrome,
