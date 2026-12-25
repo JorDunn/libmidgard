@@ -712,6 +712,9 @@ impl Gallery {
                 text("Icons").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.icons_column(primary)),
                 self.labeled_surface_row(secondary, self.icons_column(secondary)),
+                text("Braid strands").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(primary, self.braid_row(primary)),
+                self.labeled_surface_row(secondary, self.braid_row(secondary)),
                 text("Marks").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.marks_row(primary)),
                 self.labeled_surface_row(secondary, self.marks_row(secondary)),
@@ -2737,8 +2740,68 @@ impl Gallery {
         .into()
     }
 
-    /// The Midgard marks (style guide §9), each at the bar, boot and lock
-    /// screen sizes. The mode picker shows them in the other mode.
+    /// The colors of the braid's strands (style guide §9, "The braid"), each
+    /// as a plain stroke as long as one column and as wide as a strand. The
+    /// wider focused stroke is the `beard` shape's. These are swatches, not a
+    /// braid: the panel draws the shapes.
+    fn braid_row(&self, s: Chrome) -> Element<'_, Message> {
+        let t = &self.theme;
+        let sizes = t.sizes;
+        let caption = convert::ColorExt::into_iced(t.ground(s).text.secondary);
+
+        let strokes = [
+            (
+                DashState::Focused,
+                sizes.braid_column_focused,
+                sizes.braid_strand,
+                "focused",
+            ),
+            (
+                DashState::Focused,
+                sizes.braid_column_focused,
+                sizes.braid_strand_focused,
+                "focused, beard",
+            ),
+            (
+                DashState::Rest,
+                sizes.braid_column,
+                sizes.braid_strand,
+                "other",
+            ),
+            (
+                DashState::Stub,
+                sizes.braid_column,
+                sizes.braid_strand,
+                "past the limit",
+            ),
+        ];
+        let specimens = strokes.map(|(state, length, width, name)| {
+            let color = style::braid::strand(t, s, state);
+            let stroke = container(Space::new()).width(length).height(width).style(
+                move |_: &iced::Theme| iced::widget::container::Style {
+                    background: Some(iced::Background::Color(color)),
+                    ..Default::default()
+                },
+            );
+            column![
+                container(stroke)
+                    .height(sizes.braid_height)
+                    .align_y(iced::Center),
+                text(format!("{name} · {length} by {width}"))
+                    .size(t.typography.role(TypeRole::Label).size)
+                    .color(caption),
+            ]
+            .spacing(6)
+            .align_x(iced::Center)
+            .into()
+        });
+        row(specimens).spacing(22).wrap().into()
+    }
+
+    /// The Midgard marks (style guide §9): each in the bar at the theme's icon
+    /// line and, beside it, as the mark in the bar is now drawn, larger and
+    /// with the heavy line. Then the boot and lock screen sizes. The mode
+    /// picker shows them in the other mode.
     fn marks_row<'a>(&'a self, s: Chrome) -> Element<'a, Message> {
         let t = &self.theme;
         let tint = widget::role(t, s, Emphasis::Rest);
@@ -2754,9 +2817,14 @@ impl Gallery {
         ];
         let specimens = MARKS.map(|(kind, name)| {
             column![
-                row([16.0, 46.0, 112.0].map(|size| icon(t, kind, size, tint).into()))
-                    .spacing(16)
-                    .align_y(iced::Center),
+                row![
+                    icon(t, kind, t.sizes.icon_bar, tint),
+                    icon::heavy_mark(t, kind, t.sizes.icon_bar_mark, tint),
+                    icon(t, kind, 46.0, tint),
+                    icon(t, kind, 112.0, tint),
+                ]
+                .spacing(16)
+                .align_y(iced::Center),
                 text(name)
                     .size(t.typography.role(TypeRole::Label).size)
                     .color(caption),

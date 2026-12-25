@@ -385,11 +385,19 @@ numbers into an app. All values are logical pixels.
 | Panel | `bar_element_gap` | 14 | Between elements along the ledger bar |
 | Panel | `bar_cluster_gap` | 15 | Between readouts in the status cluster |
 | Panel | `bar_icon_gap` | 7 | Icon to value inside one readout |
-| Panel | `dash_height` | 16 | Minimap dash height; status dot size |
-| Panel | `dash_width_rest` | 16 | Unfocused column |
-| Panel | `dash_width_focused` | 34 | Focused column |
-| Panel | `dash_width_stub` | 10 | Off-screen column |
-| Panel | `dash_gap` | 5 | Between dashes |
+| Panel | `dash_height` | 16 | Status dot size; height of a `container::dash` mark |
+| Panel | `dash_width_rest` | 16 | `container::dash`, unfocused column |
+| Panel | `dash_width_focused` | 34 | `container::dash`, focused column |
+| Panel | `dash_width_stub` | 10 | `container::dash`, off-screen column |
+| Panel | `dash_gap` | 5 | Between `container::dash` marks |
+| Panel | `braid_height` | 16 | Height of [the braid](#the-braid) |
+| Panel | `braid_span` | 12.4 | Between the centres of the braid's two outer strands |
+| Panel | `braid_strand` | 2.2 | Line width of a strand |
+| Panel | `braid_strand_focused` | 3.1 | Line width in the focused column of `beard` |
+| Panel | `braid_column` | 19 | Length of a column in `knotwork` and `twist` |
+| Panel | `braid_column_focused` | 27 | Length of the focused column, in all three shapes |
+| Panel | `braid_column_beard` | 18 | Length of an unfocused column in `beard` |
+| Panel | `braid_crossing_gap` | 1.3 | Clear ground on each side of a strand, where another passes under it |
 | Panel | `agent_badge_dot` | 8 | Status dot on an agent icon's corner |
 | Panel | `agent_tile` | 24 | Agent session tile |
 | Shell | `shell_edge_gap` | 26 | Popovers, toasts and the notification centre from the screen edge |
@@ -418,7 +426,9 @@ numbers into an app. All values are logical pixels.
 | Rows | `list_row` | 38 | Menu and list row |
 | Rows | `list_row_touch` | 48 | Row on a touch layout |
 | Rows | `tree_indent` | 20 | Indent for each depth level of a tree row |
-| Icons | `icon_bar` | 16 | In the bar |
+| Icons | `icon_bar` | 16 | In the bar, except the mark |
+| Icons | `icon_bar_mark` | 24 | [The mark](#the-mark) in the bar |
+| Icons | `mark_stroke` | 3.5 | Line of the mark in the bar, in units of its 24 by 24 view box, not px |
 | Icons | `icon_row` | 16 | In rows and buttons |
 | Icons | `icon_menu` | 19 | In menus |
 | Icons | `icon_bare` | 32 | In a bare-icon menu |
@@ -1075,15 +1085,16 @@ Icons are drawn at the theme's `stroke.icon`. The width is in the units of the i
 by 24 view box, so it scales with the icon: 1.5 is 1.5 px in a 24 px icon and 1 px in a
 16 px one. Solid icons and the solid parts of an icon look the same in every theme.
 
+[The mark](#the-mark) in the bar is the one exception. It is `icon_bar_mark` (24) with a
+heavy line of `mark_stroke` (3.5) in every theme. The other bar icons do not change: they
+are `icon_bar`, at the theme's `stroke.icon`.
+
 ### 9. niri and the mark
 
 #### niri
 
-- niri is a **scrollable strip**, not a grid. The panel's centre module is a live
-  minimap of the strip: one dash per column, the focused one wider, off-screen columns as
-  stubs at each end (`container::dash`). The focused dash is solid `text.primary`, the
-  one "on" mark that does not use `active`. Resting dashes are `text.placeholder` and
-  stubs `text.disabled`.
+- niri is a **scrollable strip**, not a grid. The panel's centre module is a live view of
+  the strip, drawn as [a braid](#the-braid).
 - niri decorates a window with a border of `stroke.window_border`, the theme's window
   corners and, where `elevation.window` has one, its shadow. There is no focus ring: the
   border shows focus, in `interaction.focus`. Ordinary apps get no title bar. Midgard's own
@@ -1108,6 +1119,35 @@ by 24 view box, so it scales with the icon: 1.5 is 1.5 px in a 24 px icon and 1 
   thing is "Send to workspace", which belongs in the window menu. A Midgard header has a
   close button only; a double click maximises.
 
+#### The braid
+
+The column strip is a braid. It has one part for each niri column and grows with the
+number of columns. The maintainer approved the design on 2026-12-25. There are three
+shapes, and every theme may use any of them:
+
+| Shape | Strands | Form |
+|---|---|---|
+| `knotwork` (default) | Two | Straight edges: each column is one loop |
+| `twist` | Two | The same, rounded |
+| `beard` | Three | A plait |
+
+| Part | Color | Form |
+|---|---|---|
+| Focused column | `text.primary` | Longer. In `knotwork` and `twist` its loop is filled; in `beard` its strands are thicker |
+| Other columns | `text.placeholder` | Open loops |
+| Columns past the limit, up to two at each end | `text.disabled` | As the others |
+
+- The focused column is solid `text.primary`, the one "on" mark that does not use
+  `active`.
+- Where one strand passes under another, it stops short of it and leaves
+  `braid_crossing_gap` of clear ground on each side.
+- The panel draws the braid. The library gives the colors (`style::braid::strand`) and
+  the sizes (`theme.sizes.braid_*`, in [section 5](#5-layout-sizes)). The sizes are the
+  starting values drawn in the mockup.
+- A strand color is opaque: the text tier laid over `surface.base`, which is the ground
+  the braid is drawn on. Classic's `text.placeholder` and `text.disabled` are see-through,
+  and overlapping strands would otherwise show brighter joins.
+
 #### The mark
 
 Midgard ships six marks and can read an SVG from disk.
@@ -1127,9 +1167,15 @@ Midgard ships six marks and can read an SVG from disk.
 - **Custom**: any single-path SVG on a 24 by 24 view box. It takes the color and stroke
   weight of the surface.
 
+In the bar the mark is `icon_bar_mark` (24 px) with a heavy line of `mark_stroke` (3.5
+units of the view box), in every theme. `icon::heavy_mark` draws every built-in mark this
+way. It is 46 px on boot, 76 px on the splash and 112 px on the lock screen, at the
+theme's `stroke.icon`; no size token exists for these three.
+
 Each built-in drawing is a `mark-*.svg` file, named after its setting, in
-`crates/libmidgard/assets/icons/`. The mark is 15 to 16 px in the bar, 46 px on boot,
-76 px on the splash and 112 px on the lock screen. No size token exists for the mark.
+`crates/libmidgard/assets/icons/`. Three marks have a second drawing for the heavy line,
+`mark-*-heavy.svg`, so that their gaps do not close up: the woven Mannaz and the triquetra
+are cut wider, and the notch has a larger dot and a wider break.
 
 ### 10. Configuration
 
@@ -1322,7 +1368,7 @@ grid of an [embedded terminal](#embedded-terminal). So terracotta
 Only the `overlay` level (dialogs, launcher, notification cards) adds a small shadow.
 Midgard windows have neither.
 
-**Icons** are thin, at `stroke.icon` 1.5.
+**Icons** are thin, at `stroke.icon` 1.5. [The mark](#the-mark) in the bar is heavier.
 
 **Motifs.** `section_mark = "§"`, so a numbered section heading reads "§2 Display", with
 the mark in `text.tertiary`. Section labels are Plex Mono, as written (`label_case =
@@ -1438,8 +1484,9 @@ behind text and not a label fill.
   row.
 - An off toggle knob takes the label color of a control at rest: ink in the shell and in
   light windows, ivory in an ink window. An on knob is ivory.
-- Icons are drawn at `stroke.icon` 2.75, at every icon size. The unit is that of the
-  icon's 24 by 24 view box, not px: see [Icons](#icons).
+- Icons are drawn at `stroke.icon` 2.75, at every icon size except
+  [the mark](#the-mark) in the bar. The unit is that of the icon's 24 by 24 view box, not
+  px: see [Icons](#icons).
 - Keyboard focus is a 2 px terracotta ring inside the control.
 - Section labels are upper case (`label_case = "upper"`) and there is no section mark.
 - Notification popups live 6.35 s in all: 350 ms in, 5 s at rest, 1 s out.
@@ -1655,3 +1702,5 @@ black draws only its dividers.
 | 2026-12-22 | The terminal palette may be drawn inside a Saola window, in the character grid of an [embedded terminal](#embedded-terminal) only, and it follows the theme's light or dark mode. The 256-color and 24-bit colors that a program in the terminal asks for are allowed in the grid too |
 | 2026-12-25 | The five status colors may also tint an agent's brand icon or fill its session tile, in the panel's AI island only, as three looks: [agent icons](#agent-icons). They are still never used on controls, buttons, rows or borders |
 | 2026-12-25 | An agent tile breathes from 0.75 to 1, under reduced motion too, so the icon on it stays readable. Set from measured contrast while building the looks |
+| 2026-12-25 | The panel's column strip is a [braid](#the-braid), in place of one dash per column, with three shapes (`knotwork`, the default, `twist` and `beard`) and three color levels. The maintainer approved the design; its sizes start at the mockup's values |
+| 2026-12-25 | [The mark](#the-mark) in the bar is 24 px with a heavy line, in place of 16 px with the theme's icon line, for every built-in mark. The other bar icons do not change. The maintainer approved the change; the size and line are the mockup's values |

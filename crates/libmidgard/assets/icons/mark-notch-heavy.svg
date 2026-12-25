@@ -1,0 +1,17 @@
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2.75"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <!-- mark-notch.svg for the heavy line: the dot is as wide as the line and
+       more, and the break in the ring is wider (76 degrees), so the dot
+       still stands apart. `heavy_mark` draws this. -->
+  <path d="M16.925 5.696A8 8 0 1 1 7.075 5.696" />
+  <circle cx="12" cy="4" r="2" fill="currentColor" stroke="none" />
+</svg>

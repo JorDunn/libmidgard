@@ -24,6 +24,7 @@
 //! existed).
 
 pub mod agent;
+pub mod braid;
 pub mod button;
 pub mod combo_box;
 pub mod container;
