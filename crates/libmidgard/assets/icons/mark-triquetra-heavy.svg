@@ -1,0 +1,17 @@
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2.75"
+  stroke-linecap="butt"
+  stroke-linejoin="round"
+>
+  <!-- mark-triquetra.svg for the heavy line: the same three arcs, cut wider
+       where the line passes under itself. `heavy_mark` draws this. -->
+  <path d="M18.805 13.129A9.6 9.6 0 0 1 21.569 19.124A9.6 9.6 0 0 1 8.611 14.181" />
+  <path d="M8.189 7.941A9.6 9.6 0 0 1 12 2.551A9.6 9.6 0 0 1 14.198 16.245" />
+  <path d="M9.006 19.729A9.6 9.6 0 0 1 2.431 19.124A9.6 9.6 0 0 1 13.192 10.374" />
+</svg>

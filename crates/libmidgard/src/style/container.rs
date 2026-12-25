@@ -250,9 +250,9 @@ pub fn badge(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
     move |_| filled(background, text, radius)
 }
 
-/// The state of one minimap dash. The panel's centre module draws the niri
-/// column strip as one dash per column; exactly one is
-/// [`DashState::Focused`].
+/// The state of one column in a strip of niri columns, drawn as a [`dash`]
+/// or as a part of the panel's braid ([`crate::style::braid`]). Exactly one
+/// column is [`DashState::Focused`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DashState {
     /// An on-screen, unfocused column.
@@ -263,6 +263,18 @@ pub enum DashState {
     Focused,
     /// An off-screen column, shown as a stub at either end of the strip.
     Stub,
+}
+
+impl DashState {
+    /// The text role that draws this state. The one mapping behind [`dash`]
+    /// and [`crate::style::braid`], so they cannot drift apart.
+    pub(crate) fn role(self, g: &Ground) -> Color {
+        match self {
+            DashState::Rest => g.text.placeholder,
+            DashState::Focused => g.text.primary,
+            DashState::Stub => g.text.disabled,
+        }
+    }
 }
 
 /// One minimap dash: a tiny mark sitting directly on the bar, at
@@ -277,13 +289,7 @@ pub enum DashState {
 /// from the `sizes.dash_*` sizes; the consumer sets them on the container.
 /// A dash carries no text, so no `text_color` is set.
 pub fn dash(t: &Theme, cx: Chrome, state: DashState) -> impl Fn(&iced::Theme) -> Style + Clone {
-    let g = t.ground(cx);
-    let fill = match state {
-        DashState::Rest => g.text.placeholder,
-        DashState::Focused => g.text.primary,
-        DashState::Stub => g.text.disabled,
-    }
-    .into_iced();
+    let fill = state.role(t.ground(cx)).into_iced();
     let radius = t.geometry.radius.indicator;
     move |_| Style {
         background: Some(Background::Color(fill)),

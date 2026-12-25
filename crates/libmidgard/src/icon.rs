@@ -19,6 +19,9 @@
 //! Solid icons and solid parts do not take the theme's width and stay as
 //! they are. Size and color always come from the theme too.
 //!
+//! The one exception to the theme's width is the mark in the bar:
+//! [`heavy_mark`] draws it with `sizes.mark_stroke`, the same in every theme.
+//!
 //! Teaching note (`include_bytes!` and static handles): `include_bytes!`
 //! runs at *compile* time — it reads the file at the given path (relative
 //! to this source file) and embeds its bytes directly into the compiled
@@ -442,14 +445,33 @@ impl Icon {
         }
     }
 
-    /// This icon's SVG with `stroke` as its stroke width. An icon with no
+    /// The drawing for the heavy line, for the marks whose cuts or dot are
+    /// too small for it. Every other icon has one drawing only.
+    fn heavy_asset(self) -> Option<&'static [u8]> {
+        match self {
+            Icon::MarkMannaz => Some(include_bytes!("../assets/icons/mark-mannaz-heavy.svg")),
+            Icon::MarkNotch => Some(include_bytes!("../assets/icons/mark-notch-heavy.svg")),
+            Icon::MarkTriquetra => Some(include_bytes!("../assets/icons/mark-triquetra-heavy.svg")),
+            _ => None,
+        }
+    }
+
+    /// The SVG of one drawing of this icon.
+    fn asset(self, art: Art) -> &'static [u8] {
+        match art {
+            Art::Line => self.bytes(),
+            Art::Heavy => self.heavy_asset().unwrap_or_else(|| self.bytes()),
+        }
+    }
+
+    /// The `art` drawing with `stroke` as its stroke width. A drawing with no
     /// stroke, or already at `stroke`, is the embedded asset itself.
     ///
     /// Only the width on the root element is replaced, which is the first in
     /// the file, and every outline inherits it. A solid part has
     /// `stroke="none"` or a stroke width of its own, so it keeps its size.
-    fn with_stroke(self, stroke: f32) -> Cow<'static, [u8]> {
-        let asset = self.bytes();
+    fn with_stroke(self, art: Art, stroke: f32) -> Cow<'static, [u8]> {
+        let asset = self.asset(art);
         if stroke == ASSET_STROKE {
             return asset.into();
         }
@@ -465,6 +487,14 @@ impl Icon {
             None => asset.into(),
         }
     }
+}
+
+/// Which drawing of an icon to use: the one [`icon`] draws, or the one
+/// [`heavy_mark`] draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Art {
+    Line,
+    Heavy,
 }
 
 /// The stroke width every stroked asset is authored at.
@@ -504,11 +534,14 @@ const MAX_STROKES: usize = 8;
 /// is no longer drawn.
 #[derive(Default)]
 struct HandleCache {
-    sets: Vec<(f32, HashMap<Icon, Handle>)>,
+    sets: Vec<(f32, Handles)>,
 }
 
+/// The handles at one stroke width.
+type Handles = HashMap<(Icon, Art), Handle>;
+
 impl HandleCache {
-    fn handle(&mut self, kind: Icon, stroke: f32) -> Handle {
+    fn handle(&mut self, kind: Icon, art: Art, stroke: f32) -> Handle {
         let stroke = drawable_stroke(stroke);
         match self.sets.iter().position(|(width, _)| *width == stroke) {
             Some(found) => self.sets[..=found].rotate_right(1),
@@ -519,8 +552,8 @@ impl HandleCache {
         }
         self.sets[0]
             .1
-            .entry(kind)
-            .or_insert_with(|| Handle::from_memory(kind.with_stroke(stroke)))
+            .entry((kind, art))
+            .or_insert_with(|| Handle::from_memory(kind.with_stroke(art, stroke)))
             .clone()
     }
 }
@@ -531,9 +564,9 @@ thread_local! {
     static HANDLES: RefCell<HandleCache> = RefCell::default();
 }
 
-/// The handle of `kind` at `stroke`, built on first use.
-fn handle(kind: Icon, stroke: f32) -> Handle {
-    HANDLES.with_borrow_mut(|cache| cache.handle(kind, stroke))
+/// The handle of `kind`'s `art` drawing at `stroke`, built on first use.
+fn handle(kind: Icon, art: Art, stroke: f32) -> Handle {
+    HANDLES.with_borrow_mut(|cache| cache.handle(kind, art, stroke))
 }
 
 /// Builds a sized, tinted [`Svg`] widget for `kind`, drawn at the icon
@@ -552,16 +585,35 @@ fn handle(kind: Icon, stroke: f32) -> Handle {
 /// on screen (it is not the SVG's own stroke color), including how its alpha
 /// is applied.
 pub fn icon<'a>(t: &Theme, kind: Icon, size: f32, color: Color) -> Svg<'a> {
+    tinted(handle(kind, Art::Line, t.geometry.stroke.icon), size, color)
+}
+
+/// `handle` as a widget `size` pixels square, in `color`.
+fn tinted<'a>(handle: Handle, size: f32, color: Color) -> Svg<'a> {
     // The alpha goes to `opacity` alone. The filter gets an opaque color, so
     // a renderer that starts to honor filter alpha cannot apply it twice.
     let filter = Color { a: 1.0, ..color };
-    svg(handle(kind, t.geometry.stroke.icon))
+    svg(handle)
         .width(size)
         .height(size)
         .opacity(color.a)
         .style(move |_theme, _status| Style {
             color: Some(filter),
         })
+}
+
+/// Builds the mark in the bar: `kind`, one of the Midgard marks, drawn with the
+/// heavy line `sizes.mark_stroke` in place of the theme's `stroke.icon`. The
+/// arguments are those of [`icon`]; for the bar, `size` is
+/// `theme.sizes.icon_bar_mark`.
+///
+/// The woven Mannaz, the triquetra and the notch have a drawing of their own for
+/// this line, with wider cuts (and for the notch a larger dot) so that the
+/// gaps do not close up. [`icon`] does not use those drawings.
+///
+/// This is for the marks only: the other bar icons keep the theme's line.
+pub fn heavy_mark<'a>(t: &Theme, kind: Icon, size: f32, color: Color) -> Svg<'a> {
+    tinted(handle(kind, Art::Heavy, t.sizes.mark_stroke), size, color)
 }
 
 // ─── Leveled glyph ladders ───────────────────────────────────────────────
@@ -843,8 +895,8 @@ mod tests {
     fn drawing_an_icon_again_reuses_its_handle() {
         let strokes = [1.5, 2.75, 3.5];
         for kind in ALL {
-            let first = strokes.map(|stroke| handle(kind, stroke));
-            let again = strokes.map(|stroke| handle(kind, stroke));
+            let first = strokes.map(|stroke| handle(kind, Art::Line, stroke));
+            let again = strokes.map(|stroke| handle(kind, Art::Line, stroke));
             for (first, again) in first.iter().zip(&again) {
                 assert!(is_shared(first, again), "{kind:?}");
             }
@@ -854,11 +906,11 @@ mod tests {
     #[test]
     fn editing_the_stroke_does_not_grow_the_cache() {
         let mut cache = HandleCache::default();
-        let kept = cache.handle(Icon::House, 1.5);
+        let kept = cache.handle(Icon::House, Art::Line, 1.5);
         for step in 0..1000 {
-            cache.handle(Icon::House, 2.0 + step as f32 / 100.0);
+            cache.handle(Icon::House, Art::Line, 2.0 + step as f32 / 100.0);
             // A theme still on screen keeps its handles during the edit.
-            assert!(is_shared(&kept, &cache.handle(Icon::House, 1.5)));
+            assert!(is_shared(&kept, &cache.handle(Icon::House, Art::Line, 1.5)));
             assert!(cache.sets.len() <= MAX_STROKES);
         }
     }
@@ -890,6 +942,8 @@ mod tests {
         Icon::MarkTriquetra,
     ];
 
+    type Draw = fn(&Theme, Icon, f32, Color) -> Svg<'static>;
+
     /// Some marks are several paths that cross or meet. A see-through color
     /// must not add up where they do.
     #[test]
@@ -901,10 +955,12 @@ mod tests {
         };
         let mut renderer = software_renderer();
         for kind in MARKS {
-            let svg = icon(&classic(), kind, SIDE as f32, color);
-            let rgba = draw_square(&mut renderer, svg, SIDE);
-            let brightest = rgba.iter().step_by(4).copied().max().unwrap();
-            assert!((127..=129).contains(&brightest), "{kind:?}: {brightest}");
+            for draw_mark in [icon, heavy_mark] {
+                let svg = draw_mark(&classic(), kind, SIDE as f32, color);
+                let rgba = draw_square(&mut renderer, svg, SIDE);
+                let brightest = rgba.iter().step_by(4).copied().max().unwrap();
+                assert!((127..=129).contains(&brightest), "{kind:?}: {brightest}");
+            }
         }
     }
 
@@ -914,12 +970,14 @@ mod tests {
         const SIDE: u32 = 240;
         let mut renderer = software_renderer();
         for kind in MARKS {
-            let svg = icon(&classic(), kind, SIDE as f32, Color::WHITE);
-            let rgba = draw_square(&mut renderer, svg, SIDE);
-            for (i, pixel) in rgba.chunks(4).enumerate() {
-                let (x, y) = (i as u32 % SIDE, i as u32 / SIDE);
-                if x == 0 || y == 0 || x == SIDE - 1 || y == SIDE - 1 {
-                    assert_eq!(pixel[0], 0, "{kind:?} at {x},{y}");
+            for draw_mark in [icon as Draw, heavy_mark] {
+                let svg = draw_mark(&classic(), kind, SIDE as f32, Color::WHITE);
+                let rgba = draw_square(&mut renderer, svg, SIDE);
+                for (i, pixel) in rgba.chunks(4).enumerate() {
+                    let (x, y) = (i as u32 % SIDE, i as u32 / SIDE);
+                    if x == 0 || y == 0 || x == SIDE - 1 || y == SIDE - 1 {
+                        assert_eq!(pixel[0], 0, "{kind:?} at {x},{y}");
+                    }
                 }
             }
         }
@@ -931,6 +989,109 @@ mod tests {
             middle_pixel(Color::from_rgb8(0xC6, 0x71, 0x39)),
             [0xC6, 0x71, 0x39],
         );
+    }
+
+    /// Both built-in themes in both modes.
+    fn built_ins() -> [Theme; 4] {
+        [
+            Theme::classic(Mode::Light),
+            Theme::classic(Mode::Dark),
+            Theme::index(Mode::Light),
+            Theme::index(Mode::Dark),
+        ]
+    }
+
+    #[test]
+    fn the_heavy_mark_is_drawn_at_the_mark_stroke_in_every_theme() {
+        let mut renderer = software_renderer();
+        for t in built_ins() {
+            for kind in MARKS {
+                let mut ink = |svg| -> u64 {
+                    draw(&mut renderer, svg)
+                        .into_iter()
+                        .step_by(4)
+                        .map(u64::from)
+                        .sum()
+                };
+                let line = ink(icon(&classic(), kind, SIDE as f32, Color::WHITE));
+                let heavy = ink(heavy_mark(&t, kind, SIDE as f32, Color::WHITE));
+                assert!(heavy > line, "{kind:?} in {}: {heavy} <= {line}", t.name);
+            }
+        }
+    }
+
+    /// The heavy line is not the theme's, so drawing a heavy mark must not
+    /// change what [`icon`] draws, even at a theme stroke of the same width.
+    #[test]
+    fn a_heavy_mark_leaves_icon_as_it_was() {
+        let same_width = with_stroke(classic().sizes.mark_stroke);
+        for kind in MARKS {
+            let mut renderer = software_renderer();
+            let mut picture = |svg| draw_square(&mut renderer, svg, 96);
+            picture(heavy_mark(&classic(), kind, 96.0, Color::WHITE));
+            for t in [classic(), Theme::index(Mode::Light), same_width.clone()] {
+                let drawn = picture(icon(&t, kind, 96.0, Color::WHITE));
+                let asset = svg(Handle::from_memory(
+                    kind.with_stroke(Art::Line, t.geometry.stroke.icon),
+                ))
+                .width(96.0)
+                .height(96.0)
+                .style(|_, _| Style {
+                    color: Some(Color::WHITE),
+                });
+                assert_eq!(drawn, picture(asset), "{kind:?}");
+            }
+        }
+    }
+
+    /// Red bytes along the diagonal that passes under, in the woven Mannaz
+    /// drawn `SIDE` pixels square: the length of clear ground, in view box
+    /// units, from the crossing at (12, 9.25) toward the stave at `toward`.
+    fn clear_run(rgba: &[u8], side: u32, toward: (f32, f32)) -> f32 {
+        const CROSSING: (f32, f32) = (12.0, 9.25);
+        const STEP: f32 = 0.01;
+        let scale = side as f32 / VIEW_BOX;
+        let (dx, dy) = (toward.0 - CROSSING.0, toward.1 - CROSSING.1);
+        let length = dx.hypot(dy);
+        let clear = |along: f32| {
+            let x = (CROSSING.0 + dx / length * along) * scale;
+            let y = (CROSSING.1 + dy / length * along) * scale;
+            rgba[((y as u32 * side + x as u32) * 4) as usize] < 128
+        };
+        let steps = (length / STEP) as u32;
+        let samples = (0..steps).map(|i| clear(i as f32 * STEP));
+        samples
+            .skip_while(|clear| !clear)
+            .take_while(|clear| *clear)
+            .count() as f32
+            * STEP
+    }
+
+    /// The woven Mannaz passes one diagonal under the other. The heavy line
+    /// keeps at least the 1.16 units of clear ground on each side that the
+    /// thinner asset has, and at 24 px there is ground to see in it.
+    #[test]
+    fn the_heavy_woven_mannaz_keeps_its_gap_at_the_crossing() {
+        const BIG: u32 = 480;
+        let t = classic();
+        let mut renderer = software_renderer();
+        let big = heavy_mark(&t, Icon::MarkMannaz, BIG as f32, Color::WHITE);
+        let big = draw_square(&mut renderer, big, BIG);
+        // The two ends of the diagonal that passes under.
+        for end in [(19.0, 3.0), (5.0, 15.5)] {
+            let run = clear_run(&big, BIG, end);
+            assert!(run >= 1.16, "clear ground toward {end:?} is {run}");
+        }
+
+        let side = t.sizes.icon_bar_mark as u32;
+        assert_eq!(side, 24);
+        let small = heavy_mark(&t, Icon::MarkMannaz, side as f32, Color::WHITE);
+        let small = draw_square(&mut renderer, small, side);
+        // The pixels in the middle of the gap, one on each side.
+        for (x, y) in [(13, 7), (10, 10)] {
+            let red = small[((y * side + x) * 4) as usize];
+            assert!(red < 80, "pixel {x},{y} is {red}");
+        }
     }
 
     /// Every embedded icon, so the tests below can walk the whole asset set
@@ -1089,6 +1250,14 @@ mod tests {
         ALL.into_iter().filter(|icon| !SOLID.contains(icon))
     }
 
+    /// Every stroked drawing: [`stroke_only`] and the heavy marks.
+    fn stroked_assets() -> impl Iterator<Item = (Icon, &'static [u8])> {
+        let heavy = ALL
+            .into_iter()
+            .filter_map(|icon| Some((icon, icon.heavy_asset()?)));
+        stroke_only().map(|icon| (icon, icon.bytes())).chain(heavy)
+    }
+
     /// [`Icon::with_stroke`] replaces the first stroke width in the file, so
     /// it must be the one on the root, and it must read [`ASSET_STROKE`].
     #[test]
@@ -1097,8 +1266,8 @@ mod tests {
             ASSET_STROKE_ATTRIBUTE,
             format!("stroke-width=\"{ASSET_STROKE}\"")
         );
-        for icon in stroke_only() {
-            let source = std::str::from_utf8(icon.bytes())
+        for (icon, asset) in stroked_assets() {
+            let source = std::str::from_utf8(asset)
                 .unwrap_or_else(|_| panic!("{icon:?}'s asset is not valid UTF-8"));
             let (_, root) = source.split_once("<svg").expect("an svg element");
             let (root, shapes) = root.split_once('>').expect("a closed root tag");
@@ -1122,7 +1291,10 @@ mod tests {
     fn classic_draws_the_untouched_assets() {
         let stroke = classic().geometry.stroke.icon;
         for icon in ALL {
-            assert_eq!(handle(icon, stroke), Handle::from_memory(icon.bytes()));
+            assert_eq!(
+                handle(icon, Art::Line, stroke),
+                Handle::from_memory(icon.bytes())
+            );
         }
     }
 
@@ -1135,8 +1307,8 @@ mod tests {
     /// see [`SOLID`]'s doc comment.
     #[test]
     fn every_stroked_asset_is_unfilled_outline_style() {
-        for icon in stroke_only() {
-            let source = std::str::from_utf8(icon.bytes()).unwrap();
+        for (icon, asset) in stroked_assets() {
+            let source = std::str::from_utf8(asset).unwrap();
             assert!(
                 source.contains("fill=\"none\""),
                 "{icon:?}'s asset should be an unfilled outline (fill=\"none\")"
@@ -1169,8 +1341,14 @@ mod tests {
     /// (it embeds bytes, it doesn't parse them).
     #[test]
     fn every_asset_is_a_24x24_svg() {
-        for icon in ALL {
-            let source = std::str::from_utf8(icon.bytes()).unwrap();
+        let drawings = ALL.into_iter().flat_map(|icon| {
+            [
+                (icon, icon.asset(Art::Line)),
+                (icon, icon.asset(Art::Heavy)),
+            ]
+        });
+        for (icon, asset) in drawings {
+            let source = std::str::from_utf8(asset).unwrap();
             assert!(
                 source.contains("viewBox=\"0 0 24 24\""),
                 "{icon:?}'s asset is not a 24x24 viewBox"

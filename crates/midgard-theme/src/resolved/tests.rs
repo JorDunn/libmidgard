@@ -955,6 +955,16 @@ fn sizes_are_the_fixed_constant_with_v1_values() {
         meter_width,
         agent_badge_dot,
         agent_tile,
+        braid_height,
+        braid_span,
+        braid_strand,
+        braid_strand_focused,
+        braid_column,
+        braid_column_focused,
+        braid_column_beard,
+        braid_crossing_gap,
+        icon_bar_mark,
+        mark_stroke,
     } = SIZES;
     // Added since v1, so not in the v1 list above (style guide, "Bare-icon
     // menu").
@@ -977,6 +987,17 @@ fn sizes_are_the_fixed_constant_with_v1_values() {
     // And the panel's agent icon sizes (style guide §5).
     assert_eq!(agent_badge_dot, 8.0);
     assert_eq!(agent_tile, 24.0);
+    // And the braid and the mark in the bar (style guide §9).
+    assert_eq!(braid_height, 16.0);
+    assert_eq!(braid_span, 12.4);
+    assert_eq!(braid_strand, 2.2);
+    assert_eq!(braid_strand_focused, 3.1);
+    assert_eq!(braid_column, 19.0);
+    assert_eq!(braid_column_focused, 27.0);
+    assert_eq!(braid_column_beard, 18.0);
+    assert_eq!(braid_crossing_gap, 1.3);
+    assert_eq!(icon_bar_mark, 24.0);
+    assert_eq!(mark_stroke, 3.5);
     // And the file-view zoom steps (style guide §5, "Zoom steps"), in the
     // order list row, list icon, grid tile, grid label, grid gap, thumbnail.
     assert_eq!(zoom_default, 1);
