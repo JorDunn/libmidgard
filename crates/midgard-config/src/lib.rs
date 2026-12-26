@@ -55,6 +55,11 @@
 //! (for a `--config-dir` option), and [`Config::system`] leaves it out (for
 //! the greeter, which runs as another user).
 //!
+//! # Shared tables
+//!
+//! One table belongs to no single app: `[wallpaper]`, which every app reads
+//! into [`Wallpaper`].
+//!
 //! # Errors never stop an app
 //!
 //! [`Config::load`] always returns settings. No file, or no table in it, gives
@@ -80,10 +85,12 @@ mod error;
 pub mod state;
 #[cfg(test)]
 mod testing;
+mod wallpaper;
 #[cfg(feature = "watch")]
 mod watch;
 
 pub use config::{Config, Loaded};
 pub use error::ConfigError;
+pub use wallpaper::Wallpaper;
 #[cfg(feature = "watch")]
 pub use watch::{Event, Watcher};

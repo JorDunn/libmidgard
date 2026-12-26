@@ -27,12 +27,14 @@ use iced::widget::{
     radio, row, scrollable, slider, table, text, text_editor, text_input, toggler, tooltip,
     vertical_slider, Space,
 };
-use iced::{Element, Fill, Point, Rectangle, Size, Task};
+use iced::{keyboard, Element, Fill, Point, Rectangle, Size, Task};
 use midgard::canvas::SelectionChrome;
 use midgard::indeterminate::indeterminate_rule;
 use midgard::marquee::marquee;
 use midgard::style::container::{DashState, ScrimKind, SessionStatus};
-use midgard::widget::{Disclosure, DisclosureRow, Dock, Emphasis, PanelSpec, TabSpec};
+use midgard::widget::{
+    Disclosure, DisclosureRow, Dock, Emphasis, PanelSpec, SidebarEntry, TabSpec,
+};
 use midgard::{
     avatar, chrome, convert, icon, motion, style, widget, Chrome, ColorExt, Icon, Theme,
 };
@@ -72,6 +74,26 @@ const TREE: &[(u16, &str, bool)] = &[
 ];
 /// The row of [`TREE`] that shows the keyboard cursor.
 const TREE_CURSOR: usize = 3;
+
+/// The entries of the sidebar list specimen: enough to scroll, one title too
+/// long for the sidebar and one entry without an icon.
+const SIDEBAR_PAGES: [(&str, Option<Icon>); 12] = [
+    ("Network", Some(Icon::Wifi)),
+    ("Bluetooth", Some(Icon::Bluetooth)),
+    ("Displays", Some(Icon::Monitor)),
+    ("Sound", Some(Icon::Volume)),
+    ("Power", Some(Icon::Battery)),
+    ("Night light", Some(Icon::Sun)),
+    ("Wallpaper", Some(Icon::Image)),
+    (
+        "Default applications and file types",
+        Some(Icon::LayoutGrid),
+    ),
+    ("Storage", Some(Icon::HardDrive)),
+    ("Lock screen", Some(Icon::Lock)),
+    ("Services", Some(Icon::Server)),
+    ("About", None),
+];
 
 /// The docked panel specimens: the dock, the title and the rows. One title is
 /// too long for its header.
@@ -277,6 +299,10 @@ enum Message {
     ViewSelected(usize),
     /// Index of the open tab, shared by the tab bar specimens.
     TabSelected(usize),
+    /// Index of the open page, shared by the sidebar list specimens.
+    SidebarSelected(usize),
+    /// Tab, or Shift+Tab when `true`: iced leaves both to the app.
+    TabPressed(bool),
     /// A press in a pane of a split view specimen, which share one state.
     PaneFocused(pane_grid::Pane),
     /// The divider of a split view specimen moved.
@@ -337,6 +363,8 @@ struct Gallery {
     view_selected: usize,
     /// The open tab of the tab bar specimens.
     tab_selected: usize,
+    /// The open page of the sidebar list specimens.
+    sidebar_selected: usize,
     /// The folded and the selected rows of the tree specimens.
     tree_folded: Vec<usize>,
     tree_selected: usize,
@@ -396,6 +424,7 @@ impl Gallery {
             segment_selected: 0,
             view_selected: 0,
             tab_selected: 0,
+            sidebar_selected: 1,
             tree_folded: vec![4],
             tree_selected: 2,
             split,
@@ -437,6 +466,14 @@ impl Gallery {
             Message::SegmentSelected(index) => self.segment_selected = index,
             Message::ViewSelected(index) => self.view_selected = index,
             Message::TabSelected(index) => self.tab_selected = index,
+            Message::SidebarSelected(index) => self.sidebar_selected = index,
+            Message::TabPressed(back) => {
+                return if back {
+                    iced::widget::operation::focus_previous()
+                } else {
+                    iced::widget::operation::focus_next()
+                };
+            }
             Message::TreeToggled(index) => {
                 match self.tree_folded.iter().position(|i| *i == index) {
                     Some(at) => {
@@ -502,7 +539,16 @@ impl Gallery {
     }
 
     fn subscription(&self) -> iced::Subscription<Message> {
-        appearance::subscription().map(Message::Appearance)
+        // Only the presses that no widget took.
+        let tab = keyboard::listen().filter_map(|event| match event {
+            keyboard::Event::KeyPressed {
+                key: keyboard::Key::Named(keyboard::key::Named::Tab),
+                modifiers,
+                ..
+            } => Some(Message::TabPressed(modifiers.shift())),
+            _ => None,
+        });
+        iced::Subscription::batch([appearance::subscription().map(Message::Appearance), tab])
     }
 
     /// Save `self.selection` as the user's `theme.toml` and preview it at
@@ -694,6 +740,9 @@ impl Gallery {
                 text("Tab bar").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.tab_bar_column(primary)),
                 self.labeled_surface_row(secondary, self.tab_bar_column(secondary)),
+                text("Sidebar list").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(primary, self.sidebar_list_specimen(primary)),
+                self.labeled_surface_row(secondary, self.sidebar_list_specimen(secondary)),
                 text("Split view").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.split_view_specimen(primary)),
                 self.labeled_surface_row(secondary, self.split_view_specimen(secondary)),
@@ -2422,6 +2471,33 @@ impl Gallery {
         ]
         .spacing(12)
         .into()
+    }
+
+    /// `widget::sidebar_list` (style guide §8) beside the page it chose. Press
+    /// Tab until the ring shows in the list, then use the arrows, Home, End and
+    /// Enter. The list is lower than its entries, so it scrolls.
+    fn sidebar_list_specimen(&self, s: Chrome) -> Element<'_, Message> {
+        let t = &self.theme;
+        let id = match s {
+            Chrome::Shell => "gallery-sidebar-shell",
+            Chrome::Window => "gallery-sidebar-window",
+        };
+        let entries = SIDEBAR_PAGES.map(|(title, icon)| SidebarEntry {
+            title: title.into(),
+            icon,
+        });
+        let sidebar = widget::sidebar_list(
+            t,
+            s,
+            id,
+            entries,
+            Some(self.sidebar_selected),
+            Message::SidebarSelected,
+        );
+        let page = text(SIDEBAR_PAGES[self.sidebar_selected].0)
+            .size(t.typography.role(TypeRole::Heading).size)
+            .color(t.ground(s).text.primary.into_iced());
+        row![sidebar, page].spacing(24).height(320).into()
     }
 
     /// `widget::split_view` (style guide §8): two file lists, each with its
