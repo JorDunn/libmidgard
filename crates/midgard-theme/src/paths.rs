@@ -5,7 +5,7 @@
 //! real environment; the free functions here use it.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The reserved ids of the built-in themes.
 pub const RESERVED_IDS: [&str; 2] = ["index", "classic"];
@@ -60,6 +60,22 @@ impl Env {
             return Some(PathBuf::from(dir).join("midgard"));
         }
         set(&self.home).map(|h| PathBuf::from(h).join(".local/share/midgard"))
+    }
+
+    /// `path` with a leading `~` replaced by `$HOME`. Any other path is
+    /// returned as it is, `~name` included. `None` when `path` starts with `~`
+    /// and there is no `HOME`.
+    pub fn expand_home(&self, path: &Path) -> Option<PathBuf> {
+        let Ok(rest) = path.strip_prefix("~") else {
+            return Some(path.to_path_buf());
+        };
+        let home = PathBuf::from(set(&self.home)?);
+        // Joining an empty path would add a trailing slash.
+        Some(if rest.as_os_str().is_empty() {
+            home
+        } else {
+            home.join(rest)
+        })
     }
 
     /// The directories theme files are searched in, first match wins:
@@ -183,6 +199,20 @@ mod tests {
         assert_eq!(dir("", "", "/h"), Some("/h/.local/state/midgard".into()));
         assert_eq!(dir("", "", ""), None);
         assert_eq!(state_dir_from(None, None, None), None);
+    }
+
+    #[test]
+    fn expand_home_replaces_only_a_leading_tilde() {
+        let e = env(&[("HOME", "/h")]);
+        let expand = |p: &str| e.expand_home(Path::new(p));
+        assert_eq!(expand("~"), Some("/h".into()));
+        assert_eq!(expand("~/a/b.png"), Some("/h/a/b.png".into()));
+        for same in ["/a/~/b", "a.png", "~ada/a.png", ""] {
+            assert_eq!(expand(same), Some(same.into()), "{same:?}");
+        }
+        let none = Env::default();
+        assert_eq!(none.expand_home(Path::new("~/a")), None);
+        assert_eq!(none.expand_home(Path::new("/a")), Some("/a".into()));
     }
 
     #[test]

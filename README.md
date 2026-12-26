@@ -126,6 +126,24 @@ blur = true
 
 The theme stays in its own file, `theme.toml`.
 
+### Wallpaper
+
+One table is shared: every app reads `[wallpaper]` in the same way, into
+`midgard_config::Wallpaper`.
+
+```toml
+[wallpaper]
+path = "~/Pictures/hills.png"
+use_on_login_screen = false
+```
+
+- `path` is the image. It is unset by default. It must be absolute or start with `~/`;
+  `~` is your home folder. A relative path is an error that names the key.
+- An app draws its usual plain background when `path` is unset or the image cannot be read.
+- `use_on_login_screen` says whether the login screen uses the same image. It is off by
+  default, because turning it on lets a copy of the image leave your home folder.
+- The greeter does not read `[wallpaper]`, neither `path` nor `use_on_login_screen`.
+
 An app reads its table into a type of its own with `midgard-config`. Pin it to the same tag
 as `libmidgard`; with two different tags, Cargo builds `midgard-theme` twice:
 
