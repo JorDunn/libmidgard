@@ -49,6 +49,7 @@ D-Bus or as an app-id; see "Forms" above.
 | Capture | `skuggsja` | `midgard-capture` |
 | Launcher | `gungnir` | `midgard-launcher` |
 | Keyboard | `rista` | `midgard-keyboard` |
+| Settings | `ivaldi` | `midgard-settings` |
 
 Until an app is renamed, its repository, program and package are still called
 `saola-<function>`.
@@ -70,6 +71,21 @@ function:
 
 Settings and saved state that belong to a user are in the shared Midgard folders; see the
 [README](../README.md#shared-settings).
+
+## Folders for pages and plugins
+
+The settings app (`io.nodetwo.Midgard.Settings`) shows pages that other packages add. It
+looks for them in shared data folders:
+
+| What | Folder | Example |
+|---|---|---|
+| Page files | `midgard/pages` | `/usr/share/midgard/pages/files.toml` |
+| Python plugins | `midgard/plugins` | `/usr/share/midgard/plugins` |
+
+Each one is searched first in the user data folder (`$XDG_DATA_HOME`, by default
+`~/.local/share`) and then in the system data folders (`$XDG_DATA_DIRS`, by default
+`/usr/local/share` and `/usr/share`). A page file is named by function, like a settings
+table: `files.toml`, not `skidbladnir.toml`.
 
 ## Old names
 
