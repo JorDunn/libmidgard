@@ -198,7 +198,7 @@ Geometry is themeable. Use the token that names your element, and never a fixed 
 | `radius.indicator` | Status and category dots |
 | `radius.avatar` | Avatars: initials, placeholder and photo (both renderers cut a non-square photo to its slot; the software renderer draws it square) |
 | `stroke.hairline`, `stroke.rule_strong` | Divider and heavy rule widths |
-| `stroke.ring`, `stroke.ring_offset` | Focus ring width and offset. A negative offset draws inside |
+| `stroke.ring`, `stroke.ring_offset` | Focus ring width and offset. A negative offset draws inside, except in the [sidebar list](#sidebar-list) |
 | `stroke.window_border` | The niri focus border |
 | `stroke.control_border` | Outline of a control at rest; 0 means none |
 | `stroke.checkbox_border` | Checkbox and radio ring |
@@ -342,7 +342,8 @@ Never use a platform default ring. Text fields, pick lists, the
 [bare icon](#bare-icon-menu) and the [sidebar list](#sidebar-list) draw their own ring. For
 other widgets, track focus yourself and use `style::focus_border` (inside the widget) or
 `widget::focus_frame`. The frame draws an outside ring when `stroke.ring_offset` is
-above zero, and reserves its space whether or not the control has focus.
+above zero, and reserves its space whether or not the control has focus. The sidebar list
+is the one exception: its ring is outside in every theme.
 
 #### Touch
 
@@ -855,13 +856,19 @@ The selected entry is the page that is open. The keyboard focus can be on anothe
 the arrow keys, Home and End move it, and Enter or Space opens the page. The list is one
 stop for the Tab key.
 
-The [ring](#focus) goes round the entry and never touches its fill, because `focus` and
-`selection` can be the same color. The space between them is `stroke.ring_offset`, or
-`stroke.ring` where the offset is not above zero. That space and the ring's own are
-always reserved, and one ring fits between two entries.
+The [ring](#focus) goes round the outside of the entry, in every theme. This is an
+exception to the rule that a negative `stroke.ring_offset` draws the ring inside, for this
+component only. The maintainer approved it on 2026-12-26. In Classic, `focus` and
+`selection` are the same color, so a ring inside the selected entry would not show. The
+space between the ring and the entry's fill is `stroke.ring_offset`, or `stroke.ring` where
+the offset is not above zero. That space and the ring's own are always reserved, and one
+ring fits between two entries.
 
 A long list scrolls, with the scrollbar beside the entries, and keeps the focused entry
 in view.
+
+The entries are for a pointer and the keyboard: `list_row` is under the
+[touch minimum](#touch).
 
 #### Tab bar
 
@@ -1511,7 +1518,8 @@ behind text and not a label fill.
 - Icons are drawn at `stroke.icon` 2.75, at every icon size except
   [the mark](#the-mark) in the bar. The unit is that of the icon's 24 by 24 view box, not
   px: see [Icons](#icons).
-- Keyboard focus is a 2 px terracotta ring inside the control.
+- Keyboard focus is a 2 px terracotta ring inside the control. In the
+  [sidebar list](#sidebar-list) only, the ring is outside the entry.
 - Section labels are upper case (`label_case = "upper"`) and there is no section mark.
 - Notification popups live 6.35 s in all: 350 ms in, 5 s at rest, 1 s out.
 
@@ -1729,3 +1737,4 @@ black draws only its dividers.
 | 2026-12-25 | The panel's column strip is a [braid](#the-braid), in place of one dash per column, with three shapes (`knotwork`, the default, `twist` and `beard`) and three color levels. The maintainer approved the design; its sizes start at the mockup's values |
 | 2026-12-25 | [The mark](#the-mark) in the bar is 24 px with a heavy line, in place of 16 px with the theme's icon line, for every built-in mark. The other bar icons do not change. The maintainer approved the change; the size and line are the mockup's values |
 | 2026-12-25 | No text size in a theme is above 200 px, the clock included. A theme with a larger one is refused when it loads. The maintainer chose the limit |
+| 2026-12-26 | The [sidebar list](#sidebar-list) draws its focus ring outside the entry in every theme, Classic included, where a negative `stroke.ring_offset` otherwise draws it inside. `focus` and `selection` are the same color there, so a ring inside the selected entry would not show. The maintainer approved the exception, for this component only |

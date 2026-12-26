@@ -1,5 +1,4 @@
 //! The page navigation list of a window's sidebar: [`sidebar_list`].
-
 //!
 //! Two small widgets give it a keyboard focus of its own. `Entries`, inside
 //! the scrolling part, holds the focus, takes the keys and draws the ring.
@@ -39,7 +38,8 @@ pub struct SidebarEntry<'a> {
 /// It is `sizes.window_sidebar` wide, as tall as its parent allows, and an
 /// inset panel ([`style::container::inset`], `surface.sunken`). An entry is a
 /// [`style::button::list_row`], `sizes.list_row` tall, with its icon at
-/// `sizes.icon_row`.
+/// `sizes.icon_row`. That height is under the touch minimum
+/// (`sizes.hit_target_touch`): the list is for a pointer and the keyboard.
 ///
 /// `selected` is the index of the page that is open. An index that no entry
 /// has selects nothing. `on_select` gets the index of the entry that the user
@@ -61,7 +61,9 @@ pub struct SidebarEntry<'a> {
 ///
 /// **The focus ring** goes round the entry with clear space between them, in
 /// every theme, because `interaction.focus` and `interaction.selection` can be
-/// the same color. Its space is always reserved, so nothing moves.
+/// the same color. This is an approved exception to the rule that a negative
+/// `stroke.ring_offset` (Classic) draws the ring inside. The ring's space is
+/// always reserved, so nothing moves.
 ///
 /// **Scrolling.** Entries that do not fit scroll, and the list then narrows to
 /// make room for the scrollbar. The focused entry comes into view when the
