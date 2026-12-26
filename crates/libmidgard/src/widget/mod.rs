@@ -41,6 +41,7 @@
 mod agent;
 mod disclosure_row;
 mod panel;
+mod sidebar_list;
 mod split_view;
 mod tab_bar;
 pub mod text;
@@ -49,6 +50,7 @@ pub use agent::{agent_badge, agent_tile};
 pub(crate) use disclosure_row::build as disclosure_row_with;
 pub use disclosure_row::{disclosure_row, Disclosure, DisclosureRow};
 pub use panel::{panel, Dock, PanelSpec};
+pub use sidebar_list::{sidebar_list, SidebarEntry};
 pub use split_view::split_view;
 pub use tab_bar::{tab_bar, TabSpec};
 

@@ -338,8 +338,8 @@ theme.
 #### Focus
 
 Keyboard focus is always visible: a ring in `interaction.focus`, at least 2 px wide.
-Never use a platform default ring. Text fields, pick lists and the
-[bare icon](#bare-icon-menu) draw their own ring. For
+Never use a platform default ring. Text fields, pick lists, the
+[bare icon](#bare-icon-menu) and the [sidebar list](#sidebar-list) draw their own ring. For
 other widgets, track focus yourself and use `style::focus_border` (inside the widget) or
 `widget::focus_frame`. The frame draws an outside ring when `stroke.ring_offset` is
 above zero, and reserves its space whether or not the control has focus.
@@ -843,6 +843,25 @@ does not fit is clipped, and never widens the row. The indent stops growing wher
 would squeeze the chevron: in a row 200 wide that is past depth 8. In a
 [split view](#split-view), take the row from the pane's theme
 (`PaneTheme::disclosure_row`).
+
+#### Sidebar list
+
+The list of pages at the side of a window (`widget::sidebar_list`). The sidebar is
+`surface.sunken` at `radius.inset`, `window_sidebar` wide and as tall as the window's
+content. An entry is a [list row](#lists-menus-and-grids), `list_row` tall, with an
+`icon_row` icon if it has one. A title that does not fit ends in `…`.
+
+The selected entry is the page that is open. The keyboard focus can be on another entry:
+the arrow keys, Home and End move it, and Enter or Space opens the page. The list is one
+stop for the Tab key.
+
+The [ring](#focus) goes round the entry and never touches its fill, because `focus` and
+`selection` can be the same color. The space between them is `stroke.ring_offset`, or
+`stroke.ring` where the offset is not above zero. That space and the ring's own are
+always reserved, and one ring fits between two entries.
+
+A long list scrolls, with the scrollbar beside the entries, and keeps the focused entry
+in view.
 
 #### Tab bar
 
