@@ -72,6 +72,30 @@ function:
 Settings and saved state that belong to a user are in the shared Midgard folders; see the
 [README](../README.md#shared-settings).
 
+## Shared settings tables
+
+These tables of `config.toml` belong to no single app. Their keys are in the
+[README](../README.md#shared-settings).
+
+| Table | What it holds |
+|---|---|
+| `[wallpaper]` | The wallpaper |
+| `[input]` | Keyboard, touchpad and mouse |
+| `[displays]` | Monitors: mode, scale, position, rotation, on or off |
+| `[layout]` | Space around windows, and column widths |
+| `[key-bindings]` | Key bindings |
+
+The last four are settings of the niri compositor. The session app writes them to two
+files in the folder of the user's niri config:
+
+| File | What it holds | Where the user includes it |
+|---|---|---|
+| `midgard-outputs.kdl` | `[displays]` | At the top of the niri config |
+| `midgard.kdl` | The other three, and the look of the theme | At the end of the niri config |
+
+niri uses the first block for a monitor, but the later value of every other setting. Apps
+take both names from `midgard_config::niri` (`OUTPUTS_FILE` and `MAIN_FILE`).
+
 ## Folders for pages and plugins
 
 The settings app (`io.nodetwo.Midgard.Settings`) shows pages that other packages add. It

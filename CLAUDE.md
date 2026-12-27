@@ -94,6 +94,11 @@ Crates in a virtual workspace, plus a directory example:
   them. The crate dev-depends on itself with all three features on, as `libmidgard` does
   with `live`.
 
+The tables that no single app owns are types in `midgard-config`, without a feature:
+`Wallpaper`, and `midgard_config::niri` (`src/niri.rs` and `src/niri/`) for the niri settings.
+The niri types leave a wrong value unset and list a warning with its full key, so that it
+does not cost the rest of its table. Names and ranges are niri's own.
+
 Names that apps use on D-Bus, as app-ids and in shared settings follow `docs/NAMING.md`
 (prefix `io.nodetwo.Midgard`, the function and never the codename).
 
