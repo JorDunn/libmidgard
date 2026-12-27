@@ -246,6 +246,11 @@ pub enum Icon {
     Terminal,
     /// Properties/details.
     Info,
+    /// A warning, such as in a [`banner`](crate::widget::banner).
+    TriangleAlert,
+    /// Something failed. Its eight corners tell it from [`Icon::Info`] and
+    /// [`Icon::TriangleAlert`] without color.
+    OctagonAlert,
     /// "Open with…" / open in an external app.
     ExternalLink,
     /// A completed/selected affordance (e.g. the active entry in a popover).
@@ -397,6 +402,8 @@ impl Icon {
             Icon::RotateCcw => include_bytes!("../assets/icons/rotate-ccw.svg"),
             Icon::Terminal => include_bytes!("../assets/icons/terminal.svg"),
             Icon::Info => include_bytes!("../assets/icons/info.svg"),
+            Icon::TriangleAlert => include_bytes!("../assets/icons/triangle-alert.svg"),
+            Icon::OctagonAlert => include_bytes!("../assets/icons/octagon-alert.svg"),
             Icon::ExternalLink => include_bytes!("../assets/icons/external-link.svg"),
             Icon::Check => include_bytes!("../assets/icons/check.svg"),
             Icon::Globe => include_bytes!("../assets/icons/globe.svg"),
@@ -1107,7 +1114,7 @@ mod tests {
 
     /// Every embedded icon, so the tests below can walk the whole asset set
     /// without a second hand-maintained list of bytes.
-    const ALL: [Icon; 126] = [
+    const ALL: [Icon; 128] = [
         Icon::Volume2,
         Icon::Volume1,
         Icon::Volume,
@@ -1186,6 +1193,8 @@ mod tests {
         Icon::RotateCcw,
         Icon::Terminal,
         Icon::Info,
+        Icon::TriangleAlert,
+        Icon::OctagonAlert,
         Icon::ExternalLink,
         Icon::Check,
         Icon::Globe,

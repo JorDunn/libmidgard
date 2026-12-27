@@ -39,6 +39,7 @@
 //! in the [`text`] submodule.
 
 mod agent;
+mod banner;
 mod color_picker;
 mod disclosure_row;
 mod focus;
@@ -54,7 +55,9 @@ mod testing;
 pub mod text;
 mod thumbnail;
 
+pub use crate::style::container::BannerStatus;
 pub use agent::{agent_badge, agent_tile};
+pub use banner::{banner, Banner};
 pub use color_picker::color_picker;
 pub(crate) use disclosure_row::build as disclosure_row_with;
 pub use disclosure_row::{disclosure_row, Disclosure, DisclosureRow};

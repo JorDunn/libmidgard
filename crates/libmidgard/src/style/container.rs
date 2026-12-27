@@ -191,6 +191,58 @@ pub fn icon_placeholder(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style
     move |_| filled(background, text, radius)
 }
 
+/// How things are, for a [`banner`] and [`crate::widget::banner()`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BannerStatus {
+    /// Something to know.
+    Info,
+    /// Something worked.
+    Success,
+    /// Something needs attention.
+    Warning,
+    /// Something failed.
+    Danger,
+}
+
+impl BannerStatus {
+    /// The status role of the ground.
+    pub(crate) fn color(self, t: &Theme, cx: Chrome) -> midgard_theme::Color {
+        let status = &t.ground(cx).status;
+        match self {
+            BannerStatus::Info => status.info,
+            BannerStatus::Success => status.success,
+            BannerStatus::Warning => status.warning,
+            BannerStatus::Danger => status.danger,
+        }
+    }
+}
+
+/// The ground of a message inside a page: `surface.raised` with
+/// `text.primary`, at `radius.inset`, outlined in the status color at
+/// `stroke.hairline`. No shadow: a banner is not an overlay. Use
+/// [`crate::widget::banner()`], which adds the status icon, so that the
+/// status does not show by color alone.
+pub fn banner(
+    t: &Theme,
+    cx: Chrome,
+    status: BannerStatus,
+) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let g = t.ground(cx);
+    let background = g.surface.raised.into_iced();
+    let text = g.text.primary.into_iced();
+    let border = Border {
+        color: status.color(t, cx).into_iced(),
+        width: t.geometry.stroke.hairline,
+        radius: t.geometry.radius.inset.into(),
+    };
+    move |_| Style {
+        text_color: Some(text),
+        background: Some(Background::Color(background)),
+        border,
+        ..Style::default()
+    }
+}
+
 /// An inset panel: [`tile`]'s exact recipe at `radius.inset` — the
 /// window-scale recessed panel (a sidebar's places column, a header or
 /// trash toolbar, a confirm strip).

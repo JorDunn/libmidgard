@@ -278,6 +278,7 @@ mod tests {
                 reusable(container::icon_placeholder(&t, cx));
                 reusable(container::inset(&t, cx));
                 reusable(container::card_urgent(&t, cx));
+                reusable(container::banner(&t, cx, container::BannerStatus::Info));
                 reusable(container::keycap(&t, cx));
                 reusable(container::badge(&t, cx));
                 reusable(container::dash(&t, cx, DashState::Focused));
