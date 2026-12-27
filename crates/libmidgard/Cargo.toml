@@ -1,6 +1,6 @@
 [package]
 name = "libmidgard"
-version = "2.5.0"
+version = "2.6.0"
 edition = "2021"
 license.workspace = true
 
@@ -23,7 +23,7 @@ name = "midgard"
 live = ["dep:zbus", "dep:inotify", "dep:tokio", "dep:futures-core", "iced/tokio"]
 
 [dependencies]
-midgard-theme = { path = "../midgard-theme", version = "2.5.0" }
+midgard-theme = { path = "../midgard-theme", version = "2.6.0" }
 iced = { workspace = true }
 # The next four are optional and belong to `live` only. The set is the one the
 # owner approved in the v2 spec (section 5.1). zbus drops its default async-io
@@ -70,7 +70,7 @@ zbus = { version = "5", default-features = false, features = ["tokio", "p2p"] }
 # Not a new crate either: a test checks that the watcher sees a save of
 # `theme.toml`. It needs a `version`, as every path dependency here does
 # (release-plz packages the workspace at the last tag).
-midgard-config = { path = "../midgard-config", version = "2.5.0", features = ["write"] }
+midgard-config = { path = "../midgard-config", version = "2.6.0", features = ["write"] }
 
 # Run the gallery's unit tests (`examples/gallery/main.rs` and
 # `appearance.rs`) in `cargo test`.
