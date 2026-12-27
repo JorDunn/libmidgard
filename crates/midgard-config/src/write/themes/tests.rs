@@ -384,6 +384,34 @@ fn a_link_to_a_themes_folder_that_is_not_there_yet_is_followed() {
     }
 }
 
+/// With `XDG_CONFIG_HOME` and `XDG_DATA_HOME` set to the same folder.
+#[test]
+fn a_data_folder_that_is_the_users_own_folder_is_not_in_the_way() {
+    let tmp = Tmp::new();
+    let env = midgard_theme::paths::Env {
+        xdg_config_home: Some(tmp.path("same").into()),
+        xdg_data_home: Some(tmp.path("same").into()),
+        ..env(&tmp)
+    };
+    let config = Config::from_env(&env);
+    config.create_theme("mine", "A", "index").save().unwrap();
+    config.edit_theme("mine").set("name", "B").save().unwrap();
+    let text = read(&tmp, "same/midgard/themes/mine.toml");
+    assert!(text.contains("name = \"B\""), "{text}");
+
+    // The other data folders still count, and the error names the one.
+    let share = tmp.path("share/midgard/themes");
+    fs::create_dir_all(&share).unwrap();
+    symlink(
+        tmp.path("same/midgard/themes/mine.toml"),
+        share.join("b.toml"),
+    )
+    .unwrap();
+    let error = config.edit_theme("mine").set("name", "C").save();
+    let message = error.unwrap_err().to_string();
+    assert!(message.contains(share.to_str().unwrap()), "{message}");
+}
+
 #[test]
 fn links_in_a_circle_are_an_error() {
     let tmp = Tmp::new();

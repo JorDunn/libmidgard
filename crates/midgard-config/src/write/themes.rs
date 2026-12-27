@@ -184,7 +184,9 @@ impl ThemeEdit<'_> {
     /// - [`NoUserFile`](ConfigError::NoUserFile), [`Read`](ConfigError::Read)
     ///   and [`Write`](ConfigError::Write), also when the save would change what
     ///   a data folder shows: when the file is a link that leads to or through
-    ///   one, or when a theme there is a link to this file.
+    ///   one, or when a theme there is a link to this file. The message names
+    ///   the data folder. One that is the user's own themes folder, because
+    ///   `XDG_CONFIG_HOME` and `XDG_DATA_HOME` are the same, does not count.
     ///
     /// Only this theme is checked. A change to a theme that others extend can
     /// stop those from loading, for example when a palette color that they use
@@ -402,11 +404,18 @@ impl Config {
     /// The file that `file` leads to, which may not exist yet. An error if
     /// replacing it could change a theme in a data folder: when it is in one,
     /// or is reached through one, or when a theme there is a link to it.
+    ///
+    /// With `XDG_CONFIG_HOME` and `XDG_DATA_HOME` set to the same folder, the
+    /// user's own folder is a data folder too. It is still the user's own.
     fn target(&self, file: &Path) -> io::Result<PathBuf> {
         let way = resolve(file)?;
-        // What cannot be read is no theme that an app shows.
+        let user = self.user_themes();
         let data = self.theme_dirs.iter().skip(1);
-        for folder in data.filter_map(|folder| resolve(folder).ok()) {
+        for path in data.filter(|path| Some(path.as_path()) != user) {
+            // What cannot be read is no theme that an app shows.
+            let Ok(folder) = resolve(path) else {
+                continue;
+            };
             let is_in_folder = |path: &PathBuf| path.starts_with(&folder.file);
             let themes = fs::read_dir(&folder.file).into_iter().flatten().flatten();
             let mut themes = themes.filter_map(|theme| resolve(&theme.path()).ok());
@@ -414,7 +423,10 @@ impl Config {
                 || is_in_folder(&way.file)
                 || themes.any(|theme| theme.file == way.file)
             {
-                let message = "it shares a file with a data folder, where themes are not changed";
+                let message = format!(
+                    "it shares a file with the data folder {}, where themes are not changed",
+                    path.display()
+                );
                 return Err(io::Error::new(ErrorKind::PermissionDenied, message));
             }
         }
