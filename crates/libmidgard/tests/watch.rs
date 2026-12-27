@@ -271,6 +271,39 @@ fn editing_the_active_user_theme_restyles_and_follows_the_selection() {
     expect_quiet(&rt, &mut events);
 }
 
+/// Saved with `midgard-config`, as the settings app does it.
+#[test]
+fn a_saved_user_theme_or_its_base_restyles() {
+    let _env = lock();
+    let tmp = Tmp::new("saved-theme");
+    let config = Config::in_dir(&tmp.0);
+    let classic = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../midgard-theme/themes/classic.toml"
+    ));
+    let base = classic.unwrap().replacen("\"classic\"", "\"base\"", 1);
+    tmp.write("themes/base.toml", &base);
+    let mine = config.create_theme("mine", "Mine", "base");
+    mine.save().unwrap();
+    tmp.write("theme.toml", "theme = \"mine\"\nmode = \"light\"\n");
+    let rt = runtime();
+    let mut events = watch(tmp.options(false));
+
+    let radius = "geometry.radius.control";
+    let edit = config.edit_theme("mine").set(radius, 5);
+    edit.save().unwrap();
+    let theme = expect_changed(&rt, &mut events);
+    assert_eq!(theme.geometry.radius.control, 5.0);
+    expect_quiet(&rt, &mut events);
+
+    let edit = config.edit_theme("base").set("geometry.radius.row", 7);
+    edit.save().unwrap();
+    let theme = expect_changed(&rt, &mut events);
+    assert_eq!(theme.geometry.radius.control, 5.0);
+    assert_eq!(theme.geometry.radius.row, 7.0);
+    expect_quiet(&rt, &mut events);
+}
+
 #[test]
 fn a_broken_selection_is_rejected_and_the_theme_kept() {
     let _env = lock();

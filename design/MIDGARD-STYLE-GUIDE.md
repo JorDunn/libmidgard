@@ -338,12 +338,16 @@ theme.
 #### Focus
 
 Keyboard focus is always visible: a ring in `interaction.focus`, at least 2 px wide.
-Never use a platform default ring. Text fields, pick lists, the
-[bare icon](#bare-icon-menu) and the [sidebar list](#sidebar-list) draw their own ring. For
-other widgets, track focus yourself and use `style::focus_border` (inside the widget) or
+Never use a platform default ring. Text fields, the [bare icon](#bare-icon-menu) and the
+[sidebar list](#sidebar-list) draw their own ring. A toggler, slider, pick list, segmented
+control or button takes no focus in iced: `widget::focus_stop` gives it one, with its keys
+and its ring. The ring that a pick list draws itself only marks its open menu. For other
+widgets, track focus yourself and use `style::focus_border` (inside the widget) or
 `widget::focus_frame`. The frame draws an outside ring when `stroke.ring_offset` is
 above zero, and reserves its space whether or not the control has focus. The sidebar list
-is the one exception: its ring is outside in every theme.
+is the one exception: its ring is outside in every theme. The close pill of a
+[window header](#window-header) and the clear button of the
+[search field](#text-fields) have their stop and ring built in.
 
 #### Touch
 
@@ -650,7 +654,7 @@ module's source, because "which of these costs me battery" is the question it an
 | Notification centre | Shell | Right side. Grouped, collapsible, do-not-disturb toggle, media footer |
 | Quick settings | Shell | Right side. Power profile selector, battery and Wi-Fi readouts, volume slider, media. Buttons follow [section 2](#2-state-rules) |
 | Lock | Shell | Wallpaper with clock, date and temperature centred, nothing else. A click shows avatar, name and password |
-| Greeter | Shell | The lock screen without temperature. User tiles below the field, with a "Not listed?" tile always present. Battery readout and power cluster top right: shutdown, reboot and suspend as [bare icons](#bare-icon-menu), two-step confirm. Session choices only when configured and more than one session is installed |
+| Greeter | Shell | The lock screen without temperature. User tiles below the field, with a "Not listed?" tile always present. Battery readout and power cluster top right: shutdown, reboot and suspend as [bare icons](#bare-icon-menu), two-step confirm, over the [top scrim](#scrims-over-the-wallpaper). Session choices only when configured and more than one session is installed |
 | Power menu | Shell | Centred. [Bare icons](#bare-icon-menu) |
 | Boot menu | Shell | Bare icons and text, the chosen entry as in the [bare-icon menu](#bare-icon-menu), a progress rule as the countdown. The wallpaper is optional, under the boot scrim |
 | Boot and shutdown splash | Shell | The mark and one indeterminate rule. Shutdown shows nothing in `active` |
@@ -682,6 +686,14 @@ set the alphas; these are the defaults. `container::scrim` paints one, and
 | Modal dialog backdrop | `Modal` | 0.62, with `scrim_blur_modal` |
 | Editor canvas dimming | `Canvas` | 0.55 |
 | Translucent panel over the wallpaper | `TranslucentPanel` | 0.60 |
+
+The lock scrims are set for the clock, not for icons. [Bare icons](#bare-icon-menu) at the
+top edge of the greeter therefore get a second scrim over the first, at rest and awake: a
+band across the top, at the `Boot` alpha behind the icons and fading to nothing below them.
+In the built-in themes it keeps `text.tertiary` and `interaction.accent_text` at 3:1 or more
+on any wallpaper. At rest, on a screen about 720 px high or more, it ends above the clock.
+On a lower screen the two overlap, which does the clock no harm. Use `widget::top_scrim`.
+The lock screen has nothing at its top edge and does not use it.
 
 The resting panel, popovers, launcher and dialogs are opaque. The translucent panel
 scrim is for overlay states only.
@@ -805,6 +817,11 @@ platform default ring. A form field is `text_input::rest`; a field on a scrim is
 `prompt_rejected` ring it in `status.danger`. The search field is `widget::search_field`.
 The caret takes the text color.
 
+The clear button of the search field is a bare `Icon::X` at the end, shown only while there
+is text. It is a stop for the Tab key after the field, and its [ring](#focus) is inside the
+field, outside or inside the button as the theme says. Where the ring is outside, the button
+is smaller by the ring and its offset. After a press the focus goes to the field.
+
 #### Lists, menus and grids
 
 A row is `radius.row`, transparent at rest, and `selection` with `on_selection` when
@@ -869,6 +886,40 @@ in view.
 
 The entries are for a pointer and the keyboard: `list_row` is under the
 [touch minimum](#touch).
+
+#### Settings row
+
+One setting on a page of settings: a label, an optional help line and one control
+(`widget::settings_row`). The row has no fill and no state of its own. It is at least
+`list_row_touch` tall, with the vertical padding of `PADDINGS.strip`.
+
+| Part | Recipe |
+|---|---|
+| Label | `BodyStrong`, `text.primary` |
+| Help line | `Secondary`, `text.secondary`, `gap_tight` under the label |
+| Control | At the end of the row, `island_gap` from the text |
+| Disabled | Label and help in `text.disabled`; the reason under them, `Secondary` in `text.secondary`; the control does not answer |
+
+Always give the reason in words. Also give the control its own disabled look where it has
+one. A slider, a pick list and a segmented control have none in `libmidgard` yet.
+
+The text wraps and the row grows. A control that fills the width, such as a slider or a
+text field, gets half of the row. Any other control keeps its width. Where that leaves
+the text less than a third of the row, the control goes under the text.
+
+Rows stack into a group (`widget::settings_group`): a section heading, `pill_gap`, then
+the rows with a `rule.hairline` divider between them.
+
+The row is no stop for the Tab key; its control is. A text field takes the focus itself,
+and the other controls take it from `widget::focus_stop`. Such a target is at least
+`hit_target_bar` tall. A lower control, such as a toggle or a slider, sits in the middle
+of its target with `gap_tight` at each end, and a press anywhere in the target counts.
+The [ring](#focus) is outside the target or inside it, as the theme says. Use a button at
+rest in a row: where the ring is inside and `focus` is the color of `active`, as in
+Classic, the ring does not show on an active button.
+
+A page of settings scrolls inside `widget::keep_focus_in_view`, which brings the row of
+the focused control into view.
 
 #### Tab bar
 
@@ -1044,6 +1095,146 @@ panel's own `surface.sunken`.
 `midgard::terminal_palette` returns the palette as iced colors, with the sixteen ANSI
 colors in one array: `normal` at 0 to 7 and `bright` at 8 to 15.
 
+#### Color picker
+
+A swatch button that opens a picker for a color (`widget::color_picker`). The button is a
+[button at rest](#buttons) with a square swatch, `pill_gap` from its top and bottom, and
+the color as text in `Code` type. The text always has the alpha, `#RRGGBBAA`. A theme
+editor stays usable by that text when the colors on screen have poor contrast.
+
+A translucent color lies over a checker of `surface.raised` and `rule.strong`. The colors
+in the swatch and in the picker are content, so they are not roles. All the rest is.
+
+The picker is a [popover](#popovers-1), `menu_width` wide with `popover_padding`,
+`gap_tight` from the button, and at least `island_gap` from the edges of the window,
+except beside a button that is partly out of it. It
+follows the [popover rules](#popovers): it opens downward, or upward where it only fits
+there, never covers its button, and scrolls where the window is too low. From the top it
+holds:
+
+| Part | Recipe |
+|---|---|
+| Area | Saturation across, value up. A square as wide as the popover's content, at `radius.tile` |
+| Hue and alpha strips | As high as a [slider handle](#toggle-checkbox-and-radio), in a target of `hit_target_bar` |
+| Hex field | A [form field](#text-fields) in `Code` type, `list_row` tall |
+
+The area and the strips have a `control.border` outline, at least a hairline. The mark at
+the chosen place has the size and shape of a slider handle. It is filled with the color and
+has a ring in `surface.raised` inside a line in `text.primary`, so that one of them shows
+on any color.
+
+A hex text that does not parse changes nothing. The field is rejected, and an `Info` icon
+in `status.danger` stands at its end, because a theme can have one color for the focus and
+for danger. While such a field has the focus, the [ring](#focus) goes round its danger ring.
+
+The button and each part are stops for the Tab key. Every part has clear space for the
+ring between its picture and the edge of its target. The arrow keys move by 1 %, Page Up
+and Page Down by 10 %, and Home and End go to the ends. Enter accepts. Escape closes and
+goes back to the color from before. Both return the focus to the button. A press outside
+and the Tab key past either end close the picker and keep the color.
+
+The popover moves with its button when the page scrolls. When no part of the button is in
+view any more, because the page scrolled or the window became smaller, the picker closes
+and keeps the last color. The focus is then nowhere, as after a press outside.
+
+#### Font picker
+
+A button that shows a font family and opens a list of the installed ones
+(`widget::font_picker`). The button is a [button at rest](#buttons) with the family's name
+and a `ChevronDown`, `pill_gap` apart. The name is at most `pill_max_width` wide and ends in
+`…` where it does not fit. A family that is not installed is still shown, after an `Info`
+icon and the words "Not installed:" in `Secondary` type. All of it is in
+`control.rest_text`, because a button takes no status color. While the app has no list yet,
+nothing is called missing.
+
+The list is a [popover](#popovers-1), `popover_width` wide with `popover_padding`. It has
+the same place, distances and ways to close as the [color picker](#color-picker). From the
+top it holds:
+
+| Part | Recipe |
+|---|---|
+| Search | The [search field](#text-fields) |
+| Rows | [List rows](#lists-menus-and-grids), `list_row_touch` tall, `gap_tight` under the field, each a name in `Body` type |
+| Current family | A `Check` icon at the end of its row, `icon_row` in the color of the row's text |
+| No rows | One line that says why, as in an empty list |
+
+The popover is as tall as the matches, or one row for the line that says why there are
+none, up to the space available. Then the rows scroll and the search field stays. The side
+of the button is chosen for the height of all the families, so a search never moves the
+popover to the other side. Over the button, its lower edge stays at the button. A new
+window size, or a page that scrolls, can change the side. Where there is no room for the
+search field and one row, the popover scrolls as a whole: to the field when the user types,
+and to the row when the highlight moves. With the button in the middle of a window under
+about 240 high there is not even room for all of the field: its ring is cut, and after the
+highlight has moved the field is out of view until the user types.
+
+The keyboard focus stays in the search field, with its [ring](#focus). The highlighted row
+is `selection`, as in a menu. It is the current family when the list opens, and the first
+match after typing. Up, Down, Page Up, Page Down and the pointer move it. Enter chooses it,
+or first brings it back when the wheel or a low window has put it partly or wholly out of
+view. Escape closes the list and changes nothing. Both return the focus to the button.
+
+Names are in the type of the theme, not each in its own font: a font of symbols would not
+be readable, and each preview would have to load a font.
+
+#### Thumbnail
+
+An image in a box of a given size (`widget::thumbnail`), such as a file's preview or the
+chosen wallpaper. The app decodes the image, off the thread that draws, for the box and the
+scale factor of the window.
+
+| Part | Recipe |
+|---|---|
+| Box | `surface.sunken` at `radius.tile`. The same size in every state |
+| Image | All of it, in its own proportions, in the middle. A larger one is made smaller; a smaller one is not enlarged |
+| See-through image | Over a checker of `fill.strong` on the box, in squares of `pill_gap` or larger, with none in the corners of the box |
+| Loading | An `Image` icon over the words "Loading…" |
+| Cannot be read | An `ImageOff` icon over the words "Can't read image" |
+
+The icons are `icon_menu` and the words `Secondary` type, both in `text.secondary` and
+`gap_tight` apart. The words wrap. A box with a side shorter than the smallest `grid_tile`
+of the [zoom steps](#zoom-steps) has the icon only; the two differ in shape. Nothing moves
+while the image loads.
+
+A tile in a file grid takes the `grid_tile` of its zoom step. A large preview has no size
+token yet.
+
+A thumbnail that can be pressed is a stop for the Tab key in every state, and Enter or Space
+presses it. It has a frame of `gap_tight` round the box: `fill.subtle` on hover and
+`fill.default` on press, because the image covers the box. The [ring](#focus) is outside the
+frame, or inside it, as the theme says, and never touches the image. A thumbnail that cannot
+be pressed takes no focus. There is no selected look.
+
+#### Banner
+
+A message inside a page, such as a save that failed (`widget::banner`). It has a status
+(information, success, warning or danger), a short text, and optionally one action button
+and a dismiss button. The app writes all the words.
+
+| Part | Recipe |
+|---|---|
+| Ground | `surface.raised`, `radius.inset`, `pill_gap` padding, no shadow |
+| Edge | The status color, `stroke.hairline` |
+| Mark | A Lucide icon in the status color, `icon_row`, `pill_gap` before the text |
+| Text | `Body`, `text.primary`; it wraps, a long word too |
+| Action | A button at rest (`button::rest`), at least `hit_target_touch` tall |
+| Dismiss | An X in `text.secondary` on a `button::bare`, `hit_target_touch` square |
+
+The status never shows by color alone: each has a shape of its own, information `info`,
+success `check`, warning `triangle-alert` and danger `octagon-alert`. The buttons take no
+status color.
+
+The action stands before the dismiss button. Where that leaves the text less than a third
+of the banner, the action goes under the text.
+
+Each button is a stop for the Tab key (`widget::focus_stop`); the banner itself is none.
+A banner does not move when it appears or leaves. After a dismiss nothing has the focus:
+the app gives it to the field that the message was about, if there is one. The app also
+keeps the banner's place in the view.
+
+In the built-in themes the text on the ground is from 15.6:1 to 21:1, and each status
+color on it is at least 4.7:1, in both modes and contexts.
+
 #### Segmented controls, sliders and progress
 
 A segmented control is a `fill.track` track; the chosen segment is `selection` and the
@@ -1149,6 +1340,12 @@ are `icon_bar`, at the theme's `stroke.icon`.
 - **There is no minimise and no taskbar.** Do not add a minimise button. The closest
   thing is "Send to workspace", which belongs in the window menu. A Midgard header has a
   close button only; a double click maximises.
+
+##### Window header
+
+The close button is a bare `Icon::X` pill, 18 from the window's end. It is a stop for the
+Tab key, with the [ring](#focus) round its target, inside the header. The target is
+`hit_target_bar` tall, with the ring's space in it.
 
 #### The braid
 
@@ -1518,7 +1715,7 @@ behind text and not a label fill.
 - Icons are drawn at `stroke.icon` 2.75, at every icon size except
   [the mark](#the-mark) in the bar. The unit is that of the icon's 24 by 24 view box, not
   px: see [Icons](#icons).
-- Keyboard focus is a 2 px terracotta ring inside the control. In the
+- Keyboard focus is a 2 px terracotta ring inside the control's target. In the
   [sidebar list](#sidebar-list) only, the ring is outside the entry.
 - Section labels are upper case (`label_case = "upper"`) and there is no section mark.
 - Notification popups live 6.35 s in all: 350 ms in, 5 s at rest, 1 s out.
@@ -1738,3 +1935,4 @@ black draws only its dividers.
 | 2026-12-25 | [The mark](#the-mark) in the bar is 24 px with a heavy line, in place of 16 px with the theme's icon line, for every built-in mark. The other bar icons do not change. The maintainer approved the change; the size and line are the mockup's values |
 | 2026-12-25 | No text size in a theme is above 200 px, the clock included. A theme with a larger one is refused when it loads. The maintainer chose the limit |
 | 2026-12-26 | The [sidebar list](#sidebar-list) draws its focus ring outside the entry in every theme, Classic included, where a negative `stroke.ring_offset` otherwise draws it inside. `focus` and `selection` are the same color there, so a ring inside the selected entry would not show. The maintainer approved the exception, for this component only |
+| 2026-12-26 | The greeter's power icons sit on a [top scrim](#scrims-over-the-wallpaper), at the existing `Boot` alpha, so they clear 3:1 on any wallpaper. The lock scrims and the icon colors do not change. Set from measured contrast |

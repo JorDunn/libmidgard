@@ -39,20 +39,38 @@
 //! in the [`text`] submodule.
 
 mod agent;
+mod banner;
+mod clearable;
+mod color_picker;
 mod disclosure_row;
+mod focus;
+mod font_picker;
 mod panel;
+mod picker;
+mod settings_row;
 mod sidebar_list;
 mod split_view;
 mod tab_bar;
+#[cfg(test)]
+pub(crate) mod testing;
 pub mod text;
+mod thumbnail;
 
+pub use crate::style::container::BannerStatus;
 pub use agent::{agent_badge, agent_tile};
+pub use banner::{banner, Banner};
+pub use color_picker::color_picker;
 pub(crate) use disclosure_row::build as disclosure_row_with;
 pub use disclosure_row::{disclosure_row, Disclosure, DisclosureRow};
+pub(crate) use focus::button_stop;
+pub use focus::{focus_stop, keep_focus_in_view};
+pub use font_picker::font_picker;
 pub use panel::{panel, Dock, PanelSpec};
+pub use settings_row::{settings_group, settings_row, SettingsRow};
 pub use sidebar_list::{sidebar_list, SidebarEntry};
 pub use split_view::split_view;
 pub use tab_bar::{tab_bar, TabSpec};
+pub use thumbnail::{thumbnail, Thumbnail, ThumbnailError, ThumbnailImage};
 
 use std::borrow::Cow;
 
@@ -982,6 +1000,8 @@ fn bare_icon_caption(t: &Theme, label: &str) -> String {
 /// surface" means no pill, no fill, ever; the glyph and its label carry the
 /// whole hover signal. These menus live on the shell (style guide §7), so
 /// callers pass [`Chrome::Shell`].
+///
+/// Items at the top edge of a wallpaper need [`top_scrim`] behind them.
 pub fn bare_icon_item<'a, M: Clone + 'a>(
     t: &Theme,
     cx: Chrome,
@@ -1041,6 +1061,25 @@ pub fn bare_icon_item<'a, M: Clone + 'a>(
     } else {
         target.into()
     }
+}
+
+/// The band that keeps [`bare_icon_item`]s readable at the top edge of a
+/// wallpaper: the greeter's power cluster. The lock scrims are set for the
+/// clock, which is large and in `text.primary`; an icon in `text.tertiary`
+/// needs more behind it.
+///
+/// Lay it over the [`style::container::scrim`] and under the content, at the
+/// top of the stack, in every state. It fills the width. Its upper half is
+/// solid and holds one row of items, `sizes.popover_padding` from the screen
+/// edge. The lower half fades out, so the band has no hard edge. The style
+/// is [`style::container::top_scrim`].
+pub fn top_scrim<'a, M: 'a>(t: &Theme, cx: Chrome) -> Element<'a, M> {
+    let item = t.sizes.bare_icon_target + 2.0 * style::container::focus_frame_padding(t);
+    container(Space::new())
+        .width(Fill)
+        .height(2.0 * (t.sizes.popover_padding + item))
+        .style(style::container::top_scrim(t, cx))
+        .into()
 }
 
 // ---------------------------------------------------------------------------
@@ -1219,12 +1258,16 @@ where
 ///
 /// **The clear button captures its own press.** It sits above the input in
 /// the stack, and `stack` offers events top-down and stops at the first
-/// widget that captures one; a pressed `button` captures, so the click never
-/// reaches the input underneath (and the input does not report hover or take
-/// focus while the pointer is on the clear button). `on_clear` fires; the
-/// consumer should empty `value` and, to keep typing, return
-/// `iced::widget::operation::focus(id)` as a `Task`. That is what `id` is
-/// for: it is set on the inner `text_input`.
+/// widget that captures one, so the click never reaches the input underneath.
+/// The button sends `on_clear`, and **the focus goes to the field**, with the
+/// pointer, a finger and the keyboard. The app only empties `value`.
+///
+/// **Keyboard.** While the clear button shows, it is a stop for the Tab key
+/// after the field, and Enter or Space presses it. It shows the ring of
+/// `interaction.focus` inside the field. A key held down clears once, and
+/// types nothing into the field. iced leaves the Tab key to the app: answer
+/// it with `iced::widget::operation::focus_next()`, and Shift+Tab with
+/// `focus_previous()`.
 ///
 /// `id` is `iced::widget::Id` — iced 0.14 has no `text_input::Id`. `on_input`
 /// carries a `'a` bound because the widget stores it.
@@ -1327,6 +1370,13 @@ fn search_field_inner<'a, M: Clone + 'a>(
     // The clear button is a circle inset by the ring so its hover fill
     // never paints over the focus ring.
     let clear_size = height - 2.0 * ring;
+    // Its own focus ring needs space round it where the theme draws rings
+    // outside, and that space must be in the field. It must also leave the
+    // button as large as its glyph, however far out the theme wants the ring.
+    let spare = ((height - icon_size) / 2.0).max(0.0);
+    let reserved = style::container::focus_frame_padding(t).min(spare);
+    let inset = (ring - reserved).max(0.0).min(spare - reserved);
+    let button_size = height - 2.0 * (inset + reserved);
     let clear = on_clear.filter(|_| enabled && !value.is_empty());
     let right = if clear.is_some() {
         ring + clear_size + t.sizes.pill_gap
@@ -1347,7 +1397,7 @@ fn search_field_inner<'a, M: Clone + 'a>(
         .width(Fill)
         .style(style::text_input::search(t, cx));
     if let Some(on_input) = on_input {
-        input = input.on_input(on_input);
+        input = input.on_input(move |value| Some(on_input(value)));
     }
     if let Some(id) = id {
         input = input.id(id);
@@ -1366,22 +1416,24 @@ fn search_field_inner<'a, M: Clone + 'a>(
         .align_y(Center);
 
     let mut layers = stack![input, glyph_layer].height(height);
-    if let Some(on_clear) = clear {
-        let button_padding = (clear_size - icon_size) / 2.0;
-        let clear_button = button(centered(icon(t, Icon::X, icon_size, tint)))
-            .height(Fill)
-            .padding([0.0, button_padding])
+    if clear.is_some() {
+        // In the layers, `None` is the press of the clear button.
+        let glyph = centered(icon(t, Icon::X, icon_size, tint)).width(Fill);
+        let clear_button = button(glyph.align_x(Center))
+            .width(button_size)
+            .height(button_size)
+            .padding(0)
             .style(style::button::bare(t, cx))
-            .on_press(on_clear);
+            .on_press(None);
         layers = layers.push(
-            container(clear_button)
-                .padding(ring)
+            container(button_stop(t, cx, clear_button, None, reserved, 0.0))
+                .padding(inset)
                 .width(Fill)
                 .height(Fill)
                 .align_x(iced::alignment::Horizontal::Right),
         );
     }
-    layers.into()
+    clearable::clearable(layers, clear)
 }
 
 // ---------------------------------------------------------------------------
@@ -2388,6 +2440,113 @@ mod tests {
             }
             assert_eq!(pixel(&t, false, middle, 0), GROUND);
             assert_eq!(pixel(&t, false, middle, frame), GROUND);
+        }
+    }
+
+    // -- icons over a wallpaper ---------------------------------------------
+
+    const WALLPAPER: iced::Size = iced::Size::new(800.0, 600.0);
+
+    /// Draws a wallpaper that is `left` on one half and `right` on the
+    /// other, under a lock scrim and, with `band`, under [`top_scrim`].
+    fn draw_wallpaper(
+        t: &Theme,
+        kind: style::container::ScrimKind,
+        (left, right): (iced::Color, iced::Color),
+        band: bool,
+    ) -> Vec<u8> {
+        let half = |color: iced::Color| {
+            container(Space::new())
+                .width(Fill)
+                .height(Fill)
+                .style(move |_| container::Style::from(color))
+        };
+        let mut layers = iced::widget::stack![
+            iced::widget::row![half(left), half(right)],
+            container(Space::new())
+                .width(Fill)
+                .height(Fill)
+                .style(style::container::scrim(t, Chrome::Shell, kind)),
+        ];
+        if band {
+            layers = layers.push(top_scrim(t, Chrome::Shell));
+        }
+        let mut screen: Element<'_, ()> = layers.into();
+        let mut renderer = headless();
+        let (tree, node) = lay_out(&mut screen, &renderer);
+        assert_eq!(node.size(), WALLPAPER);
+        screen.as_widget().draw(
+            &tree,
+            &mut renderer,
+            &iced::Theme::Dark,
+            &renderer::Style {
+                text_color: iced::Color::WHITE,
+            },
+            Layout::new(&node),
+            mouse::Cursor::Unavailable,
+            &iced::Rectangle::with_size(WALLPAPER),
+        );
+        renderer.screenshot(iced::Size::new(800, 600), 1.0, iced::Color::BLACK)
+    }
+
+    fn at(rgba: &[u8], x: usize, y: usize) -> midgard_theme::Color {
+        let i = (y * WALLPAPER.width as usize + x) * 4;
+        midgard_theme::Color::rgb(rgba[i], rgba[i + 1], rgba[i + 2])
+    }
+
+    fn contrast(fg: midgard_theme::Color, bg: midgard_theme::Color) -> f64 {
+        let (a, b) = (fg.over(bg).relative_luminance(), bg.relative_luminance());
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn bare_icons_on_the_top_scrim_clear_three_to_one_on_any_wallpaper() {
+        use iced::Color;
+        use style::container::ScrimKind::{LockAwake, LockRest};
+        for t in themes() {
+            let g = t.ground(Chrome::Shell);
+            let first = t.sizes.popover_padding as usize;
+            let item = t.sizes.bare_icon_target + 2.0 * style::container::focus_frame_padding(&t);
+            let last = first + item as usize - 1;
+            for kind in [LockRest, LockAwake] {
+                for wallpaper in [
+                    (Color::WHITE, Color::WHITE),
+                    (Color::BLACK, Color::BLACK),
+                    (Color::WHITE, Color::BLACK),
+                ] {
+                    let drawn = draw_wallpaper(&t, kind, wallpaper, true);
+                    for (x, y) in [(200, first), (200, last), (600, first), (600, last)] {
+                        let under = at(&drawn, x, y);
+                        for (role, tint) in [
+                            ("text.tertiary", g.text.tertiary),
+                            ("interaction.accent_text", g.interaction.accent_text),
+                        ] {
+                            let ratio = contrast(tint, under);
+                            assert!(
+                                ratio >= 3.0,
+                                "{role} is {ratio:.2}:1 on {under:?}, {kind:?}, {wallpaper:?}, \
+                                 at {x},{y}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_top_scrim_changes_nothing_below_its_band() {
+        use style::container::ScrimKind::{LockAwake, LockRest};
+        let wallpaper = (iced::Color::WHITE, iced::Color::BLACK);
+        for t in themes() {
+            let item = t.sizes.bare_icon_target + 2.0 * style::container::focus_frame_padding(&t);
+            let end = 2 * (t.sizes.popover_padding + item) as usize;
+            for kind in [LockRest, LockAwake] {
+                let with = draw_wallpaper(&t, kind, wallpaper, true);
+                let without = draw_wallpaper(&t, kind, wallpaper, false);
+                let below = end * WALLPAPER.width as usize * 4;
+                assert!(with[below..] == without[below..], "{kind:?}");
+            }
         }
     }
 }

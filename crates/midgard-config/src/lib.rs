@@ -57,8 +57,9 @@
 //!
 //! # Shared tables
 //!
-//! One table belongs to no single app: `[wallpaper]`, which every app reads
-//! into [`Wallpaper`].
+//! Some tables belong to no single app. Every app reads `[wallpaper]` into
+//! [`Wallpaper`]. The settings of the niri compositor that Midgard can change
+//! are in four tables, whose types are in [`niri`].
 //!
 //! # Errors never stop an app
 //!
@@ -77,7 +78,8 @@
 //! With the `write` feature, `Config::edit` sets and removes single keys in the
 //! user's file and leaves the rest of it as it is. `Config::save_selection`
 //! saves the theme, the mode and the motion setting to `theme.toml`, the file
-//! next to `config.toml`, in the same way.
+//! next to `config.toml`, in the same way. `Config::create_theme` and
+//! `Config::edit_theme` save the user's own themes.
 //!
 //! # History and other state
 //!
@@ -88,6 +90,7 @@
 
 mod config;
 mod error;
+pub mod niri;
 #[cfg(feature = "state")]
 pub mod state;
 #[cfg(test)]
@@ -104,4 +107,4 @@ pub use wallpaper::Wallpaper;
 #[cfg(feature = "watch")]
 pub use watch::{Event, Watcher};
 #[cfg(feature = "write")]
-pub use write::{Edit, Saved};
+pub use write::{Edit, Saved, SavedTheme, ThemeEdit};

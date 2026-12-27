@@ -331,7 +331,7 @@ fn photo(t: &Theme, handle: &Handle, size: f32) -> Photo {
 /// The renderer is told apart by [`Headless::name`], which every iced
 /// renderer implements, and which iced's fallback renderer answers for the
 /// backend in use.
-struct Photo(Image<Handle>);
+pub(crate) struct Photo(pub(crate) Image<Handle>);
 
 impl<Message, Theme, Renderer> Widget<Message, Theme, Renderer> for Photo
 where

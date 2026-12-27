@@ -89,10 +89,17 @@ Crates in a virtual workspace, plus a directory example:
   tables. The off-by-default `write` feature adds `Config::edit` (`src/write.rs` and
   `src/write/`), which sets and removes keys in the user's `config.toml` and keeps every
   other byte, and `Config::save_selection`, which saves the theme, mode and motion setting
-  to `theme.toml`. `src/write/text.rs` (the edit) and `src/write/replace.rs` (links, lock
-  and one-step replace) know nothing of either file, so that other files can be saved with
+  to `theme.toml`. `Config::create_theme` and `Config::edit_theme` (`src/write/themes.rs`)
+  save the user's own theme files in `<config>/themes`, and only with changes that the
+  loader accepts. `src/write/text.rs` (the edit) and `src/write/replace.rs` (links, lock
+  and one-step replace) know nothing of these files, so that other files can be saved with
   them. The crate dev-depends on itself with all three features on, as `libmidgard` does
   with `live`.
+
+The tables that no single app owns are types in `midgard-config`, without a feature:
+`Wallpaper`, and `midgard_config::niri` (`src/niri.rs` and `src/niri/`) for the niri settings.
+The niri types leave a wrong value unset and list a warning with its full key, so that it
+does not cost the rest of its table. Names and ranges are niri's own.
 
 Names that apps use on D-Bus, as app-ids and in shared settings follow `docs/NAMING.md`
 (prefix `io.nodetwo.Midgard`, the function and never the codename).

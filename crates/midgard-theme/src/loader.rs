@@ -104,6 +104,7 @@ fn effective_mode(sel: &Selection, sys: &SystemAppearance, file: &ThemeFile) -> 
 mod tests {
     use super::*;
     use crate::paths::Env;
+    use crate::ThemeSource;
     use std::path::{Path, PathBuf};
 
     /// A unique temp directory, removed on drop.
@@ -283,6 +284,19 @@ mod tests {
                 .unwrap()
                 .families
         );
+    }
+
+    #[test]
+    fn a_theme_without_a_file_finds_its_parent_in_the_catalog() {
+        let tmp = Tmp::new("source");
+        let catalog = Catalog::discover_in(&env(&tmp));
+        let load = |text: &str| catalog.load_source(&ThemeSource::from_toml_str(text).unwrap());
+        assert_eq!(load(&child("new", "New")).unwrap().name, "New");
+        assert!(!catalog.contains("new"));
+        assert!(matches!(
+            load("schema = 2\nid = \"new\"\nextends = \"missing\"\n"),
+            Err(ThemeError::ExtendsNotFound { .. })
+        ));
     }
 
     #[test]

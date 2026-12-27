@@ -191,6 +191,58 @@ pub fn icon_placeholder(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style
     move |_| filled(background, text, radius)
 }
 
+/// How things are, for a [`banner`] and [`crate::widget::banner()`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BannerStatus {
+    /// Something to know.
+    Info,
+    /// Something worked.
+    Success,
+    /// Something needs attention.
+    Warning,
+    /// Something failed.
+    Danger,
+}
+
+impl BannerStatus {
+    /// The status role of the ground.
+    pub(crate) fn color(self, t: &Theme, cx: Chrome) -> midgard_theme::Color {
+        let status = &t.ground(cx).status;
+        match self {
+            BannerStatus::Info => status.info,
+            BannerStatus::Success => status.success,
+            BannerStatus::Warning => status.warning,
+            BannerStatus::Danger => status.danger,
+        }
+    }
+}
+
+/// The ground of a message inside a page: `surface.raised` with
+/// `text.primary`, at `radius.inset`, outlined in the status color at
+/// `stroke.hairline`. No shadow: a banner is not an overlay. Use
+/// [`crate::widget::banner()`], which adds the status icon, so that the
+/// status does not show by color alone.
+pub fn banner(
+    t: &Theme,
+    cx: Chrome,
+    status: BannerStatus,
+) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let g = t.ground(cx);
+    let background = g.surface.raised.into_iced();
+    let text = g.text.primary.into_iced();
+    let border = Border {
+        color: status.color(t, cx).into_iced(),
+        width: t.geometry.stroke.hairline,
+        radius: t.geometry.radius.inset.into(),
+    };
+    move |_| Style {
+        text_color: Some(text),
+        background: Some(Background::Color(background)),
+        border,
+        ..Style::default()
+    }
+}
+
 /// An inset panel: [`tile`]'s exact recipe at `radius.inset` — the
 /// window-scale recessed panel (a sidebar's places column, a header or
 /// trash toolbar, a confirm strip).
@@ -538,7 +590,7 @@ pub enum ScrimKind {
     /// The lock/greeter after waking (`scrim.lock_awake`, flat).
     LockAwake,
     /// The lock/greeter at rest (`scrim.lock_rest`) — the one *gradient*
-    /// scrim, three stops at 0, 0.34 and 1.
+    /// among these kinds, three stops at 0, 0.34 and 1.
     LockRest,
     /// Behind the launcher (`scrim.launcher`).
     Launcher,
@@ -560,8 +612,9 @@ pub enum ScrimKind {
 /// the ground's `text.primary` for anything sitting on it. Shell scrims
 /// pass [`Chrome::Shell`].
 ///
-/// [`ScrimKind::LockRest`] is the one gradient: its CSS-convention angle
-/// maps straight onto iced's radians (see [`crate::convert::GradientExt`]).
+/// [`ScrimKind::LockRest`] is the one gradient [`ScrimKind`]: its
+/// CSS-convention angle maps straight onto iced's radians (see
+/// [`crate::convert::GradientExt`]).
 pub fn scrim(t: &Theme, cx: Chrome, kind: ScrimKind) -> impl Fn(&iced::Theme) -> Style + Clone {
     let g = t.ground(cx);
     let s = g.scrim;
@@ -581,6 +634,29 @@ pub fn scrim(t: &Theme, cx: Chrome, kind: ScrimKind) -> impl Fn(&iced::Theme) ->
     move |_| Style {
         text_color: Some(text),
         background: Some(background),
+        border: super::border_none(0.0),
+        ..Style::default()
+    }
+}
+
+/// The band behind bare icons at the top edge of a wallpaper, laid over
+/// [`ScrimKind::LockRest`] or [`ScrimKind::LockAwake`]: `scrim.boot` from the
+/// top to the middle, then a fade to nothing at the bottom.
+///
+/// `scrim.boot` is the lightest scrim role that gives `text.tertiary` 3:1
+/// over both, on any wallpaper, in the built-in themes.
+/// [`crate::widget::top_scrim`] gives the band its height.
+pub fn top_scrim(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let g = t.ground(cx);
+    let text = g.text.primary.into_iced();
+    let solid = g.scrim.boot;
+    let fade = iced::gradient::Linear::new(iced::Degrees(180.0))
+        .add_stop(0.0, solid.into_iced())
+        .add_stop(0.5, solid.into_iced())
+        .add_stop(1.0, solid.with_alpha(0).into_iced());
+    move |_| Style {
+        text_color: Some(text),
+        background: Some(Background::Gradient(iced::Gradient::Linear(fade))),
         border: super::border_none(0.0),
         ..Style::default()
     }
