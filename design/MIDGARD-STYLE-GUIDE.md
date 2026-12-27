@@ -691,8 +691,9 @@ The lock scrims are set for the clock, not for icons. [Bare icons](#bare-icon-me
 top edge of the greeter therefore get a second scrim over the first, at rest and awake: a
 band across the top, at the `Boot` alpha behind the icons and fading to nothing below them.
 In the built-in themes it keeps `text.tertiary` and `interaction.accent_text` at 3:1 or more
-on any wallpaper. At rest it ends above the clock. Use `widget::top_scrim`. The lock screen has
-nothing at its top edge and does not use it.
+on any wallpaper. At rest, on a screen about 720 px high or more, it ends above the clock. On
+a lower screen the two overlap, which does the clock no harm. Use `widget::top_scrim`. The
+lock screen has nothing at its top edge and does not use it.
 
 The resting panel, popovers, launcher and dialogs are opaque. The translucent panel
 scrim is for overlay states only.
