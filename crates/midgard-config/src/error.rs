@@ -2,7 +2,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-/// Why settings could not be read or followed.
+/// Why settings could not be read, followed or saved.
 ///
 /// The message names the file and, for a mistake in it, the line:
 /// `/home/ada/.config/midgard/config.toml:12: invalid type: ...`.
@@ -51,4 +51,32 @@ pub enum ConfigError {
         /// What the system said.
         source: Arc<io::Error>,
     },
+    /// The file cannot be saved, and is as it was. Only the `write` feature
+    /// reports this and the ones below.
+    #[error("cannot save {}: {source}", path.display())]
+    #[non_exhaustive]
+    Write {
+        /// The user's file.
+        path: PathBuf,
+        /// What the system said.
+        source: Arc<io::Error>,
+    },
+    /// One of the changes cannot be made, so none was. The file is as it was.
+    #[error("{}: cannot change {key} in [{table}]: {message}", path.display())]
+    #[non_exhaustive]
+    Change {
+        /// The user's file.
+        path: PathBuf,
+        /// The app's table.
+        table: String,
+        /// The key, as the app gave it.
+        key: String,
+        /// What is wrong.
+        message: String,
+    },
+    /// There is no user file to save to. This is always so for
+    /// [`Config::system`](crate::Config::system), and for the others when the
+    /// environment names no config folder and no home.
+    #[error("these settings have no user file to save to")]
+    NoUserFile,
 }

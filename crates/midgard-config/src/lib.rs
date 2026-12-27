@@ -72,6 +72,11 @@
 //! With the `watch` feature, `Config::watch` tells a running app when its
 //! table changes.
 //!
+//! # Saving
+//!
+//! With the `write` feature, `Config::edit` sets and removes single keys in the
+//! user's file and leaves the rest of it as it is.
+//!
 //! # History and other state
 //!
 //! With the `state` feature, `midgard_config::state` opens a SQLite database
@@ -88,9 +93,13 @@ mod testing;
 mod wallpaper;
 #[cfg(feature = "watch")]
 mod watch;
+#[cfg(feature = "write")]
+mod write;
 
 pub use config::{Config, Loaded};
 pub use error::ConfigError;
 pub use wallpaper::Wallpaper;
 #[cfg(feature = "watch")]
 pub use watch::{Event, Watcher};
+#[cfg(feature = "write")]
+pub use write::{Edit, Saved};
