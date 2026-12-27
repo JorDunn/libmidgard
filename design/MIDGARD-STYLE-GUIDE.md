@@ -339,8 +339,10 @@ theme.
 
 Keyboard focus is always visible: a ring in `interaction.focus`, at least 2 px wide.
 Never use a platform default ring. Text fields, pick lists, the
-[bare icon](#bare-icon-menu) and the [sidebar list](#sidebar-list) draw their own ring. For
-other widgets, track focus yourself and use `style::focus_border` (inside the widget) or
+[bare icon](#bare-icon-menu) and the [sidebar list](#sidebar-list) draw their own ring. A
+toggler, slider, pick list, segmented control or button takes no focus in iced:
+`widget::focus_stop` gives it one, with its keys and its ring. For other widgets, track
+focus yourself and use `style::focus_border` (inside the widget) or
 `widget::focus_frame`. The frame draws an outside ring when `stroke.ring_offset` is
 above zero, and reserves its space whether or not the control has focus. The sidebar list
 is the one exception: its ring is outside in every theme.
@@ -876,6 +878,40 @@ in view.
 
 The entries are for a pointer and the keyboard: `list_row` is under the
 [touch minimum](#touch).
+
+#### Settings row
+
+One setting on a page of settings: a label, an optional help line and one control
+(`widget::settings_row`). The row has no fill and no state of its own. It is at least
+`list_row_touch` tall, with the vertical padding of `PADDINGS.strip`.
+
+| Part | Recipe |
+|---|---|
+| Label | `BodyStrong`, `text.primary` |
+| Help line | `Secondary`, `text.secondary`, `gap_tight` under the label |
+| Control | At the end of the row, `island_gap` from the text |
+| Disabled | Label and help in `text.disabled`; the reason under them, `Secondary` in `text.secondary`; the control does not answer |
+
+Always give the reason in words. Also give the control its own disabled look where it has
+one. A slider, a pick list and a segmented control have none in `libmidgard` yet.
+
+The text wraps and the row grows. A control that fills the width, such as a slider or a
+text field, gets half of the row. Any other control keeps its width. Where that leaves
+the text less than a third of the row, the control goes under the text.
+
+Rows stack into a group (`widget::settings_group`): a section heading, `pill_gap`, then
+the rows with a `rule.hairline` divider between them.
+
+The row is no stop for the Tab key; its control is. A text field takes the focus itself,
+and the other controls take it from `widget::focus_stop`. Such a target is at least
+`hit_target_bar` tall. A lower control, such as a toggle or a slider, sits in the middle
+of its target with `gap_tight` at each end, and a press anywhere in the target counts.
+The [ring](#focus) is outside the target or inside it, as the theme says. Use a button at
+rest in a row: where the ring is inside and `focus` is the color of `active`, as in
+Classic, the ring does not show on an active button.
+
+A page of settings scrolls inside `widget::keep_focus_in_view`, which brings the row of
+the focused control into view.
 
 #### Tab bar
 

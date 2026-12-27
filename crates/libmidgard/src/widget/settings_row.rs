@@ -1,0 +1,617 @@
+//! A row of a settings page, [`settings_row`], and a group of them,
+//! [`settings_group`].
+
+use std::borrow::Cow;
+
+use iced::advanced::widget::operation::focusable;
+use iced::advanced::widget::{Operation, Tree};
+use iced::advanced::{layout, mouse, overlay, renderer, Clipboard, Layout, Shell, Widget};
+use iced::widget::text::Wrapping;
+use iced::widget::{column, Column};
+use iced::{touch, window, Element, Event, Fill, Length, Point, Rectangle, Shrink, Size, Vector};
+use midgard_theme::{Chrome, Theme, TypeRole, PADDINGS};
+
+use super::focus::RowMark;
+use super::text::{self, TextTier};
+use super::{hairline, section_heading};
+use crate::convert::ColorExt;
+
+/// The words of a [`settings_row`].
+#[derive(Debug, Clone, Default)]
+pub struct SettingsRow<'a> {
+    /// The name of the setting.
+    pub label: Cow<'a, str>,
+    /// What the setting does, under the label.
+    pub help: Option<Cow<'a, str>>,
+    /// Why the setting cannot be changed now. With a reason, the row is
+    /// disabled.
+    pub disabled: Option<Cow<'a, str>>,
+}
+
+/// One setting: its label and an optional help line at the start, and the
+/// control that changes it at the end.
+///
+/// `control` is any element. The row keeps no state and takes no keyboard
+/// focus: the Tab key goes from control to control, in the order of the rows,
+/// and each control has its own keys and focus ring. iced gives the focus to
+/// text fields only, so wrap any other control in
+/// [`focus_stop`](super::focus_stop). Put the page in
+/// [`keep_focus_in_view`](super::keep_focus_in_view), and it scrolls to the
+/// focused control.
+///
+/// **Size.** The row takes the width that it is given and is at least
+/// `sizes.list_row_touch` tall. The label is `BodyStrong` in `text.primary`,
+/// the help `Secondary` in `text.secondary`. Both wrap, and the row grows. A
+/// control that fills the width, such as a slider or a text field, gets half of
+/// the row. Any other control keeps its own width, and the text gets the rest.
+/// Where that is less than a third of the row, the control goes under the text
+/// instead, so it never leaves the window.
+///
+/// **Disabled.** With a reason in [`SettingsRow::disabled`], the label and the
+/// help are `text.disabled`, and the reason stands under them in
+/// `text.secondary`. The control then gets no pointer, key or focus. The row
+/// cannot dim it, so also give the control its own disabled look where iced has
+/// one: a toggler without `on_toggle`, a button without `on_press`, a text field
+/// without `on_input`. A slider, a pick list and a segmented row have none, and
+/// keep their usual look.
+///
+/// ```no_run
+/// use midgard::widget::{self, SettingsRow};
+/// use midgard::{Chrome, Theme};
+///
+/// #[derive(Clone)]
+/// enum Message {
+///     Reset,
+/// }
+///
+/// let (t, cx) = (Theme::default(), Chrome::Window);
+/// let reset = widget::pill_button(&t, cx, "Reset", Some(Message::Reset), false);
+/// let row = widget::settings_row(
+///     &t,
+///     cx,
+///     SettingsRow {
+///         label: "Window layout".into(),
+///         help: Some("Puts every window back where it was".into()),
+///         ..SettingsRow::default()
+///     },
+///     reset,
+/// );
+/// let _group = widget::settings_group(&t, cx, "Windows", [row]);
+/// ```
+pub fn settings_row<'a, M: 'a>(
+    t: &Theme,
+    cx: Chrome,
+    row: SettingsRow<'a>,
+    control: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    let disabled = row.disabled.is_some();
+    let dim = t.ground(cx).text.disabled.into_iced();
+    let mut label = text::role(t, cx, TypeRole::BodyStrong, TextTier::Primary, row.label);
+    let mut help = row.help.map(|help| text::secondary(t, cx, help));
+    if disabled {
+        label = label.color(dim);
+        help = help.map(|help| help.color(dim));
+    }
+    let reason = row.disabled.map(|reason| text::secondary(t, cx, reason));
+    // A word that is too long for the line breaks too.
+    let wrap = |line: iced::widget::Text<'a>| line.width(Fill).wrapping(Wrapping::WordOrGlyph);
+    let words = column![wrap(label)]
+        .push(help.map(wrap))
+        .push(reason.map(wrap))
+        .spacing(t.sizes.gap_tight);
+    Element::new(Row {
+        parts: [words.into(), control.into()],
+        disabled,
+        min_height: t.sizes.list_row_touch,
+        padding: PADDINGS.strip[0],
+        gap: t.sizes.island_gap,
+    })
+}
+
+/// The words of a row and its control.
+struct Row<'a, M> {
+    parts: [Element<'a, M>; 2],
+    disabled: bool,
+    min_height: f32,
+    /// Above and below.
+    padding: f32,
+    /// Between the words and the control.
+    gap: f32,
+}
+
+const WORDS: usize = 0;
+const CONTROL: usize = 1;
+
+impl<M> Widget<M, iced::Theme, iced::Renderer> for Row<'_, M> {
+    fn children(&self) -> Vec<Tree> {
+        self.parts.iter().map(Tree::new).collect()
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(&self.parts);
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Fill, Shrink)
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        let Size { width, height } = limits.max();
+        let fills = self.parts[CONTROL].as_widget().size().width.is_fill();
+        let mut lay_out = |part: usize, width: f32| {
+            let limits = layout::Limits::new(Size::ZERO, Size::new(width.max(0.0), height));
+            self.parts[part]
+                .as_widget_mut()
+                .layout(&mut tree.children[part], renderer, &limits)
+        };
+        let most = if fills {
+            (width - self.gap) / 2.0
+        } else {
+            width
+        };
+        let control = lay_out(CONTROL, most);
+        let rest = width - self.gap - control.size().width;
+        let padding = self.padding;
+
+        if rest < width / 3.0 {
+            let words = lay_out(WORDS, width);
+            let top = padding + words.size().height + self.gap;
+            let bottom = top + control.size().height + padding;
+            return layout::Node::with_children(
+                Size::new(width, bottom),
+                vec![
+                    words.move_to(Point::new(0.0, padding)),
+                    control.move_to(Point::new(0.0, top)),
+                ],
+            );
+        }
+
+        let words = lay_out(WORDS, rest);
+        let content = words.size().height.max(control.size().height);
+        let height = (content + 2.0 * padding).max(self.min_height);
+        let middle = |part: &layout::Node| (height - part.size().height) / 2.0;
+        let (words_y, control_y) = (middle(&words), middle(&control));
+        let control_x = width - control.size().width;
+        layout::Node::with_children(
+            Size::new(width, height),
+            vec![
+                words.move_to(Point::new(0.0, words_y)),
+                control.move_to(Point::new(control_x, control_y)),
+            ],
+        )
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        operation.custom(None, layout.bounds(), &mut RowMark);
+        let live = if self.disabled { WORDS } else { CONTROL };
+        operation.traverse(&mut |operation| {
+            for part in WORDS..=live {
+                self.parts[part].as_widget_mut().operate(
+                    &mut tree.children[part],
+                    layout.child(part),
+                    renderer,
+                    operation,
+                );
+            }
+        });
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+        viewport: &Rectangle,
+    ) {
+        let control = self.parts[CONTROL].as_widget_mut();
+        let (tree, layout) = (&mut tree.children[CONTROL], layout.child(CONTROL));
+        if !self.disabled {
+            control.update(
+                tree, event, layout, cursor, renderer, clipboard, shell, viewport,
+            );
+            return;
+        }
+        // The control may have had the focus, the pointer or a press when the
+        // row became disabled. Let it see the end of them, and drop what it
+        // says.
+        control.operate(tree, layout, renderer, &mut focusable::unfocus::<()>());
+        if matches!(
+            event,
+            Event::Window(window::Event::RedrawRequested(_))
+                | Event::Mouse(mouse::Event::ButtonReleased(_))
+                | Event::Touch(touch::Event::FingerLifted { .. } | touch::Event::FingerLost { .. })
+        ) {
+            control.update(
+                tree,
+                event,
+                layout,
+                mouse::Cursor::Unavailable,
+                renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut Shell::new(&mut Vec::new()),
+                viewport,
+            );
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        if self.disabled {
+            return mouse::Interaction::default();
+        }
+        self.parts[CONTROL].as_widget().mouse_interaction(
+            &tree.children[CONTROL],
+            layout.child(CONTROL),
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let cursor = if self.disabled {
+            mouse::Cursor::Unavailable
+        } else {
+            cursor
+        };
+        for part in [WORDS, CONTROL] {
+            self.parts[part].as_widget().draw(
+                &tree.children[part],
+                renderer,
+                theme,
+                style,
+                layout.child(part),
+                cursor,
+                viewport,
+            );
+        }
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, M, iced::Theme, iced::Renderer>> {
+        if self.disabled {
+            return None;
+        }
+        self.parts[CONTROL].as_widget_mut().overlay(
+            &mut tree.children[CONTROL],
+            layout.child(CONTROL),
+            renderer,
+            viewport,
+            translation,
+        )
+    }
+}
+
+/// Settings that belong together: a
+/// [`section_heading`](super::section_heading) and the rows under it, with a
+/// [`hairline`](super::hairline) between two rows.
+///
+/// `rows` are [`settings_row`]s, in the order of the Tab key.
+pub fn settings_group<'a, M: 'a>(
+    t: &Theme,
+    cx: Chrome,
+    title: &'a str,
+    rows: impl IntoIterator<Item = Element<'a, M>>,
+) -> Element<'a, M> {
+    let mut list = Column::new();
+    for (i, row) in rows.into_iter().enumerate() {
+        if i > 0 {
+            list = list.push(hairline(t, cx));
+        }
+        list = list.push(row);
+    }
+    column![section_heading(t, cx, None, title), list]
+        .spacing(t.sizes.pill_gap)
+        .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use iced::advanced::widget::Id;
+    use iced::keyboard::key::Named;
+    use iced::widget::{container, pick_list, scrollable, slider, text_input, toggler, Space};
+
+    use crate::style::every_theme_and_chrome;
+    use crate::widget::testing::{embedded_face, App};
+    use crate::widget::{focus_stop, keep_focus_in_view, pill_button, segmented_row};
+
+    #[derive(Debug, Clone, PartialEq)]
+    enum Msg {
+        Toggle(bool),
+        Slide(f32),
+        Pick(&'static str),
+        Type(String),
+        Segment(usize),
+        Press,
+        Key(usize, Named),
+    }
+
+    const LONG: &str = "A label that goes on and on, far past the end of any row, \
+        withonewordthatisitselfmuchtoolongforanarrowwindowandhasnospaceatwhichitcouldwrap";
+    const REASON: &str = "Your administrator turned this off";
+
+    fn stop(
+        t: &Theme,
+        i: usize,
+        control: impl Into<Element<'static, Msg>>,
+    ) -> Element<'static, Msg> {
+        focus_stop(t, Chrome::Window, control, move |key| {
+            Some(Msg::Key(i, key))
+        })
+    }
+
+    /// One of each control that a settings page has.
+    fn controls(t: &Theme) -> [Element<'static, Msg>; 6] {
+        let cx = Chrome::Window;
+        [
+            stop(t, 0, toggler(true).size(28).on_toggle(Msg::Toggle)),
+            stop(t, 1, slider(0.0..=10.0, 5.0, Msg::Slide)),
+            stop(t, 2, pick_list(["One", "Two"], Some("One"), Msg::Pick)),
+            text_input("", "").on_input(Msg::Type).into(),
+            stop(
+                t,
+                4,
+                segmented_row(
+                    t,
+                    cx,
+                    &[(0, "Light"), (1, "Dark"), (2, "Automatic")],
+                    &0,
+                    Msg::Segment,
+                ),
+            ),
+            stop(t, 5, pill_button(t, cx, "Reset", Some(Msg::Press), false)),
+        ]
+    }
+
+    fn words(label: &'static str, disabled: bool) -> SettingsRow<'static> {
+        SettingsRow {
+            label: label.into(),
+            help: Some(label.into()),
+            disabled: disabled.then(|| REASON.into()),
+        }
+    }
+
+    fn rows(t: &Theme, label: &'static str, disabled: bool) -> Element<'static, Msg> {
+        let rows = controls(t)
+            .map(|control| settings_row(t, Chrome::Window, words(label, disabled), control));
+        settings_group(t, Chrome::Window, "Display", rows)
+    }
+
+    /// Where the control of the only row on screen is.
+    fn control_bounds(app: &mut App<Msg>) -> Rectangle {
+        struct Find(Option<Rectangle>);
+        impl Operation<Rectangle> for Find {
+            fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<Rectangle>)) {
+                operate(self);
+            }
+            fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
+                if id == Some(&"control".into()) {
+                    self.0 = Some(bounds);
+                }
+            }
+            fn finish(&self) -> operation::Outcome<Rectangle> {
+                self.0
+                    .map_or(operation::Outcome::None, operation::Outcome::Some)
+            }
+        }
+        use iced::advanced::widget::operation;
+        app.operate(Find(None)).expect("the control")
+    }
+
+    fn one(label: &'static str, control: impl Into<Length>) -> Element<'static, Msg> {
+        let control = container(Space::new().width(Fill).height(20))
+            .id("control")
+            .width(control);
+        settings_row(
+            &embedded_face(&Theme::default()),
+            Chrome::Window,
+            words(label, false),
+            control,
+        )
+    }
+
+    #[test]
+    fn tab_stops_at_each_control_in_row_order_and_nowhere_else() {
+        let t = embedded_face(&Theme::default());
+        let mut app = App::new(Size::new(600.0, 800.0), rows(&t, "A setting", false));
+        assert_eq!(app.stops(), (None, 6));
+        for i in 0..6 {
+            app.tab();
+            assert_eq!(app.stops(), (Some(i), 6));
+            let got = app.press(Named::ArrowRight);
+            if i == 3 {
+                assert_eq!(got, [], "a text field has keys of its own");
+                assert!(app.captured);
+            } else {
+                assert_eq!(got, [Msg::Key(i, Named::ArrowRight)]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_text_wraps_and_every_control_stays_in_the_window() {
+        for (t, _) in every_theme_and_chrome() {
+            let t = embedded_face(&t);
+            for width in [240.0, 400.0, 900.0] {
+                let mut app = App::new(Size::new(width, 9000.0), rows(&t, LONG, true));
+                let mut enabled = App::new(Size::new(width, 9000.0), rows(&t, LONG, false));
+                let seen = enabled.seen();
+                assert_eq!(seen.stops.len(), 6);
+                let texts = app.seen().texts;
+                assert!(texts.iter().any(|(text, _)| text == REASON));
+                let bounds = seen.texts.iter().chain(&texts).map(|(_, b)| b);
+                for b in bounds.chain(&seen.stops) {
+                    assert!(
+                        b.x >= 0.0 && b.x + b.width <= width + 0.5,
+                        "{b:?} in {width}"
+                    );
+                    assert!(b.width > 0.0);
+                }
+                // No text runs under a control.
+                for (text, b) in &seen.texts {
+                    if text == LONG {
+                        assert!(b.height > 20.0, "wrapped: {b:?}");
+                        assert!(b.width >= width / 3.0 - 0.5, "room to read: {b:?}");
+                        assert!(!seen.stops.iter().any(|stop| stop.intersects(b)));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_control_is_at_the_end_or_under_the_text_when_that_leaves_no_room() {
+        let mut app = App::new(Size::new(300.0, 400.0), one("Volume", 100));
+        let control = control_bounds(&mut app);
+        assert_eq!(control.x + control.width, 300.0);
+        let row = app.node.bounds();
+        assert_eq!(row.width, 300.0);
+        assert!((control.center_y() - row.center_y()).abs() <= 0.5);
+
+        app.show(one("Volume", 220));
+        let control = control_bounds(&mut app);
+        let texts = app.seen().texts;
+        assert_eq!(control.x, 0.0);
+        assert!(texts.iter().all(|(_, b)| b.y + b.height <= control.y));
+
+        app.show(one("Volume", 900));
+        assert_eq!(control_bounds(&mut app).width, 300.0, "cut to the row");
+
+        app.show(one("Volume", Fill));
+        let control = control_bounds(&mut app);
+        assert!(control.width > 140.0 && control.width <= 150.0);
+        assert_eq!(control.x + control.width, 300.0);
+    }
+
+    #[test]
+    fn a_row_with_one_line_has_the_touch_height() {
+        let row = |t: &Theme| {
+            let label = SettingsRow {
+                label: "Volume".into(),
+                ..SettingsRow::default()
+            };
+            settings_row(t, Chrome::Window, label, Space::new().width(40).height(20))
+        };
+        for (t, _) in every_theme_and_chrome() {
+            let app: App<Msg> = App::new(Size::new(300.0, 400.0), row(&embedded_face(&t)));
+            assert_eq!(app.node.size().height, t.sizes.list_row_touch);
+        }
+    }
+
+    #[test]
+    fn a_disabled_row_says_why_and_its_control_is_dead() {
+        let t = embedded_face(&Theme::default());
+        let room = Size::new(600.0, 900.0);
+        let mut live = App::new(room, rows(&t, "A setting", false));
+        assert!(live.seen().texts.iter().all(|(text, _)| text != REASON));
+        let mut app = App::new(room, rows(&t, "A setting", true));
+        let reasons = |app: &mut App<Msg>| {
+            let texts = app.seen().texts;
+            texts.iter().filter(|(text, _)| text == REASON).count()
+        };
+        assert_eq!(reasons(&mut app), 6);
+        assert_eq!(app.stops(), (None, 0));
+        app.tab();
+        assert_eq!(app.press(Named::Enter), []);
+        let mut answers = 0;
+        for y in (0..900).step_by(10) {
+            for x in (300..600).step_by(20) {
+                let at = Point::new(x as f32, y as f32);
+                assert_eq!(app.click(at), [], "{at:?}");
+                assert_eq!(app.tap(at), [], "{at:?}");
+                assert!(!app.has_overlay());
+                answers += live.click(at).len();
+            }
+        }
+        assert!(answers > 0, "the same presses reach the live controls");
+    }
+
+    #[test]
+    fn a_row_that_becomes_disabled_loses_the_focus() {
+        let t = embedded_face(&Theme::default());
+        let mut app = App::new(Size::new(600.0, 900.0), rows(&t, "A setting", false));
+        app.tab();
+        app.show(rows(&t, "A setting", true));
+        app.show(rows(&t, "A setting", false));
+        assert_eq!(app.stops(), (None, 6));
+    }
+
+    #[test]
+    fn a_pick_list_in_a_row_opens_its_menu() {
+        let t = embedded_face(&Theme::default());
+        let mut app = App::new(Size::new(600.0, 900.0), rows(&t, "A setting", false));
+        let at = app.seen().stops[2].center();
+        app.click(at);
+        assert!(app.has_overlay());
+    }
+
+    #[test]
+    fn the_whole_row_of_the_focused_control_comes_into_view() {
+        let t = embedded_face(&Theme::default());
+        let page = keep_focus_in_view(scrollable(rows(&t, LONG, false)));
+        // Narrow, so that the segmented row is under its label.
+        let mut app = App::new(Size::new(240.0, 600.0), page);
+        (0..6).for_each(|_| app.tab());
+        for i in (0..6).rev() {
+            let seen = app.seen();
+            let offset = seen.scrolls[0].1;
+            let labels: Vec<_> = seen.texts.iter().filter(|(text, _)| text == LONG).collect();
+            // A label and a help line in each row.
+            let label = labels[2 * i].1;
+            assert!(label.y - offset >= -0.5, "row {i}: {label:?} at {offset}");
+            let stop = seen.stops[i];
+            assert!(stop.y + stop.height - offset <= 600.5, "row {i}");
+            app.shift_tab();
+        }
+    }
+
+    #[test]
+    fn a_group_puts_its_heading_over_the_rows() {
+        let t = embedded_face(&Theme::default());
+        let mut app = App::new(Size::new(600.0, 900.0), rows(&t, "A setting", false));
+        let seen = app.seen();
+        let heading = seen.texts.iter().find(|(text, _)| text == "Display");
+        let heading = heading.expect("the heading").1;
+        let tops: Vec<_> = seen.stops.iter().map(|b| b.y).collect();
+        assert!(heading.y + heading.height <= tops[0]);
+        assert!(tops.is_sorted());
+    }
+}

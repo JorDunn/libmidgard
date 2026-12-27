@@ -40,16 +40,22 @@
 
 mod agent;
 mod disclosure_row;
+mod focus;
 mod panel;
+mod settings_row;
 mod sidebar_list;
 mod split_view;
 mod tab_bar;
+#[cfg(test)]
+mod testing;
 pub mod text;
 
 pub use agent::{agent_badge, agent_tile};
 pub(crate) use disclosure_row::build as disclosure_row_with;
 pub use disclosure_row::{disclosure_row, Disclosure, DisclosureRow};
+pub use focus::{focus_stop, keep_focus_in_view};
 pub use panel::{panel, Dock, PanelSpec};
+pub use settings_row::{settings_group, settings_row, SettingsRow};
 pub use sidebar_list::{sidebar_list, SidebarEntry};
 pub use split_view::split_view;
 pub use tab_bar::{tab_bar, TabSpec};

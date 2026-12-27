@@ -22,18 +22,19 @@ mod pages;
 
 use std::time::Duration;
 
+use iced::keyboard::{self, key::Named};
 use iced::widget::{
     button, canvas, checkbox, column, combo_box, container, pane_grid, pick_list, progress_bar,
     radio, row, scrollable, slider, table, text, text_editor, text_input, toggler, tooltip,
     vertical_slider, Space,
 };
-use iced::{keyboard, Element, Fill, Point, Rectangle, Size, Task};
+use iced::{Element, Fill, Point, Rectangle, Size, Task};
 use midgard::canvas::SelectionChrome;
 use midgard::indeterminate::indeterminate_rule;
 use midgard::marquee::marquee;
 use midgard::style::container::{DashState, ScrimKind, SessionStatus};
 use midgard::widget::{
-    Disclosure, DisclosureRow, Dock, Emphasis, PanelSpec, SidebarEntry, TabSpec,
+    Disclosure, DisclosureRow, Dock, Emphasis, PanelSpec, SettingsRow, SidebarEntry, TabSpec,
 };
 use midgard::{
     avatar, chrome, convert, icon, motion, style, widget, Chrome, ColorExt, Icon, Theme,
@@ -94,6 +95,25 @@ const SIDEBAR_PAGES: [(&str, Option<Icon>); 12] = [
     ("Services", Some(Icon::Server)),
     ("About", None),
 ];
+
+/// What the segmented row of the settings specimen chooses between.
+const SETTINGS_SEGMENTS: [(usize, &str); 3] = [(0, "Light"), (1, "Dark"), (2, "Automatic")];
+
+/// The keys of a control that is on or off, or that is pressed.
+fn press_key(key: Named) -> bool {
+    matches!(key, Named::Enter | Named::Space)
+}
+
+/// The keys of a control with one of `count` choices: the new choice.
+fn choice_key(key: Named, now: usize, count: usize) -> Option<usize> {
+    match key {
+        Named::ArrowLeft | Named::ArrowUp => Some(now.saturating_sub(1)),
+        Named::ArrowRight | Named::ArrowDown => Some((now + 1).min(count - 1)),
+        Named::Home => Some(0),
+        Named::End => Some(count - 1),
+        _ => None,
+    }
+}
 
 /// The docked panel specimens: the dock, the title and the rows. One title is
 /// too long for its header.
@@ -692,7 +712,7 @@ impl Gallery {
         let t = &self.theme;
         let (primary, secondary) = self.ordered_surfaces();
 
-        scrollable(
+        let page = scrollable(
             column![
                 text("Buttons").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.button_row(primary)),
@@ -743,6 +763,9 @@ impl Gallery {
                 text("Sidebar list").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.sidebar_list_specimen(primary)),
                 self.labeled_surface_row(secondary, self.sidebar_list_specimen(secondary)),
+                text("Settings rows").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(primary, self.settings_specimen(primary)),
+                self.labeled_surface_row(secondary, self.settings_specimen(secondary)),
                 text("Split view").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.split_view_specimen(primary)),
                 self.labeled_surface_row(secondary, self.split_view_specimen(secondary)),
@@ -812,8 +835,9 @@ impl Gallery {
             .spacing(16)
             .width(Fill),
         )
-        .style(style::scrollable::rest(t, Chrome::Shell))
-        .into()
+        .style(style::scrollable::rest(t, Chrome::Shell));
+        // Tab goes through the specimens, and the page follows.
+        widget::keep_focus_in_view(page)
     }
 
     /// The panel treatments: the columns minimap (stubs at each end, rests,
@@ -2562,6 +2586,123 @@ impl Gallery {
             .size(t.typography.role(TypeRole::Heading).size)
             .color(t.ground(s).text.primary.into_iced());
         row![sidebar, page].spacing(24).height(320).into()
+    }
+
+    /// `widget::settings_row` and `settings_group` (style guide §8), with every
+    /// kind of control, live and disabled, beside the same rows in a narrow
+    /// window. Each side is `keep_focus_in_view` round a page that scrolls:
+    /// press Tab and Shift+Tab to go through the controls.
+    fn settings_specimen(&self, s: Chrome) -> Element<'_, Message> {
+        let page = |width: iced::Length| {
+            let t = &self.theme;
+            let rail = t.sizes.progress_girth;
+            let bar = scrollable::Scrollbar::new()
+                .width(rail)
+                .scroller_width(rail)
+                .spacing(t.sizes.gap_tight);
+            let groups = column![
+                self.settings_rows(s, "Display", None),
+                self.settings_rows(s, "Managed", Some("Your administrator turned this off")),
+            ]
+            .spacing(t.sizes.popover_padding);
+            widget::keep_focus_in_view(
+                scrollable(groups)
+                    .direction(scrollable::Direction::Vertical(bar))
+                    .style(style::scrollable::rest(t, s))
+                    .width(width)
+                    .height(360),
+            )
+        };
+        row![page(Fill), page(260.into())].spacing(24).into()
+    }
+
+    /// One group of the settings specimen, disabled when there is a `reason`.
+    fn settings_rows(
+        &self,
+        s: Chrome,
+        title: &'static str,
+        reason: Option<&'static str>,
+    ) -> Element<'_, Message> {
+        let t = &self.theme;
+        let live = reason.is_none();
+        let row = |label: &'static str, help: Option<&'static str>, control| {
+            let words = SettingsRow {
+                label: label.into(),
+                help: help.map(Into::into),
+                disabled: reason.map(Into::into),
+            };
+            widget::settings_row(t, s, words, control)
+        };
+
+        let on = self.toggler_toggled;
+        let toggle = toggler(on)
+            // The 28 tall track of the style guide.
+            .size(28)
+            .style(style::toggles::toggler(t, s))
+            .on_toggle_maybe(live.then_some(Message::TogglerToggled));
+        let toggle = widget::focus_stop(t, s, toggle, move |key| {
+            press_key(key).then_some(Message::TogglerToggled(!on))
+        });
+
+        let value = self.slider_value;
+        let volume =
+            slider(0.0..=100.0, value, Message::SliderChanged).style(style::slider::rest(t, s));
+        let volume = widget::focus_stop(t, s, volume, move |key| {
+            let value = match key {
+                Named::ArrowLeft | Named::ArrowDown => (value - 5.0).max(0.0),
+                Named::ArrowRight | Named::ArrowUp => (value + 5.0).min(100.0),
+                Named::Home => 0.0,
+                Named::End => 100.0,
+                _ => return None,
+            };
+            Some(Message::SliderChanged(value))
+        });
+
+        let mode = self.pick_list_selected;
+        let modes = pick_list(PICK_LIST_OPTIONS, mode, Message::PickListSelected)
+            .style(style::pick_list::field(t, s))
+            .menu_style(style::pick_list::menu(t, s));
+        let modes = widget::focus_stop(t, s, modes, move |key| {
+            let now = PICK_LIST_OPTIONS.iter().position(|o| Some(*o) == mode);
+            choice_key(key, now.unwrap_or(0), PICK_LIST_OPTIONS.len())
+                .map(|i| Message::PickListSelected(PICK_LIST_OPTIONS[i]))
+        });
+
+        let name = text_input("Name", &self.kit_text_input_value)
+            .style(style::text_input::rest(t, s))
+            .padding([10, 14])
+            .on_input_maybe(live.then_some(Message::KitTextInputChanged));
+
+        let segment = self.segment_selected;
+        let segments =
+            widget::segmented_row(t, s, &SETTINGS_SEGMENTS, &segment, Message::SegmentSelected);
+        let segments = widget::focus_stop(t, s, segments, move |key| {
+            choice_key(key, segment, SETTINGS_SEGMENTS.len()).map(Message::SegmentSelected)
+        });
+
+        let reset = live.then_some(Message::DemoPressed);
+        let reset = widget::pill_button(t, s, "Reset", reset, false);
+        let reset = widget::focus_stop(t, s, reset, |key| {
+            press_key(key).then_some(Message::DemoPressed)
+        });
+
+        let rows = [
+            row(
+                "Night light",
+                Some("Warmer colors after sunset, so that the screen is easier on the eyes late in the evening"),
+                toggle,
+            ),
+            row("Brightness", None, volume),
+            row("Follow the system", Some("Which look the apps take"), modes),
+            row("Name of this device", Some("Other devices see it"), name.into()),
+            row("Appearance", None, segments),
+            row(
+                "Put every setting on this page back to the value that it had when it was new",
+                None,
+                reset,
+            ),
+        ];
+        widget::settings_group(t, s, title, rows)
     }
 
     /// `widget::split_view` (style guide §8): two file lists, each with its
