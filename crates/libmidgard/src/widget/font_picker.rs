@@ -54,13 +54,15 @@ use crate::style;
 /// family, and does nothing when there is none. When the wheel or a low window has
 /// put that family out of view, the first Enter only brings it back. Escape closes the list and
 /// changes nothing. Both put the focus back on the button. Every other key goes
-/// to the search field.
+/// to the search field. Tab goes from the field to its clear button, while that
+/// shows, and Enter or Space there clears the search and chooses nothing.
 ///
 /// **Closing.** A press outside, a press on the button, and the Tab key past
 /// either end of the popover also close the list and change nothing. So does
 /// the button when it goes out of view.
 ///
-/// The button and the search field are stops in iced's focus order. Do not wrap
+/// The button, the search field and its clear button are stops in iced's focus
+/// order. Do not wrap
 /// the picker in a [`focus_stop`](super::focus_stop). The Tab key is up to the
 /// app, as there.
 ///
@@ -243,6 +245,9 @@ impl Search {
     }
 }
 
+/// The stop of the clear button, after the search field.
+const CLEAR: usize = 1;
+
 impl Choice for Search {
     type Given = Given;
     type Act = Act;
@@ -291,12 +296,14 @@ impl Choice for Search {
         Answer::STAY
     }
 
-    fn key(&mut self, key: Named, repeat: bool) -> Option<Answer<String>> {
+    fn key(&mut self, key: Named, repeat: bool, focus: Option<usize>) -> Option<Answer<String>> {
         match key {
             Named::ArrowUp => self.move_to(|row| row.saturating_sub(1)),
             Named::ArrowDown => self.move_to(|row| row + 1),
             Named::PageUp => self.move_to(|row| row.saturating_sub(PAGE)),
             Named::PageDown => self.move_to(|row| row + PAGE),
+            // The clear button of the search field takes its own Enter.
+            Named::Enter if focus == Some(CLEAR) => return None,
             // The Enter that opened the list may still be down.
             Named::Enter if !repeat => return Some(self.enter()),
             Named::Enter => {}

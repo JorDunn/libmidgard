@@ -11,7 +11,7 @@ use iced::{touch, window, Element, Event, Point, Rectangle, Size, Vector};
 use midgard_theme::Theme;
 
 /// `t` with iced's embedded face, so widths do not depend on the machine.
-pub(super) fn embedded_face(t: &Theme) -> Theme {
+pub(crate) fn embedded_face(t: &Theme) -> Theme {
     let mut t = t.clone();
     t.typography.families.ui = "Fira Sans".to_owned();
     t.typography.families.display = "Fira Sans".to_owned();
@@ -20,7 +20,7 @@ pub(super) fn embedded_face(t: &Theme) -> Theme {
 
 type Over<'a, M> = overlay::Nested<'a, M, iced::Theme, iced::Renderer>;
 
-pub(super) struct App<M: 'static> {
+pub(crate) struct App<M: 'static> {
     pub element: Element<'static, M>,
     pub tree: Tree,
     pub node: layout::Node,
@@ -297,7 +297,7 @@ impl<M> App<M> {
 }
 
 /// A picture, four bytes a pixel.
-pub(super) struct Shot {
+pub(crate) struct Shot {
     pub width: usize,
     pub pixels: Vec<u8>,
 }
@@ -311,7 +311,7 @@ impl Shot {
 
 /// What a page holds, in layout order. The bounds do not count scrolling.
 #[derive(Debug, Clone, Default)]
-pub(super) struct Seen {
+pub(crate) struct Seen {
     pub stops: Vec<Rectangle>,
     pub texts: Vec<(String, Rectangle)>,
     /// The bounds of each scrolling part, and how far it is scrolled.

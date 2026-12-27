@@ -345,7 +345,9 @@ and its ring. The ring that a pick list draws itself only marks its open menu. F
 widgets, track focus yourself and use `style::focus_border` (inside the widget) or
 `widget::focus_frame`. The frame draws an outside ring when `stroke.ring_offset` is
 above zero, and reserves its space whether or not the control has focus. The sidebar list
-is the one exception: its ring is outside in every theme.
+is the one exception: its ring is outside in every theme. The close pill of a
+[window header](#window-header) and the clear button of the
+[search field](#text-fields) have their stop and ring built in.
 
 #### Touch
 
@@ -813,6 +815,11 @@ platform default ring. A form field is `text_input::rest`; a field on a scrim is
 `text_input::prompt`. `text_input::rejected` and
 `prompt_rejected` ring it in `status.danger`. The search field is `widget::search_field`.
 The caret takes the text color.
+
+The clear button of the search field is a bare `Icon::X` at the end, shown only while there
+is text. It is a stop for the Tab key after the field, and its [ring](#focus) is inside the
+field, outside or inside the button as the theme says. Where the ring is outside, the button
+is smaller by the ring and its offset. After a press the focus goes to the field.
 
 #### Lists, menus and grids
 
@@ -1329,6 +1336,12 @@ are `icon_bar`, at the theme's `stroke.icon`.
 - **There is no minimise and no taskbar.** Do not add a minimise button. The closest
   thing is "Send to workspace", which belongs in the window menu. A Midgard header has a
   close button only; a double click maximises.
+
+##### Window header
+
+The close button is a bare `Icon::X` pill, 18 from the window's end. It is a stop for the
+Tab key, with the [ring](#focus) round its target, inside the header. The target is
+`hit_target_bar` tall, with the ring's space in it.
 
 #### The braid
 

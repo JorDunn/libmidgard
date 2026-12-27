@@ -38,7 +38,8 @@ pub struct SettingsRow<'a> {
 /// and each control has its own keys and focus ring. A control gets no key only
 /// because the pointer is over it, as iced's slider otherwise does. iced gives the focus to
 /// text fields only, so wrap any other control in
-/// [`focus_stop`](super::focus_stop). Put the page in
+/// [`focus_stop`](super::focus_stop): **a slider without it answers no key in a
+/// row**. Put the page in
 /// [`keep_focus_in_view`](super::keep_focus_in_view), and it scrolls to the
 /// focused control.
 ///
