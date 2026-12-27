@@ -64,6 +64,19 @@
 //! assert_eq!(key, r#""Dell Inc. U2720Q 1234".scale"#);
 //! // Config::new().edit(Displays::TABLE).set(&key, 1.5).save()?;
 //! ```
+//!
+//! # Writing the niri config
+//!
+//! The app that writes the KDL files must quote and escape what these types
+//! hold:
+//!
+//! - A key name such as `3` or `0x61` needs quotes, because KDL reads it as a
+//!   number.
+//! - Text in an action's arguments, in the keyboard layout settings and in a
+//!   monitor name must be escaped. Otherwise a quote in it can end its string,
+//!   and the rest of the text adds other settings.
+//!
+//! [`quoted`] is for TOML keys, not for KDL.
 
 use std::fmt::{self, Write as _};
 use std::ops::RangeInclusive;
@@ -124,7 +137,8 @@ impl fmt::Display for Warning {
 pub struct Invalid(String);
 
 /// `name` as one part of a TOML key, in quotes if it needs them. For the names
-/// of monitors and the keys of bindings, which hold spaces, dots and `+`.
+/// of monitors and the keys of bindings, which hold spaces, dots and `+`. It
+/// is not for KDL; see [the module docs](self#writing-the-niri-config).
 pub fn quoted(name: &str) -> String {
     let bare = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
     if !name.is_empty() && name.chars().all(bare) {

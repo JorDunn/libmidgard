@@ -84,5 +84,6 @@ fn a_tilde_needs_a_home_folder_that_is_absolute() {
     for home in [None, Some(""), Some("h")] {
         let message = absolute(path, &env(home)).unwrap_err();
         assert!(message.starts_with("path "), "{home:?}: {message}");
+        assert!(message.contains("HOME"), "{home:?}: {message}");
     }
 }

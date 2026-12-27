@@ -33,7 +33,10 @@ impl Config {
     /// default or of the system file does not undo the user's choice.
     /// Everything else in the file stays the same byte for byte, comments and
     /// unknown keys included. A new or empty file also gets `schema`. If the
-    /// file already says the same, nothing is written.
+    /// file already states all three keys with these values, nothing is
+    /// written. A file that states only some of them gets the others, also
+    /// when the choice is the same; a system file is then copied to the user's
+    /// file first.
     ///
     /// The save works as [`Edit::save`](crate::Edit::save) does, with the same
     /// limits: it waits for the disk, so call it off the UI thread; the new

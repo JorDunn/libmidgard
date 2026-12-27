@@ -18,7 +18,9 @@ use serde::Deserialize;
 /// ```
 ///
 /// `Config::watch` follows it in the same way. A wrong value behaves as in
-/// any other table: the defaults, plus a [`ConfigError`](crate::ConfigError).
+/// any other table: `Config::load` gives the defaults, plus a
+/// [`ConfigError`](crate::ConfigError), while a running `Config::watch` keeps
+/// the last good settings and reports the error.
 ///
 /// This crate does not open the image. An app draws its usual plain
 /// background when `path` is `None` or the image cannot be read. The greeter
@@ -46,17 +48,15 @@ fn image_path<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<PathB
 
 /// The path as apps get it, or why it is refused.
 fn absolute(written: &Path, env: &Env) -> Result<PathBuf, String> {
-    let Some(path) = env.expand_home(written) else {
-        return Err(format!(
-            "path {written:?} starts with `~`, and HOME is not set"
-        ));
-    };
-    if path.is_absolute() {
-        Ok(path)
-    } else {
-        Err(format!(
+    match env.expand_home(written) {
+        Some(path) if path.is_absolute() => Ok(path),
+        // `~` alone or `~/...`, with a `HOME` that is unset or relative.
+        _ if written.starts_with("~") => Err(format!(
+            "path {written:?} starts with `~`, and HOME is not set to an absolute path"
+        )),
+        _ => Err(format!(
             "path must be absolute or start with `~/`, not {written:?}"
-        ))
+        )),
     }
 }
 
