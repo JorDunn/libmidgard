@@ -588,6 +588,14 @@ pub fn icon<'a>(t: &Theme, kind: Icon, size: f32, color: Color) -> Svg<'a> {
     tinted(handle(kind, Art::Line, t.geometry.stroke.icon), size, color)
 }
 
+/// [`icon`] as a picture, for a widget that draws it itself.
+pub(crate) fn picture(t: &Theme, kind: Icon, color: Color) -> iced::advanced::svg::Svg {
+    iced::advanced::svg::Svg::new(handle(kind, Art::Line, t.geometry.stroke.icon))
+        // The alpha goes to `opacity` alone, as in `tinted`.
+        .color(Color { a: 1.0, ..color })
+        .opacity(color.a)
+}
+
 /// `handle` as a widget `size` pixels square, in `color`.
 fn tinted<'a>(handle: Handle, size: f32, color: Color) -> Svg<'a> {
     // The alpha goes to `opacity` alone. The filter gets an opaque color, so

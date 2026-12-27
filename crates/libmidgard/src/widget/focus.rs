@@ -501,7 +501,7 @@ impl FindFocus {
 
 /// The least distance to scroll down to show `target` in `view`. One that is
 /// too tall fills the view.
-fn step(view: Rectangle, target: Rectangle) -> f32 {
+pub(super) fn step(view: Rectangle, target: Rectangle) -> f32 {
     let above = target.y - view.y;
     let below = above + target.height - view.height;
     let step = if above < 0.0 {

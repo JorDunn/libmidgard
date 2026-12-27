@@ -1129,6 +1129,39 @@ The popover moves with its button when the page scrolls. When no part of the but
 view any more, because the page scrolled or the window became smaller, the picker closes
 and keeps the last color. The focus is then nowhere, as after a press outside.
 
+#### Font picker
+
+A button that shows a font family and opens a list of the installed ones
+(`widget::font_picker`). The button is a [button at rest](#buttons) with the family's name
+and a `ChevronDown`, `pill_gap` apart. The name is at most `pill_max_width` wide and ends in
+`…` where it does not fit. A family that is not installed is still shown, after an `Info`
+icon and the words "Not installed:" in `Secondary` type. All of it is in
+`control.rest_text`, because a button takes no status color. While the app has no list yet,
+nothing is called missing.
+
+The list is a [popover](#popovers-1), `popover_width` wide with `popover_padding`. It has
+the same place, distances and ways to close as the [color picker](#color-picker). From the
+top it holds:
+
+| Part | Recipe |
+|---|---|
+| Search | The [search field](#text-fields) |
+| Rows | [List rows](#lists-menus-and-grids), `list_row_touch` tall, `gap_tight` under the field, each a name in `Body` type |
+| Current family | A `Check` icon at the end of its row, `icon_row` in the color of the row's text |
+| No rows | One line that says why, as in an empty list |
+
+The rows scroll and the search field stays. The room for the rows is that of all the
+families, or what the window has, and it stays the same while the user searches, so that
+nothing moves under the pointer or the eye.
+
+The keyboard focus stays in the search field, with its [ring](#focus). The highlighted row
+is `selection`, as in a menu. It is the current family when the list opens, and the first
+match after typing. Up, Down, Page Up, Page Down and the pointer move it. Enter chooses it.
+Escape closes the list and changes nothing. Both return the focus to the button.
+
+Names are in the type of the theme, not each in its own font: a font of symbols would not
+be readable, and each preview would have to load a font.
+
 #### Segmented controls, sliders and progress
 
 A segmented control is a `fill.track` track; the chosen segment is `selection` and the
