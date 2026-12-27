@@ -153,6 +153,9 @@ impl Place {
 /// The file that `file` leads to, which may not exist yet. An error if
 /// replacing it could change what one of the `kept` folders shows: when it is
 /// in one, or is reached through one, or when a file there is a link to it.
+/// The files there are found by listing the folder, and also by `name`, for a
+/// file that the apps open by name: that works in a folder that can be entered
+/// but not listed.
 ///
 /// A kept folder with the same path as `own`, the folder in which the file may
 /// be changed, does not count.
@@ -162,20 +165,25 @@ pub(super) fn resolve_outside<'a>(
     file: &Path,
     own: Option<&Path>,
     kept: impl Iterator<Item = &'a Path>,
+    name: Option<&OsStr>,
     refusal: impl Fn(&Path) -> String,
 ) -> io::Result<PathBuf> {
     let way = resolve(file)?;
     for path in kept.filter(|path| Some(*path) != own) {
-        // What cannot be read holds nothing that an app shows.
+        // An app cannot open what is behind a path that cannot be followed.
         let Ok(folder) = resolve(path) else {
             continue;
         };
         let is_in_folder = |path: &PathBuf| path.starts_with(&folder.file);
         let entries = fs::read_dir(&folder.file).into_iter().flatten().flatten();
-        let mut entries = entries.filter_map(|entry| resolve(&entry.path()).ok());
+        let named = name.map(|name| folder.file.join(name));
+        let mut files = entries
+            .map(|entry| entry.path())
+            .chain(named)
+            .filter_map(|path| resolve(&path).ok());
         if way.links.iter().any(is_in_folder)
             || is_in_folder(&way.file)
-            || entries.any(|entry| entry.file == way.file)
+            || files.any(|file| file.file == way.file)
         {
             return Err(io::Error::new(ErrorKind::PermissionDenied, refusal(path)));
         }

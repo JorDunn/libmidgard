@@ -408,7 +408,9 @@ impl Config {
     /// user's own folder is a data folder too. It is still the user's own.
     fn target(&self, file: &Path) -> io::Result<PathBuf> {
         let data = self.theme_dirs.iter().skip(1).map(PathBuf::as_path);
-        resolve_outside(file, self.user_themes(), data, |folder| {
+        // No name: the catalog finds themes only by listing the folders, so
+        // no app shows one from a folder that cannot be listed.
+        resolve_outside(file, self.user_themes(), data, None, |folder| {
             format!(
                 "it shares a file with the data folder {}, where themes are not changed",
                 folder.display()

@@ -245,7 +245,8 @@ fn save() -> Result<(), ConfigError> {
   lost for that user. Later changes to the system file no longer reach the user;
   `copied_from` lets the app say so. A system file is never written.
 - The new file replaces the old one in one step. If `config.toml` is a symbolic link, its
-  target is updated and the link stays.
+  target is updated and the link stays. The exception is a system file: a save that would
+  change one through a link, such as a link into `/etc/xdg/midgard`, is refused.
 - Saves of several apps wait for each other, so none is lost. A text editor does not wait:
   if it has the file open, it can still overwrite a save.
 - A save waits for the disk, so keep it off the UI thread.

@@ -47,7 +47,9 @@ impl Config {
     /// A save is refused when `theme.toml` leads to a system file or into a
     /// system settings folder, through any symbolic link on the way, and when a
     /// file in such a folder is a link to it. Links to any other place, such as
-    /// a folder of dotfiles, work. [`Edit::save`](crate::Edit::save) says more.
+    /// a folder of dotfiles, work. A save that writes nothing returns `Ok` also
+    /// through a link to a system file.
+    /// [`Edit::save`](crate::Edit::save) says more.
     ///
     /// This does not set the system light or dark setting, which GTK and Qt
     /// apps follow. After a change of the mode, also call
