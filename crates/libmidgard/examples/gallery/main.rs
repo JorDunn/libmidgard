@@ -35,8 +35,8 @@ use midgard::indeterminate::indeterminate_rule;
 use midgard::marquee::marquee;
 use midgard::style::container::{DashState, ScrimKind, SessionStatus};
 use midgard::widget::{
-    Disclosure, DisclosureRow, Dock, Emphasis, PanelSpec, SettingsRow, SidebarEntry, TabSpec,
-    Thumbnail,
+    Banner, BannerStatus, Disclosure, DisclosureRow, Dock, Emphasis, PanelSpec, SettingsRow,
+    SidebarEntry, TabSpec, Thumbnail,
 };
 use midgard::{
     avatar, chrome, convert, icon, motion, style, widget, Chrome, ColorExt, Icon, Theme,
@@ -100,6 +100,31 @@ const SIDEBAR_PAGES: [(&str, Option<Icon>); 12] = [
 
 /// What the segmented row of the settings specimen chooses between.
 const SETTINGS_SEGMENTS: [(usize, &str); 3] = [(0, "Light"), (1, "Dark"), (2, "Automatic")];
+
+/// The banner specimens: the status, the text, the label of the action and
+/// whether it can be dismissed.
+const BANNERS: [(BannerStatus, &str, Option<&str>, bool); 4] = [
+    (
+        BannerStatus::Info,
+        "A restart of niri is needed to use the new layout.",
+        None,
+        true,
+    ),
+    (BannerStatus::Success, "Settings saved.", None, false),
+    (
+        BannerStatus::Warning,
+        "A line is missing in /home/someone/.config/niri/config.kdl, so the \
+         wallpaper has no effect until it is added.",
+        Some("Add the line"),
+        false,
+    ),
+    (
+        BannerStatus::Danger,
+        "The settings could not be saved.",
+        Some("Try again"),
+        true,
+    ),
+];
 
 /// The keys of a control that is on or off, or that is pressed.
 fn press_key(key: Named) -> bool {
@@ -367,6 +392,10 @@ enum Message {
     ThumbnailLoaded(usize, Thumbnail),
     /// Steps the thumbnail that can be pressed to its next state.
     ThumbnailPressed,
+    /// The action of a banner specimen.
+    BannerAction,
+    BannerDismissed(BannerStatus),
+    BannersRestored,
     SliderChanged(f32),
     PickListSelected(&'static str),
     /// The combo box specimen — shares `PICK_LIST_OPTIONS` with
@@ -448,6 +477,9 @@ struct Gallery {
     thumbnails: [Thumbnail; 5],
     /// How often the thumbnail that can be pressed was pressed.
     thumbnail_presses: usize,
+    /// The dismissed [`BANNERS`], and how often an action was pressed.
+    banners_dismissed: Vec<BannerStatus>,
+    banner_presses: usize,
     slider_value: f32,
     pick_list_selected: Option<&'static str>,
     kit_text_input_value: String,
@@ -520,6 +552,8 @@ impl Gallery {
             picked_fonts: ["IBM Plex Sans", "Nowhere Sans", "IBM Plex Mono"].map(String::from),
             thumbnails: Default::default(),
             thumbnail_presses: 0,
+            banners_dismissed: Vec::new(),
+            banner_presses: 0,
             slider_value: 40.0,
             pick_list_selected: Some(PICK_LIST_OPTIONS[0]),
             kit_text_input_value: String::new(),
@@ -566,6 +600,9 @@ impl Gallery {
             Message::FontPicked(index, family) => self.picked_fonts[index] = family,
             Message::ThumbnailLoaded(index, thumbnail) => self.thumbnails[index] = thumbnail,
             Message::ThumbnailPressed => self.thumbnail_presses += 1,
+            Message::BannerAction => self.banner_presses += 1,
+            Message::BannerDismissed(status) => self.banners_dismissed.push(status),
+            Message::BannersRestored => self.banners_dismissed.clear(),
             Message::SliderChanged(value) => self.slider_value = value,
             Message::PickListSelected(selected) => self.pick_list_selected = Some(selected),
             Message::ComboBoxSelected(selected) => self.combo_box_selected = Some(selected),
@@ -854,6 +891,9 @@ impl Gallery {
                 text("Settings rows").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.settings_specimen(primary)),
                 self.labeled_surface_row(secondary, self.settings_specimen(secondary)),
+                text("Banners").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(primary, self.banner_specimen(primary)),
+                self.labeled_surface_row(secondary, self.banner_specimen(secondary)),
                 text("Color picker").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.color_picker_specimen(primary)),
                 self.labeled_surface_row(secondary, self.color_picker_specimen(secondary)),
@@ -2800,6 +2840,44 @@ impl Gallery {
             ),
         ];
         widget::settings_group(t, s, title, rows)
+    }
+
+    /// `widget::banner` (style guide §8), one of each status, beside the same
+    /// banners in a narrow page. Tab goes through the buttons.
+    fn banner_specimen(&self, s: Chrome) -> Element<'_, Message> {
+        let t = &self.theme;
+        let page = |width: iced::Length| {
+            // A dismissed banner leaves an empty part in its place.
+            let banners = BANNERS.map(|(status, words, action, dismiss)| {
+                if self.banners_dismissed.contains(&status) {
+                    return Space::new().into();
+                }
+                widget::banner(
+                    t,
+                    s,
+                    Banner {
+                        status,
+                        text: words.into(),
+                        action: action.map(|label| (label.into(), Message::BannerAction)),
+                        on_dismiss: dismiss.then_some(Message::BannerDismissed(status)),
+                    },
+                )
+            });
+            column(banners).spacing(t.sizes.pill_gap).width(width)
+        };
+        column![
+            row![page(Fill), page(280.into())].spacing(24),
+            widget::pill_button(
+                t,
+                s,
+                "Show all banners",
+                Some(Message::BannersRestored),
+                false,
+            ),
+            widget::text::label(t, s, format!("Actions pressed: {}", self.banner_presses)),
+        ]
+        .spacing(t.sizes.island_gap)
+        .into()
     }
 
     /// `widget::color_picker` (style guide §8) in settings rows, with an opaque

@@ -1194,6 +1194,36 @@ presses it. It has a frame of `gap_tight` round the box: `fill.subtle` on hover 
 frame, or inside it, as the theme says, and never touches the image. A thumbnail that cannot
 be pressed takes no focus. There is no selected look.
 
+#### Banner
+
+A message inside a page, such as a save that failed (`widget::banner`). It has a status
+(information, success, warning or danger), a short text, and optionally one action button
+and a dismiss button. The app writes all the words.
+
+| Part | Recipe |
+|---|---|
+| Ground | `surface.raised`, `radius.inset`, `pill_gap` padding, no shadow |
+| Edge | The status color, `stroke.hairline` |
+| Mark | A Lucide icon in the status color, `icon_row`, `pill_gap` before the text |
+| Text | `Body`, `text.primary`; it wraps, a long word too |
+| Action | A button at rest (`button::rest`), at least `hit_target_touch` tall |
+| Dismiss | An X in `text.secondary` on a `button::bare`, `hit_target_touch` square |
+
+The status never shows by color alone: each has a shape of its own, information `info`,
+success `check`, warning `triangle-alert` and danger `octagon-alert`. The buttons take no
+status color.
+
+The action stands before the dismiss button. Where that leaves the text less than a third
+of the banner, the action goes under the text.
+
+Each button is a stop for the Tab key (`widget::focus_stop`); the banner itself is none.
+A banner does not move when it appears or leaves. After a dismiss nothing has the focus:
+the app gives it to the field that the message was about, if there is one. The app also
+keeps the banner's place in the view.
+
+In the built-in themes the text on the ground is from 15.6:1 to 21:1, and each status
+color on it is at least 4.7:1, in both modes and contexts.
+
 #### Segmented controls, sliders and progress
 
 A segmented control is a `fill.track` track; the chosen segment is `selection` and the
