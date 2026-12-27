@@ -588,6 +588,15 @@ mod tests {
         assert!((value - t.motion.breathe.floor).abs() < 1e-6);
     }
 
+    /// A theme file may ask for any duration up to `u32::MAX` ms.
+    #[test]
+    fn toast_total_stops_at_the_longest_duration() {
+        let mut t = theme();
+        t.motion.toast_in.duration = u32::MAX;
+        t.motion.toast_out.duration = u32::MAX;
+        assert_eq!(toast_total(&t), u32::MAX);
+    }
+
     #[test]
     fn toast_total_is_in_plus_idle_plus_out() {
         // Spec section 3.5: 6350 ms in Classic, as in v1.

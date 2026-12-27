@@ -516,6 +516,40 @@ fn a_change_that_the_theme_would_not_load_with_is_refused() {
     }
 }
 
+/// A line under 1 px high comes from two values. The save names the one that
+/// was changed, and the shared line height when neither was.
+#[test]
+fn a_change_to_a_line_under_1_px_names_its_key() {
+    const LINE: &str = "type.metrics.line_height";
+    let tmp = Tmp::new();
+    let config = config(&tmp);
+    let error = config
+        .create_theme("mine", "A", "index")
+        .set(LINE, 0.07)
+        .save()
+        .unwrap_err();
+    assert!(
+        matches!(&error, ConfigError::Change { key, .. } if key == LINE),
+        "{error:?}"
+    );
+
+    tmp.write(MINE, child("mine", "index"));
+    check_refused(&tmp, config.edit_theme("mine").set(LINE, 0.07), LINE);
+    // Low lines that this size of the body still allows.
+    config.edit_theme("mine").set(LINE, 0.5).save().unwrap();
+    check_refused(
+        &tmp,
+        config.edit_theme("mine").set("type.body.size", 1),
+        "type.body.size",
+    );
+    // Too low already, so no change is at fault.
+    tmp.write(
+        MINE,
+        child("mine", "index") + "[type.metrics]\nline_height = 0.07\n",
+    );
+    check_refused(&tmp, config.edit_theme("mine").set("name", "B"), LINE);
+}
+
 #[test]
 fn a_mistake_in_a_key_is_an_error_that_names_it() {
     let tmp = Tmp::new();

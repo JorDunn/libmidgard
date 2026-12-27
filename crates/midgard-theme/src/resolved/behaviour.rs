@@ -132,8 +132,12 @@ pub struct Motion {
 
 impl Motion {
     /// A notification's whole life: `toast_in + toast_idle + toast_out`
-    /// (no longer a token; spec section 3.5).
+    /// (no longer a token; spec section 3.5). It stops at `u32::MAX`, so a
+    /// theme with huge durations does not crash an app.
     pub fn toast_total(&self) -> u32 {
-        self.toast_in.duration + BEHAVIOUR.toast_idle + self.toast_out.duration
+        self.toast_in
+            .duration
+            .saturating_add(BEHAVIOUR.toast_idle)
+            .saturating_add(self.toast_out.duration)
     }
 }
