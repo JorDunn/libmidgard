@@ -8,6 +8,7 @@ mod list;
 #[cfg(test)]
 mod tests;
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use iced::keyboard::key::Named;
@@ -16,7 +17,7 @@ use iced::widget::{button, column, container, row, scrollable, stack, Id, Space}
 use iced::{Center, Element, Fill};
 use midgard_theme::{Chrome, Theme, TypeRole, PADDINGS};
 
-use self::list::{Follow, List};
+use self::list::{Follow, List, Seen};
 use super::picker::{picker, Answer, Choice};
 use super::tab_bar::{one_line, Title};
 use super::{centered, empty_state_row, search_field};
@@ -41,14 +42,17 @@ use crate::style;
 /// **The list** is a popover with a search field over the families. A family
 /// fits the search when its name has every word of it, in any order and case.
 /// The current family has a check mark. The list opens at that family, and
-/// under the button, or over it where there is more room. It is as tall as all
-/// the families need, up to the room in the window, and does not get lower
-/// while the user searches. Only the rows in view are built.
+/// under the button, or over it where there is more room for all the families.
+/// It is as tall as the matches need, up to the room in the window, and stays on
+/// its side of the button while the user searches. Only the rows in view are
+/// built. In a window too low for the search field and one row, the popover
+/// scrolls as a whole. A window under about 230 high can cut the field.
 ///
 /// **Keyboard.** Enter or Space on the button opens the list, with the focus on
 /// the search field. Up and Down move the highlight by one family, and Page Up
 /// and Page Down by ten; so does the pointer. Enter chooses the highlighted
-/// family, and does nothing when there is none. Escape closes the list and
+/// family, and does nothing when there is none. When the wheel or a low window has
+/// put that family out of view, the first Enter only brings it back. Escape closes the list and
 /// changes nothing. Both put the focus back on the button. Every other key goes
 /// to the search field.
 ///
@@ -152,6 +156,21 @@ struct Search {
     /// Counts the moves of the highlight that the list scrolls after. The
     /// pointer does not count: its row is in view.
     moves: u64,
+    /// The popover shows the rows, not the search field, where it is too low
+    /// for both.
+    to_rows: bool,
+    /// How much of the highlighted row the last frame showed. `None` until the
+    /// first frame after a change that brings the row into view.
+    seen: Rc<Cell<Option<Seen>>>,
+    /// An Enter has tried to bring the row into view.
+    tried: bool,
+    /// The height that the popover may have.
+    room: f32,
+}
+
+/// The height of the popover without its rows.
+fn frame_height(t: &Theme) -> f32 {
+    2.0 * t.sizes.popover_padding + t.sizes.list_row + t.sizes.gap_tight
 }
 
 impl Search {
@@ -167,13 +186,48 @@ impl Search {
         } else {
             (!self.matches.is_empty()).then_some(0)
         };
+        self.follow(false);
+    }
+
+    /// The highlight moved: the list scrolls to it.
+    fn follow(&mut self, to_rows: bool) {
         self.moves += 1;
+        self.to_rows = to_rows;
+        self.tried = false;
+        self.seen.set(None);
+    }
+
+    /// The height of the rows: of the matches, up to the room, but at least of
+    /// one row.
+    fn rows_height(&self, t: &Theme) -> f32 {
+        let row = t.sizes.list_row_touch;
+        // Whole pixels, or rounding could show a scrollbar with nothing to
+        // scroll.
+        let room = (self.room - frame_height(t)).floor();
+        (self.matches.len() as f32 * row).min(room).max(row)
+    }
+
+    /// Chooses the highlighted family, if the user can see it.
+    fn enter(&mut self) -> Answer<String> {
+        let in_view = match self.seen.get() {
+            None | Some(Seen::Whole) => true,
+            // No more of it fits.
+            Some(Seen::Part) => self.tried,
+            Some(Seen::Hidden) => false,
+        };
+        if in_view || self.cursor.is_none() {
+            return self.choose(self.cursor);
+        }
+        self.moves += 1;
+        self.to_rows = true;
+        self.tried = true;
+        Answer::STAY
     }
 
     fn move_to(&mut self, row: impl FnOnce(usize) -> usize) {
         if let Some(last) = self.matches.len().checked_sub(1) {
             self.cursor = Some(self.cursor.map_or(0, row).min(last));
-            self.moves += 1;
+            self.follow(true);
         }
     }
 
@@ -201,6 +255,10 @@ impl Choice for Search {
             matches: Rc::default(),
             cursor: None,
             moves: 0,
+            to_rows: false,
+            seen: Rc::default(),
+            tried: false,
+            room: f32::INFINITY,
         }
     }
 
@@ -223,7 +281,11 @@ impl Choice for Search {
                 self.query = query;
                 self.find();
             }
-            Act::Point(row) => self.cursor = Some(row),
+            Act::Point(row) => {
+                self.cursor = Some(row);
+                self.tried = false;
+                self.seen.set(None);
+            }
             Act::Choose(row) => return self.choose(Some(row)),
         }
         Answer::STAY
@@ -236,7 +298,7 @@ impl Choice for Search {
             Named::PageUp => self.move_to(|row| row.saturating_sub(PAGE)),
             Named::PageDown => self.move_to(|row| row + PAGE),
             // The Enter that opened the list may still be down.
-            Named::Enter if !repeat => return Some(self.choose(self.cursor)),
+            Named::Enter if !repeat => return Some(self.enter()),
             Named::Enter => {}
             Named::Escape => {
                 return Some(Answer {
@@ -247,6 +309,21 @@ impl Choice for Search {
             _ => return None,
         }
         Some(Answer::STAY)
+    }
+
+    fn full_height(&self, t: &Theme) -> f32 {
+        // Until the list is there, take the side with more room: most systems
+        // have more fonts than fit anywhere.
+        let Some(families) = &self.given.families else {
+            return f32::INFINITY;
+        };
+        frame_height(t) + families.names().len().max(1) as f32 * t.sizes.list_row_touch
+    }
+
+    fn fit(&mut self, t: &Theme, room: f32) -> bool {
+        let before = self.rows_height(t);
+        self.room = room;
+        self.rows_height(t) != before
     }
 
     fn content(&self, t: &Theme, cx: Chrome, _focus: Option<usize>) -> Element<'static, Act> {
@@ -260,7 +337,6 @@ impl Choice for Search {
             Act::Type(String::new()),
             Id::unique(),
         );
-        let row = t.sizes.list_row_touch;
         let families = self.given.families.as_ref();
         let count = families.map_or(0, |families| families.names().len());
         let message = match families {
@@ -268,6 +344,14 @@ impl Choice for Search {
             Some(_) if count == 0 => Some("No fonts found"),
             Some(_) if self.matches.is_empty() => Some("No matching fonts"),
             Some(_) => None,
+        };
+        let rail = t.sizes.progress_girth;
+        let scrolling = |page: Element<'static, Act>| {
+            let bar = Scrollbar::new().width(rail).scroller_width(rail);
+            scrollable(page)
+                .direction(Direction::Vertical(bar.spacing(t.sizes.gap_tight)))
+                .width(Fill)
+                .style(style::scrollable::rest(t, cx))
         };
         let rows: Element<'static, Act> = match (message, families) {
             (Some(message), _) => container(empty_state_row(t, cx, message))
@@ -281,29 +365,26 @@ impl Choice for Search {
                     self.matches.clone(),
                     self.cursor,
                     families.position(&self.given.current),
+                    self.seen.clone(),
                 );
-                let rail = t.sizes.progress_girth;
-                let bar = Scrollbar::new().width(rail).scroller_width(rail);
-                let page = scrollable(Element::new(list))
-                    .direction(Direction::Vertical(bar.spacing(t.sizes.gap_tight)))
-                    .width(Fill)
-                    .style(style::scrollable::rest(t, cx));
-                Element::new(Follow {
-                    page: page.into(),
-                    row: self.cursor.unwrap_or(0),
-                    row_height: row,
-                    moves: self.moves,
-                })
+                scrolling(Element::new(list)).into()
             }
             (None, None) => Space::new().into(),
         };
-        // The room of all the families, or the popover would change its height,
-        // and even its side of the button, while the user types.
-        let rows = container(rows).height(count.max(1) as f32 * row);
-        container(column![field, rows].spacing(t.sizes.gap_tight))
+        let rows = container(rows).height(self.rows_height(t));
+        // This scrolls only in a window too low for the field and one row.
+        let page = scrolling(column![field, rows].spacing(t.sizes.gap_tight).into());
+        let popover = container(page)
             .width(t.sizes.popover_width)
             .padding(t.sizes.popover_padding)
-            .style(style::container::popover(t, cx))
-            .into()
+            .style(style::container::popover(t, cx));
+        Element::new(Follow {
+            popover: popover.into(),
+            row: self.cursor.unwrap_or(0),
+            row_height: t.sizes.list_row_touch,
+            moves: self.moves,
+            to_rows: self.to_rows,
+            seen: self.seen.clone(),
+        })
     }
 }

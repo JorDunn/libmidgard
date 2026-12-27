@@ -2,7 +2,7 @@
 //! all, and shapes the names in view only: a system can have a thousand
 //! families.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::rc::Rc;
@@ -45,8 +45,18 @@ pub(super) struct List {
     glyph: f32,
     /// How far a finger can move in a tap.
     tolerance: f32,
+    seen: Rc<Cell<Option<Seen>>>,
     rest: Look,
     highlighted: Look,
+}
+
+/// How much of the highlighted row a frame showed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Seen {
+    Whole,
+    /// At least half of it, so its name can be read.
+    Part,
+    Hidden,
 }
 
 /// A row, and the check mark of the current family in it.
@@ -64,6 +74,9 @@ pub(super) struct State {
 
 struct Press {
     row: usize,
+    /// The matches that it was one of. With others, the row holds another
+    /// family.
+    matches: Rc<[usize]>,
     /// Where a finger went down in the window, if it was a finger.
     finger: Option<(touch::Finger, Point)>,
 }
@@ -76,6 +89,7 @@ impl List {
         matches: Rc<[usize]>,
         cursor: Option<usize>,
         current: Option<usize>,
+        seen: Rc<Cell<Option<Seen>>>,
     ) -> Self {
         let look = |highlighted: bool| {
             let style = style::button::list_row(t, cx, highlighted, false);
@@ -96,6 +110,7 @@ impl List {
             gap: t.sizes.pill_gap,
             glyph: t.sizes.icon_row,
             tolerance: t.sizes.tap_tolerance,
+            seen,
             rest: look(false),
             highlighted: look(true),
         }
@@ -156,6 +171,13 @@ impl Widget<Act, iced::Theme, iced::Renderer> for List {
     ) {
         let state = tree.state.downcast_mut::<State>();
         let row = self.row_at(layout, cursor);
+        let press = |finger| {
+            row.map(|row| Press {
+                row,
+                matches: self.matches.clone(),
+                finger,
+            })
+        };
         match event {
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 if let Some(row) = row.filter(|row| self.cursor != Some(*row)) {
@@ -163,17 +185,14 @@ impl Widget<Act, iced::Theme, iced::Renderer> for List {
                 }
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
-                state.pressed = row.map(|row| Press { row, finger: None });
+                state.pressed = press(None);
                 if row.is_some() {
                     shell.capture_event();
                 }
             }
             // Not captured, so that the finger can also scroll the list.
             Event::Touch(touch::Event::FingerPressed { id, position }) => {
-                state.pressed = row.map(|row| Press {
-                    row,
-                    finger: Some((*id, *position)),
-                });
+                state.pressed = press(Some((*id, *position)));
             }
             Event::Touch(touch::Event::FingerMoved { id, position }) => {
                 let scrolls = state.pressed.as_ref().is_some_and(|press| {
@@ -187,8 +206,13 @@ impl Widget<Act, iced::Theme, iced::Renderer> for List {
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
             | Event::Touch(touch::Event::FingerLifted { .. }) => {
-                if let Some(press) = state.pressed.take() {
-                    if row == Some(press.row) {
+                let finger = match event {
+                    Event::Touch(touch::Event::FingerLifted { id, .. }) => Some(*id),
+                    _ => None,
+                };
+                let ends = |press: &mut Press| press.finger.map(|(id, _)| id) == finger;
+                if let Some(press) = state.pressed.take_if(ends) {
+                    if row == Some(press.row) && Rc::ptr_eq(&press.matches, &self.matches) {
                         shell.publish(Act::Choose(press.row));
                         shell.capture_event();
                     }
@@ -240,6 +264,16 @@ impl Widget<Act, iced::Theme, iced::Renderer> for List {
                 height: self.row,
                 ..bounds
             };
+            if self.cursor == Some(row) {
+                let shown = place.intersection(viewport).map_or(0.0, |seen| seen.height);
+                self.seen.set(Some(if shown >= self.row - 0.5 {
+                    Seen::Whole
+                } else if shown >= self.row / 2.0 {
+                    Seen::Part
+                } else {
+                    Seen::Hidden
+                }));
+            }
             if let Some(fill) = look.row.background {
                 renderer.fill_quad(
                     renderer::Quad {
@@ -280,14 +314,18 @@ impl Widget<Act, iced::Theme, iced::Renderer> for List {
 }
 
 /// Scrolls the rows to the highlighted one when it moves, or when the height of
-/// the list changes. A widget cannot scroll the scrollable that it is in, so
+/// the popover changes. A widget cannot scroll the scrollable that it is in, so
 /// this one is round it.
 pub(super) struct Follow {
-    pub(super) page: Element<'static, Act>,
+    pub(super) popover: Element<'static, Act>,
     pub(super) row: usize,
     pub(super) row_height: f32,
     /// Another number means that the highlight moved.
     pub(super) moves: u64,
+    /// Where the popover is too low for the search field and a row, show the
+    /// row.
+    pub(super) to_rows: bool,
+    pub(super) seen: Rc<Cell<Option<Seen>>>,
 }
 
 /// What [`Follow`] has scrolled for.
@@ -307,15 +345,15 @@ impl Widget<Act, iced::Theme, iced::Renderer> for Follow {
     }
 
     fn children(&self) -> Vec<Tree> {
-        vec![Tree::new(&self.page)]
+        vec![Tree::new(&self.popover)]
     }
 
     fn diff(&self, tree: &mut Tree) {
-        tree.diff_children(std::slice::from_ref(&self.page));
+        tree.diff_children(std::slice::from_ref(&self.popover));
     }
 
     fn size(&self) -> Size<Length> {
-        self.page.as_widget().size()
+        self.popover.as_widget().size()
     }
 
     fn layout(
@@ -324,8 +362,11 @@ impl Widget<Act, iced::Theme, iced::Renderer> for Follow {
         renderer: &iced::Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        let page = &mut tree.children[0];
-        let node = self.page.as_widget_mut().layout(page, renderer, limits);
+        let popover = &mut tree.children[0];
+        let node = self
+            .popover
+            .as_widget_mut()
+            .layout(popover, renderer, limits);
         let done = tree.state.downcast_mut::<Done>();
         let height = node.size().height;
         if done.moves != self.moves || done.height != height {
@@ -336,11 +377,13 @@ impl Widget<Act, iced::Theme, iced::Renderer> for Follow {
             let mut show = ShowRow {
                 top: self.row as f32 * self.row_height,
                 height: self.row_height,
+                to_rows: self.to_rows,
+                inside: false,
             };
             let layout = Layout::new(&node);
-            self.page
+            self.popover
                 .as_widget_mut()
-                .operate(page, layout, renderer, &mut show);
+                .operate(popover, layout, renderer, &mut show);
         }
         node
     }
@@ -352,10 +395,10 @@ impl Widget<Act, iced::Theme, iced::Renderer> for Follow {
         renderer: &iced::Renderer,
         operation: &mut dyn Operation,
     ) {
-        let page = &mut tree.children[0];
-        self.page
+        let popover = &mut tree.children[0];
+        self.popover
             .as_widget_mut()
-            .operate(page, layout, renderer, operation);
+            .operate(popover, layout, renderer, operation);
     }
 
     fn update(
@@ -369,9 +412,9 @@ impl Widget<Act, iced::Theme, iced::Renderer> for Follow {
         shell: &mut Shell<'_, Act>,
         viewport: &Rectangle,
     ) {
-        let page = &mut tree.children[0];
-        self.page.as_widget_mut().update(
-            page, event, layout, cursor, renderer, clipboard, shell, viewport,
+        let popover = &mut tree.children[0];
+        self.popover.as_widget_mut().update(
+            popover, event, layout, cursor, renderer, clipboard, shell, viewport,
         );
     }
 
@@ -383,10 +426,10 @@ impl Widget<Act, iced::Theme, iced::Renderer> for Follow {
         viewport: &Rectangle,
         renderer: &iced::Renderer,
     ) -> mouse::Interaction {
-        let page = &tree.children[0];
-        self.page
+        let popover = &tree.children[0];
+        self.popover
             .as_widget()
-            .mouse_interaction(page, layout, cursor, viewport, renderer)
+            .mouse_interaction(popover, layout, cursor, viewport, renderer)
     }
 
     fn draw(
@@ -399,17 +442,23 @@ impl Widget<Act, iced::Theme, iced::Renderer> for Follow {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        let page = &tree.children[0];
-        self.page
+        // The list says more, if it is drawn at all.
+        self.seen.set(Some(Seen::Hidden));
+        let popover = &tree.children[0];
+        self.popover
             .as_widget()
-            .draw(page, renderer, theme, style, layout, cursor, viewport);
+            .draw(popover, renderer, theme, style, layout, cursor, viewport);
     }
 }
 
-/// Scrolls just far enough to show a row.
+/// Scrolls the popover to its field or its rows, and the rows in it just far
+/// enough to show one.
 struct ShowRow {
     top: f32,
     height: f32,
+    to_rows: bool,
+    /// The scrollable of the popover has been there; the next is of the rows.
+    inside: bool,
 }
 
 impl Operation for ShowRow {
@@ -425,6 +474,13 @@ impl Operation for ShowRow {
         translation: Vector,
         state: &mut dyn Scrollable,
     ) {
+        if !std::mem::replace(&mut self.inside, true) {
+            // To one end or the other.
+            let all = content_bounds.height;
+            let y = if self.to_rows { all } else { -all };
+            state.scroll_by(AbsoluteOffset { x: 0.0, y }, bounds, content_bounds);
+            return;
+        }
         let row = Rectangle {
             y: bounds.y + self.top - translation.y,
             height: self.height,

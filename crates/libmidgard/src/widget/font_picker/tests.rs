@@ -200,7 +200,8 @@ impl Page {
     /// The bounds of the search field and of the room for the rows.
     fn parts(&mut self) -> [Rectangle; 2] {
         let node = self.node();
-        let column = Layout::new(&node).child(0);
+        // The scrolling part, and the column in it.
+        let column = Layout::new(&node).child(0).child(0);
         [column.child(0).bounds(), column.child(1).bounds()]
     }
 
@@ -548,12 +549,19 @@ impl Page {
     }
 }
 
+/// The height of a popover with room for `rows` rows.
+fn height_of(t: &Theme, rows: usize) -> f32 {
+    let s = t.sizes;
+    2.0 * s.popover_padding + s.list_row + s.gap_tight + rows as f32 * s.list_row_touch
+}
+
 #[test]
-fn the_popover_keeps_its_place_while_the_user_types() {
-    // Opens down and up.
+fn the_popover_is_as_tall_as_the_matches_and_keeps_its_side() {
+    // Opens down and up. One match would also fit under the second button.
     for top in [0.0, 400.0] {
+        let t = Theme::default();
         let mut page = Page::with(
-            Theme::default(),
+            t.clone(),
             Chrome::Window,
             "Family 0000",
             Some(many(200)),
@@ -561,15 +569,189 @@ fn the_popover_keeps_its_place_while_the_user_types() {
             ROOM,
         )
         .open();
-        let (popover, button) = (page.popover(), page.button());
-        assert!(!popover.intersects(&button));
-        assert_eq!(popover.y > button.y, top == 0.0);
-        assert!(popover.y >= 0.0 && popover.y + popover.height <= ROOM.height);
-        for text in ["0", "19", "x"] {
+        let button = page.button();
+        let down = top == 0.0;
+        let most = page.popover().height;
+        let check = |page: &mut Page, rows: usize, what: &str| {
+            let popover = page.popover();
+            assert_eq!(popover.height, height_of(&t, rows).min(most), "{what}");
+            assert_eq!(popover.y > button.y, down, "{top} {what}");
+            // It stays at the button.
+            let gap = if down {
+                popover.y - button.y - button.height
+            } else {
+                button.y - popover.y - popover.height
+            };
+            assert!((gap - t.sizes.gap_tight).abs() <= 0.5, "{what}: {gap}");
+            assert_eq!(page.focus(), "search");
+        };
+        check(&mut page, 200, "all");
+        for text in ["01", "9", "x"] {
             page.write(text);
-            assert_eq!(page.popover(), popover, "{text}");
+            // Without a match there is one line that says so.
+            let rows = page.search().matches.len().max(1);
+            check(&mut page, rows, text);
         }
+        page.key(Backspace);
+        page.key(Backspace);
+        check(&mut page, many(200).search("01").len(), "01 again");
     }
+}
+
+#[test]
+fn a_pointer_at_rest_does_not_take_the_highlight_when_the_popover_moves() {
+    let mut page = Page::with(
+        Theme::default(),
+        Chrome::Window,
+        "Family 0000",
+        Some(many(200)),
+        400.0,
+        ROOM,
+    )
+    .open();
+    let at = page.row(3);
+    let moved = Event::Mouse(mouse::Event::CursorMoved { position: at });
+    let got = page.app.send(moved, Some(at));
+    page.answer(got);
+    assert_eq!(page.highlighted().as_deref(), Some("Family 0003"));
+    page.write("01");
+    assert_eq!(page.highlighted().as_deref(), Some("Family 0001"));
+    let base = iced::Color::WHITE;
+    page.app.draw(base, Some(at));
+    page.key(Enter);
+    assert_eq!(page.said, ["Family 0001"]);
+}
+
+#[test]
+fn the_side_follows_the_room_of_a_new_window_size() {
+    let theme = Theme::default();
+    let mut page = Page::with(
+        theme,
+        Chrome::Window,
+        "Family 0000",
+        Some(many(200)),
+        400.0,
+        ROOM,
+    )
+    .open();
+    page.write("0199");
+    let button = page.button();
+    assert!(page.popover().y < button.y);
+    for (height, down) in [(1200.0, true), (640.0, false), (500.0, false)] {
+        page.app.resize(Size::new(ROOM.width, height));
+        let popover = page.popover();
+        assert_eq!(popover.y > button.y, down, "{height}");
+        assert!(!popover.intersects(&button), "{height}");
+        // The search does not change the side in the new window either.
+        (0..4).for_each(|_| page.key(Backspace));
+        assert_eq!(page.popover().y > button.y, down, "{height}");
+        page.write("0199");
+    }
+}
+
+#[test]
+fn a_press_is_forgotten_when_other_families_come_under_it() {
+    use mouse::{Button::Left, Event::*};
+    let mut page = Page::new("Inter", Some(few())).open();
+    let at = page.row(1);
+    page.app.send(Event::Mouse(ButtonPressed(Left)), Some(at));
+    page.write("noto");
+    let got = page.app.send(Event::Mouse(ButtonReleased(Left)), Some(at));
+    assert_eq!(got, []);
+    assert!(page.is_open());
+
+    // Also when the app brings another list.
+    let mut page = Page::new("Inter", Some(few())).open();
+    page.app.send(Event::Mouse(ButtonPressed(Left)), Some(at));
+    page.families = Some(many(9));
+    page.show();
+    let got = page.app.send(Event::Mouse(ButtonReleased(Left)), Some(at));
+    assert_eq!(got, []);
+}
+
+#[test]
+fn only_the_finger_that_pressed_a_row_chooses_it() {
+    let mut page = Page::new("Inter", Some(few())).open();
+    let position = page.row(1);
+    let id = touch::Finger(0);
+    let down = touch::Event::FingerPressed { id, position };
+    page.app.send(Event::Touch(down), Some(position));
+    let id = touch::Finger(1);
+    let up = touch::Event::FingerLifted { id, position };
+    assert_eq!(page.app.send(Event::Touch(up), Some(position)), []);
+    assert!(page.is_open());
+}
+
+#[test]
+fn enter_first_shows_a_highlighted_row_that_the_wheel_moved_away() {
+    let mut page = Page::new("Family 0000", Some(many(100))).open();
+    page.draw();
+    let over = page.row(2);
+    page.app.wheel(over, -960.0);
+    page.draw();
+    assert_eq!(page.built()[0].0, 20);
+    page.key(Enter);
+    assert_eq!(page.said, [""; 0]);
+    page.draw();
+    assert_eq!(page.built()[0].0, 0, "back in view");
+    page.key(Enter);
+    assert_eq!(page.said, ["Family 0000"]);
+}
+
+#[test]
+fn a_low_window_shows_the_search_field_and_then_the_row() {
+    for height in [420.0, 330.0, 300.0, 270.0, 250.0] {
+        let room = Size::new(ROOM.width, height);
+        let theme = Theme::default();
+        let top = height / 2.0 - 60.0;
+        let mut page = Page::with(
+            theme,
+            Chrome::Window,
+            "Family 0050",
+            Some(many(100)),
+            top,
+            room,
+        )
+        .open();
+        let (t, cx) = (page.theme.clone(), page.cx);
+        let focus = t.ground(cx).interaction.focus.into_iced().into_rgba8();
+        let selection = t.ground(cx).interaction.selection.into_iced().into_rgba8();
+        // How much of a color there is down through the popover.
+        let count = |page: &mut Page, color: [u8; 4]| {
+            let (popover, shot) = (page.popover(), page.draw());
+            let x = popover.x + 300.0;
+            (popover.y as u32..(popover.y + popover.height) as u32)
+                .filter(|y| shot.at(Point::new(x, *y as f32)) == color)
+                .count()
+        };
+        // Both edges of the ring of the field.
+        assert!(count(&mut page, focus) >= 4, "{height}");
+        let mut presses = 0;
+        while page.is_open() {
+            let seen = count(&mut page, selection);
+            page.key(Enter);
+            presses += 1;
+            assert!(page.is_open() || seen >= 30, "{height}: chose with {seen}");
+            assert!(presses <= 3, "{height}: no choice");
+        }
+        assert_eq!(page.said, ["Family 0050"]);
+
+        // Typing brings the field back.
+        page.key(Enter);
+        page.key(ArrowDown);
+        page.draw();
+        page.write("7");
+        assert!(count(&mut page, focus) >= 4, "{height}");
+    }
+}
+
+#[test]
+fn escape_with_a_modifier_keeps_the_focus_in_the_field() {
+    let mut page = Page::new("Inter", Some(few())).open();
+    page.app.press_with(Escape, Modifiers::SHIFT, false);
+    assert!(!page.app.captured);
+    assert!(page.is_open());
+    assert_eq!(page.focus(), "search");
 }
 
 #[test]

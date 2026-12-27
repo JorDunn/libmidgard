@@ -1150,14 +1150,18 @@ top it holds:
 | Current family | A `Check` icon at the end of its row, `icon_row` in the color of the row's text |
 | No rows | One line that says why, as in an empty list |
 
-The rows scroll and the search field stays. The room for the rows is that of all the
-families, or what the window has, and it stays the same while the user searches, so that
-nothing moves under the pointer or the eye.
+The popover is as tall as the matches, or one row for the line that says why there are
+none, up to the space available. Then the rows scroll and the search field stays. The side
+of the button is chosen for the height of all the families, so a search never moves the
+popover to the other side. Over the button, its lower edge stays at the button. A new
+window size, or a page that scrolls, can change the side. Where there is no room for the
+search field and one row, the popover scrolls as a whole: to the field when the user types,
+and to the row when the highlight moves.
 
 The keyboard focus stays in the search field, with its [ring](#focus). The highlighted row
 is `selection`, as in a menu. It is the current family when the list opens, and the first
-match after typing. Up, Down, Page Up, Page Down and the pointer move it. Enter chooses it.
-Escape closes the list and changes nothing. Both return the focus to the button.
+match after typing. Up, Down, Page Up, Page Down and the pointer move it. Enter chooses it,
+or first brings it back when the wheel or a low window has put it out of view. Escape closes the list and changes nothing. Both return the focus to the button.
 
 Names are in the type of the theme, not each in its own font: a font of symbols would not
 be readable, and each preview would have to load a font.

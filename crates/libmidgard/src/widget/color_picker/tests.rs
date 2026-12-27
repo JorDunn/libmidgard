@@ -379,8 +379,18 @@ fn escape_brings_back_the_color_from_before() {
     assert!(!page.is_open());
     assert_eq!(page.said, []);
     // Closed, it leaves Escape to the app.
-    page.key(Escape);
+    assert_eq!(page.app.press(Escape), []);
     assert!(!page.app.captured);
+}
+
+#[test]
+fn escape_with_a_modifier_does_not_take_the_focus_from_the_field() {
+    let mut page = Page::open();
+    page.write("#010203");
+    page.app.press_with(Escape, Modifiers::SHIFT, false);
+    assert!(!page.app.captured, "it is the app's");
+    assert!(page.is_open());
+    assert_eq!(page.focus(), "field");
 }
 
 #[test]

@@ -40,6 +40,19 @@ pub(super) trait Choice: 'static {
     /// it goes on to the part that has the focus.
     fn key(&mut self, key: Named, repeat: bool) -> Option<Answer<Self::Value>>;
 
+    /// The height of the popover when it shows all that it can. The side of the
+    /// button is chosen for this height, so that a popover that gets lower
+    /// while the user works stays where it is. Zero for one that does not.
+    fn full_height(&self, _t: &Theme) -> f32 {
+        0.0
+    }
+
+    /// Takes the height that the popover may have, before each layout. Returns
+    /// whether [`content`](Self::content) must be built again for it.
+    fn fit(&mut self, _t: &Theme, _room: f32) -> bool {
+        false
+    }
+
     /// The popover, while its stop number `focus` has the focus.
     fn content(&self, t: &Theme, cx: Chrome, focus: Option<usize>) -> Element<'static, Self::Act>;
 }
@@ -446,6 +459,8 @@ impl<C: Choice, M> Widget<M, iced::Theme, iced::Renderer> for Picker<'_, C, M> {
             button: &mut self.button,
             button_tree: &mut tree.children[0],
             button_layout: layout,
+            theme: &self.theme,
+            cx: self.cx,
             anchor: layout.bounds() + translation,
             gap: self.theme.sizes.gap_tight,
             margin: self.theme.sizes.island_gap,
@@ -461,6 +476,8 @@ struct Popover<'a, 'b, C: Choice, M> {
     button: &'b mut Element<'a, Toggle>,
     button_tree: &'b mut Tree,
     button_layout: Layout<'b>,
+    theme: &'b Theme,
+    cx: Chrome,
     /// Where the button is in the window.
     anchor: Rectangle,
     /// Between the button and the popover.
@@ -513,9 +530,6 @@ impl<C: Choice, M> overlay::Overlay<M, iced::Theme, iced::Renderer> for Popover<
     /// The node is the whole window, or iced would cut the shadow off. Its
     /// child is the popover.
     fn layout(&mut self, renderer: &iced::Renderer, window: Size) -> layout::Node {
-        let (Some(open), Some(content)) = (&mut self.state.open, self.content.as_mut()) else {
-            return layout::Node::new(window);
-        };
         let top = self.anchor.y - self.gap;
         let bottom = self.anchor.y + self.anchor.height + self.gap;
         let above = (top - self.margin).max(0.0);
@@ -524,6 +538,14 @@ impl<C: Choice, M> overlay::Overlay<M, iced::Theme, iced::Renderer> for Popover<
             (window.width - 2.0 * self.margin).max(0.0),
             above.max(below),
         );
+        if self.state.choice.fit(self.theme, most.height) {
+            *self.content = None;
+        }
+        let full = self.state.choice.full_height(self.theme);
+        let content = built(self.content, self.theme, self.cx, self.state);
+        let (Some(content), Some(open)) = (content, &mut self.state.open) else {
+            return layout::Node::new(window);
+        };
         let node = content.as_widget_mut().layout(
             &mut open.tree,
             renderer,
@@ -532,7 +554,7 @@ impl<C: Choice, M> overlay::Overlay<M, iced::Theme, iced::Renderer> for Popover<
         let Size { width, height } = node.size();
         // Down, unless it only fits above, or fits nowhere and has more room
         // there.
-        let y = if height <= below || below >= above {
+        let y = if height.max(full) <= below || below >= above {
             bottom
         } else {
             top - height
@@ -587,6 +609,11 @@ impl<C: Choice, M> overlay::Overlay<M, iced::Theme, iced::Renderer> for Popover<
                     return;
                 }
             }
+            // The app's. iced's text field would let go of the focus.
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: Key::Named(Named::Escape),
+                ..
+            }) => return,
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
             | Event::Touch(touch::Event::FingerPressed { .. }) => {
                 pressed = cursor.is_over(layout.bounds());
