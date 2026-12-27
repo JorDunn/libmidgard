@@ -98,6 +98,17 @@ impl<M> App<M> {
     }
 
     pub fn press_with(&mut self, named: key::Named, modifiers: Modifiers, repeat: bool) -> Vec<M> {
+        self.press_at(named, modifiers, repeat, None)
+    }
+
+    /// A key press while the pointer rests at `at`.
+    pub fn press_at(
+        &mut self,
+        named: key::Named,
+        modifiers: Modifiers,
+        repeat: bool,
+        at: Option<Point>,
+    ) -> Vec<M> {
         let key = keyboard::Key::Named(named);
         let event = Event::Keyboard(keyboard::Event::KeyPressed {
             key: key.clone(),
@@ -108,7 +119,13 @@ impl<M> App<M> {
             text: None,
             repeat,
         });
-        self.send(event, None)
+        self.send(event, at)
+    }
+
+    /// The user now holds these modifier keys, and no other.
+    pub fn hold(&mut self, modifiers: Modifiers) {
+        let event = keyboard::Event::ModifiersChanged(modifiers);
+        self.send(Event::Keyboard(event), None);
     }
 
     /// Presses and lets go of the left button, then draws a frame.

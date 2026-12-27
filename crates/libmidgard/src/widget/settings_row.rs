@@ -8,10 +8,12 @@ use iced::advanced::widget::{Operation, Tree};
 use iced::advanced::{layout, mouse, overlay, renderer, Clipboard, Layout, Shell, Widget};
 use iced::widget::text::Wrapping;
 use iced::widget::{column, Column};
-use iced::{touch, window, Element, Event, Fill, Length, Point, Rectangle, Shrink, Size, Vector};
+use iced::{
+    keyboard, touch, window, Element, Event, Fill, Length, Point, Rectangle, Shrink, Size, Vector,
+};
 use midgard_theme::{Chrome, Theme, TypeRole, PADDINGS};
 
-use super::focus::RowMark;
+use super::focus::{pointer_for, RowMark};
 use super::text::{self, TextTier};
 use super::{hairline, section_heading};
 use crate::convert::ColorExt;
@@ -33,7 +35,8 @@ pub struct SettingsRow<'a> {
 ///
 /// `control` is any element. The row keeps no state and takes no keyboard
 /// focus: the Tab key goes from control to control, in the order of the rows,
-/// and each control has its own keys and focus ring. iced gives the focus to
+/// and each control has its own keys and focus ring. A control gets no key only
+/// because the pointer is over it, as iced's slider otherwise does. iced gives the focus to
 /// text fields only, so wrap any other control in
 /// [`focus_stop`](super::focus_stop). Put the page in
 /// [`keep_focus_in_view`](super::keep_focus_in_view), and it scrolls to the
@@ -221,18 +224,20 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Row<'_, M> {
         let control = self.parts[CONTROL].as_widget_mut();
         let (tree, layout) = (&mut tree.children[CONTROL], layout.child(CONTROL));
         if !self.disabled {
+            let cursor = pointer_for(event, cursor);
             control.update(
                 tree, event, layout, cursor, renderer, clipboard, shell, viewport,
             );
             return;
         }
-        // The control may have had the focus, the pointer or a press when the
-        // row became disabled. Let it see the end of them, and drop what it
-        // says.
+        // The control may have had the focus, the pointer, a press or a
+        // modifier key when the row became disabled. Let it see the end of
+        // them, and drop what it says.
         control.operate(tree, layout, renderer, &mut focusable::unfocus::<()>());
         if matches!(
             event,
             Event::Window(window::Event::RedrawRequested(_))
+                | Event::Keyboard(keyboard::Event::ModifiersChanged(_))
                 | Event::Mouse(mouse::Event::ButtonReleased(_))
                 | Event::Touch(touch::Event::FingerLifted { .. } | touch::Event::FingerLost { .. })
         ) {
@@ -346,7 +351,7 @@ mod tests {
     use super::*;
 
     use iced::advanced::widget::Id;
-    use iced::keyboard::key::Named;
+    use iced::keyboard::{key::Named, Modifiers};
     use iced::widget::{container, pick_list, scrollable, slider, text_input, toggler, Space};
 
     use crate::style::every_theme_and_chrome;
@@ -572,6 +577,69 @@ mod tests {
         app.show(rows(&t, "A setting", true));
         app.show(rows(&t, "A setting", false));
         assert_eq!(app.stops(), (None, 6));
+    }
+
+    #[test]
+    fn a_row_keeps_keys_from_a_bare_slider_under_the_pointer() {
+        let t = Theme::default();
+        let slider = slider(0.0..=10.0, 5.0, Msg::Slide);
+        let row = settings_row(&t, Chrome::Window, words("Volume", false), slider);
+        let mut app = App::new(Size::new(300.0, 100.0), row);
+        let at = Point::new(200.0, app.node.bounds().center_y());
+        let none = Modifiers::empty();
+        assert_eq!(app.press_at(Named::ArrowUp, none, false, Some(at)), []);
+        assert!(!app.captured);
+        // The slider is there: a press reaches it.
+        assert_ne!(app.click(at), []);
+    }
+
+    #[test]
+    fn a_disabled_row_does_not_miss_that_a_modifier_was_let_go() {
+        let row = |disabled| {
+            let slider = slider(0.0..=10.0, 5.0, Msg::Slide);
+            settings_row(
+                &Theme::default(),
+                Chrome::Window,
+                words("Volume", disabled),
+                slider,
+            )
+        };
+        let mut app = App::new(Size::new(300.0, 100.0), row(false));
+        app.hold(Modifiers::CTRL);
+        app.show(row(true));
+        app.hold(Modifiers::empty());
+        app.show(row(false));
+        // With Ctrl, a press on a slider means its default, and it has none.
+        let at = Point::new(290.0, app.node.bounds().center_y());
+        assert_ne!(app.click(at), []);
+    }
+
+    #[test]
+    fn a_row_that_turns_off_above_does_not_scroll_back_to_the_focus() {
+        let t = embedded_face(&Theme::default());
+        let page = |disabled| {
+            let field = || text_input("", "").on_input(Msg::Type);
+            let row = |disabled| settings_row(&t, Chrome::Window, words("Name", disabled), field());
+            let rows = Column::new()
+                .push(row(disabled))
+                .push(row(false))
+                .push(Space::new().height(900));
+            keep_focus_in_view(scrollable(rows).width(Fill).height(Fill))
+        };
+        let mut app = App::new(Size::new(300.0, 200.0), page(false));
+        app.tab();
+        app.tab();
+        app.wheel(Point::new(50.0, 100.0), -500.0);
+        for disabled in [true, false] {
+            app.show(page(disabled));
+            let stop = usize::from(!disabled);
+            assert_eq!(app.stops(), (Some(stop), stop + 1));
+            assert_eq!(app.seen().scrolls[0].1, 500.0);
+        }
+        // A move of the focus still scrolls.
+        app.shift_tab();
+        assert_eq!(app.stops().0, Some(0));
+        assert!(app.seen().scrolls[0].1 < 50.0);
     }
 
     #[test]

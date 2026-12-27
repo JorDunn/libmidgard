@@ -20,8 +20,11 @@ use crate::style;
 /// `on_key` gets the named keys that are pressed while the control has the
 /// focus, and returns the message for the ones that the control uses. A key
 /// without a message is left to the app, and so is a key with a modifier. A
-/// held Enter or Space counts once; a held arrow key repeats. A press on the
-/// control moves the focus to it, and a press elsewhere takes the focus away.
+/// held Enter or Space counts once; a held arrow key repeats. The place of the
+/// pointer does not matter for a key: iced's slider by itself answers Up and
+/// Down whenever the pointer is over it, and in a stop it does not. A press on
+/// the control moves the focus to it, and a press elsewhere takes the focus
+/// away.
 ///
 /// Do not wrap a control that takes the focus itself, such as a text field, an
 /// editor or a [`sidebar_list`](super::sidebar_list): it would be two stops.
@@ -123,6 +126,16 @@ fn aim(cursor: mouse::Cursor, target: Rectangle, control: Rectangle) -> mouse::C
     ))
 }
 
+/// The pointer that a control may see with `event`: none with a key. A key
+/// belongs to the focused control, but iced's slider answers Up and Down
+/// wherever the focus is, as long as the pointer is over it.
+pub(super) fn pointer_for(event: &Event, cursor: mouse::Cursor) -> mouse::Cursor {
+    match event {
+        Event::Keyboard(_) => mouse::Cursor::Unavailable,
+        _ => cursor,
+    }
+}
+
 impl<M> Widget<M, iced::Theme, iced::Renderer> for Stop<'_, M> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<Focus>()
@@ -215,7 +228,11 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Stop<'_, M> {
             &mut tree.children[0],
             event,
             control,
-            aim(cursor, layout.bounds(), control.bounds()),
+            aim(
+                pointer_for(event, cursor),
+                layout.bounds(),
+                control.bounds(),
+            ),
             renderer,
             clipboard,
             shell,
@@ -333,7 +350,8 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Stop<'_, M> {
 /// scrollables inside each other all of them do.
 ///
 /// It works for every widget that takes part in iced's focus order. The Tab
-/// key is up to the app: see [`focus_stop`].
+/// key is up to the app: see [`focus_stop`]. As there, no control in the page
+/// gets a key because the pointer is over it.
 ///
 /// ```no_run
 /// use iced::widget::{column, scrollable};
@@ -363,7 +381,7 @@ struct KeepInView<'a, M> {
 struct Last {
     size: Size,
     resized: bool,
-    /// The place of the focused control in the focus order, and its bounds.
+    /// Which control had the focus, as in [`Found::id`], and its bounds.
     focused: Option<(usize, Rectangle)>,
     in_view: bool,
 }
@@ -393,9 +411,9 @@ impl<M> KeepInView<'_, M> {
         let mut find = FindFocus::default();
         page.operate(tree, layout, renderer, &mut find);
 
-        let focused = find.found.as_ref().map(|f| (f.index, f.bounds));
-        let index = |focused: Option<(usize, Rectangle)>| focused.map(|(index, _)| index);
-        let went = index(focused) != index(last.focused);
+        let focused = find.found.as_ref().map(|f| (f.id, f.bounds));
+        let id = |focused: Option<(usize, Rectangle)>| focused.map(|(id, _)| id);
+        let went = id(focused) != id(last.focused);
         let shifted = std::mem::take(&mut last.resized) || focused != last.focused;
         last.focused = focused;
 
@@ -425,13 +443,15 @@ struct FindFocus {
     path: Vec<usize>,
     /// The last settings row.
     row: Option<Rectangle>,
-    /// How many controls take the focus.
-    stops: usize,
     found: Option<Found>,
 }
 
 struct Found {
-    index: usize,
+    /// The address of the control's state, only to tell controls apart. iced
+    /// keeps the state in one place while the control lives. The place in the
+    /// focus order would not do: it changes when a control before this one
+    /// comes or goes.
+    id: usize,
     bounds: Rectangle,
     row: Option<Rectangle>,
     path: Vec<usize>,
@@ -509,13 +529,12 @@ impl Operation for FindFocus {
     fn focusable(&mut self, _id: Option<&Id>, bounds: Rectangle, state: &mut dyn Focusable) {
         if state.is_focused() {
             self.found = Some(Found {
-                index: self.stops,
+                id: std::ptr::from_mut(state).cast::<()>() as usize,
                 bounds,
                 row: self.row.filter(|row| row.contains(bounds.center())),
                 path: self.path.clone(),
             });
         }
-        self.stops += 1;
     }
 
     fn custom(&mut self, _id: Option<&Id>, bounds: Rectangle, state: &mut dyn std::any::Any) {
@@ -622,7 +641,7 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for KeepInView<'_, M> {
             &mut tree.children[0],
             event,
             layout.child(0),
-            cursor,
+            pointer_for(event, cursor),
             renderer,
             clipboard,
             shell,
@@ -708,7 +727,7 @@ mod tests {
     use iced::keyboard::Modifiers;
     use iced::widget::{column, scrollable, slider, text_input, toggler, Space};
     use iced::Fill;
-    use Named::{ArrowDown, ArrowRight, Enter};
+    use Named::{ArrowDown, ArrowRight, ArrowUp, Enter};
 
     use crate::convert::ColorExt;
     use crate::style::every_theme_and_chrome;
@@ -789,6 +808,70 @@ mod tests {
         assert!(!app.captured, "a key without a message is the app's");
         assert_eq!(app.press_with(Enter, Modifiers::CTRL, false), []);
         assert!(!app.captured, "a key with a modifier is the app's");
+    }
+
+    #[test]
+    fn a_key_goes_to_the_focus_and_not_to_a_slider_under_the_pointer() {
+        let (t, cx) = (Theme::default(), Chrome::Window);
+        let mut app = App::new(
+            Size::new(200.0, 300.0),
+            column![
+                keyed(&t, cx, switch(&t, cx)),
+                keyed(&t, cx, volume(&t, cx)),
+                keyed(&t, cx, switch(&t, cx)),
+            ],
+        );
+        let slider = app.seen().stops[1];
+        // On the slider, and on the space of its target above it.
+        let above = Point::new(slider.center_x(), slider.y + 6.0);
+        for at in [Some(slider.center()), Some(above)] {
+            app.operate(focusable::unfocus::<()>());
+            let none = Modifiers::empty();
+            for key in [ArrowUp, ArrowDown] {
+                assert_eq!(app.press_at(key, none, false, at), []);
+                assert!(!app.captured);
+            }
+            for stop in 0..3 {
+                app.tab();
+                assert_eq!(app.stops().0, Some(stop));
+                for key in [ArrowUp, ArrowDown] {
+                    let got = app.press_at(key, none, false, at);
+                    assert_eq!(got, [Msg::Key(key)], "stop {stop}");
+                    // The app's own shortcut.
+                    let got = app.press_at(key, Modifiers::CTRL, false, at);
+                    assert_eq!(got, [], "stop {stop}");
+                    assert!(!app.captured);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_page_keeps_keys_from_a_bare_slider_under_the_pointer() {
+        let (t, cx) = (Theme::default(), Chrome::Window);
+        let rows = column![volume(&t, cx), keyed(&t, cx, switch(&t, cx)), field(0)];
+        let mut app = App::new(ROOM, keep_focus_in_view(scrollable(rows)));
+        let at = Some(Point::new(100.0, 8.0));
+        let press = |app: &mut App<Msg>| app.press_at(ArrowDown, Modifiers::empty(), false, at);
+        assert_eq!(press(&mut app), []);
+        app.tab();
+        assert_eq!(press(&mut app), [Msg::Key(ArrowDown)]);
+        app.tab();
+        assert_eq!(press(&mut app), []);
+    }
+
+    #[test]
+    fn the_wheel_with_ctrl_goes_to_the_control_under_the_pointer() {
+        let mut app = stops(&Theme::default(), Chrome::Window);
+        app.tab();
+        app.tab();
+        let at = Some(app.seen().stops[2].center());
+        let delta = mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 };
+        let turn = Event::Mouse(mouse::Event::WheelScrolled { delta });
+        assert_eq!(app.send(turn.clone(), at), []);
+        app.hold(Modifiers::CTRL);
+        assert_eq!(app.send(turn, at), [Msg::Slide(6.0)]);
+        assert_eq!(app.stops().0, Some(1), "the focus stays");
     }
 
     #[test]
