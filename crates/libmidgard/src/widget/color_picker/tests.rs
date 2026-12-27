@@ -889,7 +889,7 @@ fn a_translucent_color_shows_a_checker() {
             let color = START.with_alpha(alpha);
             let mut page = Page::with(t.clone(), cx, &[color], 0.0, ROOM);
             let button = page.button(0);
-            let reserved = style::container::focus_frame_padding(&t);
+            let reserved = ring_reach(&t);
             let left = button.x + reserved + PADDINGS.pill_button[1];
             let shot = page.draw();
             // The middle square and the one on its left.

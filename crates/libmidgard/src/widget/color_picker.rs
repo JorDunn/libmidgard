@@ -16,7 +16,7 @@ use midgard_theme::{Chrome, Color, Theme, TypeRole, PADDINGS};
 
 use self::hsv::Hsv;
 use self::track::{Look, Swatch, Track};
-use super::focus::{focus_stop_at, WHOLE};
+use super::focus::{focus_stop_at, ring_reach, WHOLE};
 use super::picker::{picker, Answer, Choice};
 use super::{centered, keep_focus_in_view};
 use crate::convert::{font, ColorExt};
@@ -347,7 +347,7 @@ fn content(t: &Theme, cx: Chrome, state: &Shades, focus: Option<usize>) -> Eleme
         part(Part::Shade, gap, radius.tile + gap),
         part(Part::Hue, 0.0, radius.control),
         part(Part::Alpha, 0.0, radius.control),
-        container(field).padding([0.0, style::container::focus_frame_padding(t)]),
+        container(field).padding([0.0, ring_reach(t)]),
     ]
     .spacing(gap);
     let rail = t.sizes.progress_girth;
