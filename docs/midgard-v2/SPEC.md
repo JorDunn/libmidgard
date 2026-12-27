@@ -582,8 +582,9 @@ checks, then the accessibility rules in section 4.4 for every ground in use.
 
   | Value | Accepted |
   |---|---|
-  | type `size` | 0.001 to 200 |
-  | `type.metrics.line_height` | 0.001 to 1000 (a renderer multiplies it by the size) |
+  | type `size` | 1 to 200 |
+  | `type.metrics.line_height` | above 0, at most 1000 |
+  | a line: type `size` times `type.metrics.line_height` | 1 px or more (a shorter one crashes a text editor on Page Up or Page Down) |
   | `geometry.radius.*` | a finite number of 0 or more (no upper limit: a renderer cuts a radius to half of the widget) |
   | `geometry.stroke.*` except `icon` | -1000 to 1000 |
   | shadow `y` | -1000 to 1000 |

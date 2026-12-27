@@ -806,25 +806,100 @@ fn a_shadow_outside_its_limits_is_refused_with_its_key() {
     }
 }
 
-/// A renderer multiplies the text size by the line height. A product that
-/// rounds to zero panics or hangs the text engine, and a huge one panics the
-/// renderer.
+/// A renderer multiplies the text size by the line height. A huge product
+/// panics it.
 #[test]
 fn a_text_size_or_line_height_outside_its_limits_is_refused() {
-    for tiny in [1e-45, 1e-30, 0.000_9] {
+    for tiny in [1e-45, 0.001, 0.999] {
         let size = refused(|f| f.typography.body.as_mut().unwrap().size = Some(tiny));
         assert_eq!(size, "type.body.size", "{tiny}");
     }
-    for value in [1e-45, 1e-30, 0.000_9, 1000.5, 1e30, 3e38] {
+    for value in [1e-45, 1e-30, 1000.5, 1e30, 3e38] {
         let line_height =
             refused(|f| f.typography.metrics.as_mut().unwrap().line_height = Some(value));
         assert_eq!(line_height, "type.metrics.line_height", "{value}");
     }
-    for (size, line_height) in [(0.001, 0.001), (200.0, 1000.0)] {
+    let mut f = file(MINIMAL);
+    f.typography.body.as_mut().unwrap().size = Some(200.0);
+    f.typography.metrics.as_mut().unwrap().line_height = Some(1000.0);
+    Theme::resolve(&f, light()).expect("the text is usable");
+}
+
+#[test]
+fn a_refused_text_size_names_both_limits() {
+    for size in [f32::NAN, 0.0, -4.0] {
         let mut f = file(MINIMAL);
         f.typography.body.as_mut().unwrap().size = Some(size);
-        f.typography.metrics.as_mut().unwrap().line_height = Some(line_height);
-        Theme::resolve(&f, light()).expect("the text is usable");
+        match Theme::resolve(&f, light()) {
+            Err(ThemeError::InvalidValue { reason, .. }) => {
+                assert_eq!(reason, format!("{size} is not a number from 1 to 200 px"));
+            }
+            other => panic!("expected InvalidValue, got {other:?}"),
+        }
+    }
+}
+
+/// Every role at `size`, so that one product decides.
+fn with_lines(size: f32, line_height: f32) -> ThemeFile {
+    let mut f = file(MINIMAL);
+    let t = &mut f.typography;
+    for role in [
+        &mut t.clock,
+        &mut t.title,
+        &mut t.heading,
+        &mut t.dialog_title,
+        &mut t.section,
+        &mut t.input_large,
+        &mut t.body,
+        &mut t.body_strong,
+        &mut t.bar,
+        &mut t.secondary,
+        &mut t.meta,
+        &mut t.label,
+        &mut t.keycap,
+        &mut t.code,
+        &mut t.date,
+    ] {
+        role.as_mut().unwrap().size = Some(size);
+    }
+    t.metrics.as_mut().unwrap().line_height = Some(line_height);
+    f
+}
+
+/// A text editor moves by a page with a division by the line height, cut to
+/// a whole number of px. A line under 1 px high makes that a division by
+/// zero.
+#[test]
+fn a_line_under_1_px_high_is_refused() {
+    // The last number below 1 and the first at it, as `f32` computes them.
+    let below = 1.0_f32.next_down();
+    for (size, line_height) in [(14.0, 0.07), (1.0, below), (200.0, 0.004_99)] {
+        assert_eq!(
+            invalid(&with_lines(size, line_height)),
+            "type.metrics.line_height",
+            "{size} x {line_height}"
+        );
+    }
+    for (size, line_height) in [(1.0, 1.0), (14.0, 0.072), (200.0, 0.005)] {
+        Theme::resolve(&with_lines(size, line_height), light()).expect("a line of 1 px or more");
+    }
+}
+
+/// The line height is shared, so one small role is enough.
+#[test]
+fn a_line_under_1_px_names_the_role_and_both_numbers() {
+    let mut f = file(MINIMAL);
+    f.typography.meta.as_mut().unwrap().size = Some(2.0);
+    f.typography.metrics.as_mut().unwrap().line_height = Some(0.25);
+    match Theme::resolve(&f, light()) {
+        Err(ThemeError::InvalidValue { path, reason }) => {
+            assert_eq!(path, "type.metrics.line_height");
+            assert_eq!(
+                reason,
+                "0.25 makes a line of type.meta (size 2) 0.5 px high, under 1 px"
+            );
+        }
+        other => panic!("expected InvalidValue, got {other:?}"),
     }
 }
 
@@ -867,7 +942,7 @@ fn a_travel_or_scale_outside_its_limit_is_refused_with_its_key() {
 #[test]
 fn a_small_but_usable_text_size_loads_with_its_warning() {
     let mut f = file(MINIMAL);
-    f.typography.meta.as_mut().unwrap().size = Some(0.5);
+    f.typography.meta.as_mut().unwrap().size = Some(1.0);
     let theme = Theme::resolve(&f, light()).expect("a small size is advisory");
     assert!(crate::rules::check(&theme)
         .iter()

@@ -729,12 +729,16 @@ mod tests {
     /// The smallest and largest text size and line height that theme
     /// resolution lets through (issue #238) draw in the widgets that lay
     /// text out, in a scrollable too, which gives them no height limit.
+    /// A text editor also moves by a page, which divides by the line height.
     #[test]
     fn the_extreme_accepted_text_metrics_draw() {
         use iced::widget::{column, scrollable, text, text_editor, text_input};
+        use text_editor::{Action, Motion};
 
-        let content = text_editor::Content::<iced::Renderer>::with_text("one\ntwo\n\nfour");
-        for (size, line_height) in [(0.001, 0.001), (200.0, 1000.0)] {
+        let mut content = text_editor::Content::<iced::Renderer>::with_text("one\ntwo\n\nfour");
+        // Lines of 1 px from the smallest size and from the largest one, a
+        // line of 1 px at iced's own line height, and the highest line.
+        for (size, line_height) in [(1.0, 1.0), (200.0, 0.005), (1.0, 1.3), (200.0, 1000.0)] {
             draw_in_software(
                 scrollable(column![
                     text("one\ntwo").size(size).line_height(line_height),
@@ -749,6 +753,18 @@ mod tests {
                 ])
                 .into(),
             );
+            // By itself, the editor has the height of the room. In the
+            // scrollable it has none, and a page is then billions of lines.
+            draw_in_software(
+                text_editor(&content)
+                    .size(size)
+                    .line_height(line_height)
+                    .on_action(|_| ())
+                    .into(),
+            );
+            // The editor keeps the metrics and the height it was drawn with.
+            content.perform(Action::Move(Motion::PageDown));
+            content.perform(Action::Move(Motion::PageUp));
         }
     }
 
