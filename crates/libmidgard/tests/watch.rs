@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 
 use futures_core::Stream;
 use midgard::live::{current, watch, AppearanceEvent, WatchOptions};
-use midgard_theme::Mode;
+use midgard_config::Config;
+use midgard_theme::{Mode, Preference, Selection};
 
 static ENV: Mutex<()> = Mutex::new(());
 
@@ -133,6 +134,25 @@ fn an_atomic_save_of_theme_toml_emits_exactly_one_changed() {
 
     tmp.save_atomic("theme.toml", DARK);
     assert_eq!(expect_changed(&rt, &mut events).mode, Mode::Dark);
+    expect_quiet(&rt, &mut events);
+}
+
+#[test]
+fn a_saved_selection_emits_exactly_one_changed() {
+    let _env = lock();
+    let tmp = Tmp::new("saved");
+    tmp.write("theme.toml", LIGHT);
+    let rt = runtime();
+    let mut events = watch(tmp.options(false));
+
+    let selection = Selection {
+        theme: "classic".into(),
+        mode: Preference::Fixed(Mode::Dark),
+        ..Selection::default()
+    };
+    Config::in_dir(&tmp.0).save_selection(&selection).unwrap();
+    let theme = expect_changed(&rt, &mut events);
+    assert_eq!((theme.id.as_str(), theme.mode), ("classic", Mode::Dark));
     expect_quiet(&rt, &mut events);
 }
 

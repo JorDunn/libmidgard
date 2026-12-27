@@ -230,6 +230,26 @@ fn save() -> Result<(), ConfigError> {
   if it has the file open, it can still overwrite a save.
 - A save waits for the disk, so keep it off the UI thread.
 
+The same feature saves the theme, the mode and the motion setting to `theme.toml`, for an
+app that changes the look of the whole desktop. A running app with the `live` feature of
+`libmidgard` restyles:
+
+```rust
+use midgard::theme::{Mode, Preference, Selection};
+use midgard_config::Config;
+
+fn dark_mode() -> Result<(), Box<dyn std::error::Error>> {
+    let mut selection = Selection::discover()?;
+    selection.mode = Preference::Fixed(Mode::Dark);
+    Config::new().save_selection(&selection)?;
+    Ok(())
+}
+```
+
+`theme`, `mode` and `reduce_motion` are all written, also when a value is `auto`. Comments
+and other keys stay, and the rules above for a system file apply. After a change of the
+mode, also call `midgard::live::system::sync_color_scheme`, so GTK and Qt apps follow.
+
 ## Saved state
 
 An app with history or searchable data can keep it in a small SQLite database,

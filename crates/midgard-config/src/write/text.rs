@@ -5,7 +5,8 @@
 //! again with toml_edit would not do: it turns Windows line ends into Unix
 //! ones, and it moves dotted keys of one table together.
 //!
-//! A path has at least two names: the table and the key.
+//! A path is the names that lead to a key: the tables, then the key itself.
+//! One name alone is a key at the top of the file.
 
 use std::ops::Range;
 
@@ -19,6 +20,14 @@ pub(super) fn set(text: &str, path: &[&str], value: &str) -> Result<String, Stri
     let new = match find(&document, path)? {
         Found::Value { value: old, .. } if same(&text[old.clone()], value) => text.to_string(),
         Found::Value { value: old, .. } => splice(text, old, value),
+        // A key at the top of the file, above the tables.
+        Found::Missing { body, .. } if path.len() == 1 => {
+            let line = format!("{} = {value}", dotted(path));
+            match body.entries(text).last() {
+                Some(last) => insert_line(text, line_end(text, last.end), &line),
+                None => insert_above_tables(text, &line),
+            }
+        }
         Found::Missing { body, table, depth } => {
             let line = |names: &[&str]| format!("{} = {value}", dotted(names));
             // A new line only where the table is written as lines. A nested
@@ -123,12 +132,15 @@ fn parse(text: &str) -> Result<Document<&str>, String> {
     Document::parse(text).map_err(|e| e.message().to_string())
 }
 
-/// The apps read the file with another crate, so ask that one.
+/// The apps read the file with another crate than the one that edits it, so
+/// ask both: toml_edit, for one, takes no integer above `i64::MAX`, and a
+/// file with one could never be saved again.
 fn checked(text: String) -> Result<String, String> {
-    match DeTable::parse(&text) {
-        Ok(_) => Ok(text),
-        Err(e) => Err(format!("the file would not be valid: {}", e.message())),
-    }
+    let read = DeTable::parse(&text).map(drop);
+    read.map_err(|e| e.message().to_string())
+        .and_then(|()| parse(&text).map(drop))
+        .map_err(|e| format!("the file would not be valid: {e}"))?;
+    Ok(text)
 }
 
 /// Whether two values say the same in different spellings.
@@ -288,6 +300,32 @@ fn splice(text: &str, range: Range<usize>, new: &str) -> String {
 
 fn insert(text: &str, at: usize, new: &str) -> String {
     splice(text, at..at, new)
+}
+
+/// Insert the first key of the top of the file: before the first table and
+/// the comments right above it, or at the end of a file without tables.
+fn insert_above_tables(text: &str, line: &str) -> String {
+    // Without a key above it, every line that starts with `[` is a header.
+    let mut at = 0;
+    let mut comments = None;
+    for each in text.split_inclusive('\n') {
+        let start = each.trim_start_matches(BOM).trim_start();
+        if start.starts_with('[') {
+            let mut at = comments.unwrap_or(at);
+            if at == 0 && text.starts_with(BOM) {
+                at = BOM.len_utf8();
+            }
+            let end = newline(text);
+            return insert(text, at, &format!("{line}{end}{end}"));
+        }
+        if start.starts_with('#') {
+            comments.get_or_insert(at);
+        } else {
+            comments = None;
+        }
+        at += each.len();
+    }
+    insert_line(text, text.len(), line)
 }
 
 /// Insert a line at `at`, which is the end of a line or of the text.

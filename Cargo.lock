@@ -1703,6 +1703,7 @@ dependencies = [
  "iced",
  "inotify",
  "libmidgard",
+ "midgard-config",
  "midgard-theme",
  "tokio",
  "unicode-width",

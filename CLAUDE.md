@@ -88,8 +88,9 @@ Crates in a virtual workspace, plus a directory example:
   and it never uses tokio. The crate owns opening, upgrades and errors; each app owns its
   tables. The off-by-default `write` feature adds `Config::edit` (`src/write.rs` and
   `src/write/`), which sets and removes keys in the user's `config.toml` and keeps every
-  other byte. `src/write/text.rs` (the edit) and `src/write/replace.rs` (links, lock and
-  one-step replace) know nothing of `config.toml`, so that other files can be saved with
+  other byte, and `Config::save_selection`, which saves the theme, mode and motion setting
+  to `theme.toml`. `src/write/text.rs` (the edit) and `src/write/replace.rs` (links, lock
+  and one-step replace) know nothing of either file, so that other files can be saved with
   them. The crate dev-depends on itself with all three features on, as `libmidgard` does
   with `live`.
 

@@ -62,12 +62,14 @@ pub enum ConfigError {
         source: Arc<io::Error>,
     },
     /// One of the changes cannot be made, so none was. The file is as it was.
-    #[error("{}: cannot change {key} in [{table}]: {message}", path.display())]
+    #[error("{}: cannot change {key}{}: {message}", path.display(), in_table(.table))]
     #[non_exhaustive]
     Change {
-        /// The user's file.
+        /// The file that the changes were made in: the user's file, or the
+        /// system file while there is no user file.
         path: PathBuf,
-        /// The app's table.
+        /// The app's table. Empty for a key at the top of the file, as in
+        /// `theme.toml`.
         table: String,
         /// The key, as the app gave it.
         key: String,
@@ -79,4 +81,13 @@ pub enum ConfigError {
     /// environment names no config folder and no home.
     #[error("these settings have no user file to save to")]
     NoUserFile,
+}
+
+/// ` in [panel]`, or nothing for a key at the top of the file.
+fn in_table(table: &str) -> String {
+    if table.is_empty() {
+        String::new()
+    } else {
+        format!(" in [{table}]")
+    }
 }
