@@ -48,9 +48,9 @@ pub struct Banner<'a, M> {
 /// status, the text, and an optional action button and dismiss button.
 ///
 /// It takes the width that it is given. Give it about 200 px or more: below
-/// that the text gets almost no room beside the dismiss button. The ground and the edge are
-/// [`style::container::banner`]. The icon is in the status color, at
-/// `sizes.icon_row`, and its shape is different for each status. The text is
+/// that the text gets almost no room beside the dismiss button. The ground and
+/// the edge are [`style::container::banner`]. The icon is in the status color,
+/// at `sizes.icon_row`, and its shape is different for each status. The text is
 /// `Body` in `text.primary`, and it wraps, a word that is too long for a line
 /// too. The action is a [`style::button::rest`] and the dismiss button an X
 /// icon on a [`style::button::bare`]; neither takes a status color. Both are at
@@ -63,8 +63,8 @@ pub struct Banner<'a, M> {
 /// **Keyboard.** Each button is a [`focus_stop`](super::focus_stop). Tab
 /// reaches them in the order in which they are drawn: the action first, or the
 /// dismiss button where the action is under the text. A new layout leaves the
-/// focus on its button. Enter or Space presses it. A banner without buttons takes no
-/// focus, and so does the text. In
+/// focus on its button. Enter or Space presses it. A banner without buttons
+/// takes no focus, and so does the text. In
 /// [`keep_focus_in_view`](super::keep_focus_in_view), the page shows all of a
 /// banner whose button gets the focus.
 ///

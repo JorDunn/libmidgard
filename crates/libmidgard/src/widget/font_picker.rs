@@ -57,8 +57,9 @@ use crate::style;
 /// family, and does nothing when there is none. When the wheel or a low window
 /// has put that family partly or wholly out of view, the first Enter only
 /// brings it back. Escape closes the list and changes nothing. Both put the
-/// focus back on the button. Every other key goes to the search field. Tab goes from the field to its clear button, while that
-/// shows, and Enter or Space there clears the search and chooses nothing.
+/// focus back on the button. Every other key goes to the search field. Tab goes
+/// from the field to its clear button, while that shows, and Enter or Space
+/// there clears the search and chooses nothing.
 ///
 /// **Closing.** A press outside, a press on the button, and the Tab key past
 /// either end of the popover also close the list and change nothing. So does

@@ -130,7 +130,8 @@ async fn decoded(
 /// [zoom step](midgard_theme::Sizes::zoom_step). Decode the image for the box
 /// and the scale factor of the window, with [`Thumbnail::load`] or
 /// [`ThumbnailImage::pixels_for`]. One that was decoded for a smaller box stays
-/// at that size in a larger box.
+/// at that size in a larger box. A side that is negative, infinite or
+/// not a number counts as zero.
 ///
 /// **Corners** are `radius.tile`. The GPU renderer (`wgpu`) also rounds an image
 /// that reaches the corners of the box. The software renderer (`tiny-skia`)
