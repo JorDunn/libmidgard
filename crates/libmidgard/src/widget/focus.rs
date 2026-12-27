@@ -71,6 +71,17 @@ pub fn focus_stop<'a, M: 'a>(
     control: impl Into<Element<'a, M>>,
     on_key: impl Fn(Named) -> Option<M> + 'a,
 ) -> Element<'a, M> {
+    focus_stop_at(t, cx, control, on_key, t.geometry.radius.control)
+}
+
+/// [`focus_stop`] for a target with corners of its own `radius`.
+pub(super) fn focus_stop_at<'a, M: 'a>(
+    t: &Theme,
+    cx: Chrome,
+    control: impl Into<Element<'a, M>>,
+    on_key: impl Fn(Named) -> Option<M> + 'a,
+    radius: f32,
+) -> Element<'a, M> {
     let reserved = style::container::focus_frame_padding(t);
     Element::new(Stop {
         control: control.into(),
@@ -78,7 +89,7 @@ pub fn focus_stop<'a, M: 'a>(
         reserved,
         min_height: t.sizes.hit_target_bar,
         gap: t.sizes.gap_tight,
-        ring: style::focus_border(t, cx, t.geometry.radius.control + reserved),
+        ring: style::focus_border(t, cx, radius + reserved),
     })
 }
 

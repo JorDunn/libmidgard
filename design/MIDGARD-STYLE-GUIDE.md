@@ -1087,6 +1087,43 @@ panel's own `surface.sunken`.
 `midgard::terminal_palette` returns the palette as iced colors, with the sixteen ANSI
 colors in one array: `normal` at 0 to 7 and `bright` at 8 to 15.
 
+#### Color picker
+
+A swatch button that opens a picker for a color (`widget::color_picker`). The button is a
+[button at rest](#buttons) with a square swatch, `pill_gap` from its top and bottom, and
+the color as text in `Code` type. The text always has the alpha, `#RRGGBBAA`. A theme
+editor stays usable by that text when the colors on screen have poor contrast.
+
+A translucent color lies over a checker of `surface.raised` and `rule.strong`. The colors
+in the swatch and in the picker are content, so they are not roles. All the rest is.
+
+The picker is a [popover](#popovers-1), `menu_width` wide with `popover_padding`,
+`gap_tight` from the button, and at least `island_gap` from the edges of the window. It
+follows the [popover rules](#popovers): it opens downward, or upward where it only fits
+there, never covers its button, and scrolls where the window is too low. From the top it
+holds:
+
+| Part | Recipe |
+|---|---|
+| Area | Saturation across, value up. A square as wide as the popover's content, at `radius.tile` |
+| Hue and alpha strips | As high as a [slider handle](#toggle-checkbox-and-radio), in a target of `hit_target_bar` |
+| Hex field | A [form field](#text-fields) in `Code` type, `list_row` tall |
+
+The area and the strips have a `control.border` outline, at least a hairline. The mark at
+the chosen place has the size and shape of a slider handle. It is filled with the color and
+has a ring in `surface.raised` inside a line in `text.primary`, so that one of them shows
+on any color.
+
+A hex text that does not parse changes nothing. The field is rejected, and an `Info` icon
+in `status.danger` stands at its end, because a theme can have one color for the focus and
+for danger. While such a field has the focus, the [ring](#focus) goes round its danger ring.
+
+The button and each part are stops for the Tab key. Every part has clear space for the
+ring between its picture and the edge of its target. The arrow keys move by 1 %, Page Up
+and Page Down by 10 %, and Home and End go to the ends. Enter accepts. Escape closes and
+goes back to the color from before. Both return the focus to the button. A press outside
+and the Tab key past either end close the picker and keep the color.
+
 #### Segmented controls, sliders and progress
 
 A segmented control is a `fill.track` track; the chosen segment is `selection` and the

@@ -4,7 +4,8 @@
 use iced::advanced::renderer::Headless;
 use iced::advanced::widget::operation::{self, focusable, Operation, Outcome, Scrollable};
 use iced::advanced::widget::{Id, Tree};
-use iced::advanced::{clipboard, layout, mouse, renderer, Layout, Renderer as _, Shell};
+use iced::advanced::{clipboard, layout, mouse, overlay, renderer};
+use iced::advanced::{Layout, Renderer as _, Shell};
 use iced::keyboard::{self, key, Modifiers};
 use iced::{touch, window, Element, Event, Point, Rectangle, Size, Vector};
 use midgard_theme::Theme;
@@ -17,12 +18,14 @@ pub(super) fn embedded_face(t: &Theme) -> Theme {
     t
 }
 
+type Over<'a, M> = overlay::Nested<'a, M, iced::Theme, iced::Renderer>;
+
 pub(super) struct App<M: 'static> {
     pub element: Element<'static, M>,
     pub tree: Tree,
     pub node: layout::Node,
     pub room: Size,
-    renderer: iced::Renderer,
+    pub renderer: iced::Renderer,
     pub captured: bool,
 }
 
@@ -76,20 +79,74 @@ impl<M> App<M> {
         assert!(self.send(event, None).is_empty());
     }
 
+    /// The overlay of the page, if one is open, with its layout.
+    fn over<T>(
+        &mut self,
+        f: impl FnOnce(Over<'_, M>, &layout::Node, &mut iced::Renderer) -> T,
+    ) -> Option<T> {
+        let mut over = self
+            .element
+            .as_widget_mut()
+            .overlay(
+                &mut self.tree,
+                Layout::new(&self.node),
+                &self.renderer,
+                &Rectangle::with_size(self.room),
+                Vector::ZERO,
+            )
+            .map(overlay::Nested::new)?;
+        let node = over.layout(&self.renderer, self.room);
+        Some(f(over, &node, &mut self.renderer))
+    }
+
+    /// Sends an event to the overlay, and to the page if the overlay leaves it.
     pub fn send(&mut self, event: Event, at: Option<Point>) -> Vec<M> {
         let mut messages = Vec::new();
-        let mut shell = Shell::new(&mut messages);
-        self.element.as_widget_mut().update(
-            &mut self.tree,
-            &event,
-            Layout::new(&self.node),
-            at.map_or(mouse::Cursor::Unavailable, mouse::Cursor::Available),
-            &self.renderer,
-            &mut clipboard::Null,
-            &mut shell,
-            &Rectangle::with_size(self.room),
-        );
-        self.captured = shell.is_event_captured();
+        let mut cursor = at.map_or(mouse::Cursor::Unavailable, mouse::Cursor::Available);
+        let over = self.over(|mut over, node, renderer| {
+            let mut shell = Shell::new(&mut messages);
+            let layout = Layout::new(node);
+            over.update(
+                &event,
+                layout,
+                cursor,
+                renderer,
+                &mut clipboard::Null,
+                &mut shell,
+            );
+            (shell.is_event_captured(), shell.is_layout_invalid())
+        });
+        let (captured, mut stale) = over.unwrap_or_default();
+        self.captured = captured;
+        if stale {
+            self.lay_out();
+        }
+        let covers = self.over(|mut over, node, renderer| {
+            over.mouse_interaction(Layout::new(node), cursor, renderer) != mouse::Interaction::None
+        });
+        let covers = at.is_some() && covers.unwrap_or_default();
+        if covers {
+            cursor = mouse::Cursor::Unavailable;
+        }
+        if !captured {
+            let mut shell = Shell::new(&mut messages);
+            self.element.as_widget_mut().update(
+                &mut self.tree,
+                &event,
+                Layout::new(&self.node),
+                cursor,
+                &self.renderer,
+                &mut clipboard::Null,
+                &mut shell,
+                &Rectangle::with_size(self.room),
+            );
+            self.captured = shell.is_event_captured();
+            stale |= shell.is_layout_invalid();
+        }
+        if stale {
+            self.lay_out();
+            self.over(|_, _, _| ());
+        }
         messages
     }
 
@@ -220,6 +277,17 @@ impl<M> App<M> {
             at.map_or(mouse::Cursor::Unavailable, mouse::Cursor::Available),
             &Rectangle::with_size(self.room),
         );
+        self.over(|mut over, node, renderer| {
+            over.draw(
+                renderer,
+                &iced::Theme::Dark,
+                &renderer::Style {
+                    text_color: iced::Color::WHITE,
+                },
+                Layout::new(node),
+                at.map_or(mouse::Cursor::Unavailable, mouse::Cursor::Available),
+            );
+        });
         let size = Size::new(self.room.width as u32, self.room.height as u32);
         Shot {
             width: size.width as usize,
