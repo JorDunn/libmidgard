@@ -60,6 +60,11 @@ impl Place {
         Ok(Place { file, folder })
     }
 
+    /// The file itself, behind all links.
+    pub(super) fn file(&self) -> &Path {
+        &self.file
+    }
+
     /// Put `content` in the place, with the permissions of the old file.
     pub(super) fn replace(&self, content: &[u8]) -> io::Result<()> {
         let permissions = match fs::metadata(&self.file) {

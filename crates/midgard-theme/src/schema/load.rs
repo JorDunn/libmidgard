@@ -174,8 +174,9 @@ fn missing(path: &str) -> ThemeError {
     }
 }
 
-/// `[a-z0-9-]+`, the theme id grammar (spec 2.1).
-pub(crate) fn is_theme_id(id: &str) -> bool {
+/// Whether `id` can be the id of a theme: `[a-z0-9-]+` (spec 2.1). The id is
+/// also the name of the theme's file, without `.toml`.
+pub fn is_theme_id(id: &str) -> bool {
     !id.is_empty()
         && id
             .bytes()

@@ -23,6 +23,10 @@ pub struct Config {
     /// which are never written.
     #[cfg(feature = "write")]
     pub(crate) has_user_file: bool,
+    /// Where themes are looked for, in this order. With `has_user_file`, the
+    /// first folder is the user's own.
+    #[cfg(feature = "write")]
+    pub(crate) theme_dirs: Vec<PathBuf>,
 }
 
 /// What [`Config::load`] found: always settings, and maybe an error.
@@ -63,15 +67,14 @@ impl Config {
         // `config.toml` sits next to `theme.toml` in every folder, so the
         // list of selection files is the list of folders. This keeps
         // `midgard_theme::paths` the only place with path rules.
-        let files = env.selection_files().into_iter().map(|file| {
-            let file = file.with_file_name(FILE_NAME);
-            // A relative folder must not move when the app changes directory.
-            std::path::absolute(&file).unwrap_or(file)
-        });
+        let files = env.selection_files().into_iter();
+        let files = files.map(|file| absolute(file.with_file_name(FILE_NAME)));
         Config {
             files: files.collect(),
             #[cfg(feature = "write")]
             has_user_file: env.config_dir().is_some(),
+            #[cfg(feature = "write")]
+            theme_dirs: env.theme_dirs().into_iter().map(absolute).collect(),
         }
     }
 
@@ -126,6 +129,11 @@ impl Config {
         }
         Ok(None)
     }
+}
+
+/// A relative folder must not move when the app changes directory.
+fn absolute(path: PathBuf) -> PathBuf {
+    std::path::absolute(&path).unwrap_or(path)
 }
 
 impl<T: Default> Loaded<T> {

@@ -1,9 +1,10 @@
-//! Saving values to `config.toml`, and the selection to `theme.toml`.
+//! Saving values to `config.toml`, the selection to `theme.toml`, and the
+//! user's own themes.
 //!
-//! This file and [`selection`] know the files. The two other modules do not,
-//! so that more files of Midgard can be saved in the same way: [`text`]
-//! changes one key in a TOML text, and [`replace`] puts a new text in a
-//! file's place.
+//! This file, [`selection`] and [`themes`] know the files. The two other
+//! modules do not, so that more files of Midgard can be saved in the same way:
+//! [`text`] changes one key in a TOML text, and [`replace`] puts a new text in
+//! a file's place.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -18,6 +19,9 @@ use crate::{Config, ConfigError};
 mod replace;
 mod selection;
 mod text;
+mod themes;
+
+pub use themes::{SavedTheme, ThemeEdit};
 
 /// Changes to one table of `config.toml`; made by [`Config::edit`]. Nothing
 /// happens until [`save`](Edit::save).
@@ -34,6 +38,46 @@ struct Change {
     key: String,
     /// The value as TOML, or why it cannot be written. `None` removes the key.
     value: Option<Result<String, String>>,
+}
+
+impl Change {
+    fn set(key: &str, value: impl Serialize) -> Change {
+        let mut toml = String::new();
+        let written = value
+            .serialize(ValueSerializer::new(&mut toml))
+            .map(drop)
+            .map_err(|e| e.to_string());
+        Change {
+            key: key.into(),
+            value: Some(written.map(|()| toml)),
+        }
+    }
+
+    fn remove(key: &str) -> Change {
+        Change {
+            key: key.into(),
+            value: None,
+        }
+    }
+
+    /// The names that the key is made of.
+    fn names(&self) -> Result<Vec<String>, String> {
+        let key = toml_edit::Key::parse(&self.key).map_err(|e| e.message().to_string())?;
+        Ok(key.iter().map(|name| name.get().to_string()).collect())
+    }
+
+    /// Make the change in `text`, in `table` or else at the top of the file.
+    fn apply(&self, text: &str, table: Option<&str>) -> Result<String, String> {
+        let names = self.names()?;
+        let path: Vec<_> = table
+            .into_iter()
+            .chain(names.iter().map(String::as_str))
+            .collect();
+        match &self.value {
+            Some(value) => text::set(text, &path, value.as_ref().map_err(String::clone)?),
+            None => text::remove(text, &path),
+        }
+    }
 }
 
 /// What [`Edit::save`] did.
@@ -82,15 +126,7 @@ impl Edit<'_> {
     /// array go with it. If the file already says the same, it stays as it is.
     /// A struct or a map is written as an inline table, `{ a = 1 }`.
     pub fn set(mut self, key: &str, value: impl Serialize) -> Self {
-        let mut toml = String::new();
-        let written = value
-            .serialize(ValueSerializer::new(&mut toml))
-            .map(drop)
-            .map_err(|e| e.to_string());
-        self.changes.push(Change {
-            key: key.into(),
-            value: Some(written.map(|()| toml)),
-        });
+        self.changes.push(Change::set(key, value));
         self
     }
 
@@ -99,10 +135,7 @@ impl Edit<'_> {
     ///
     /// The comments around it stay, and so does its table, even when empty.
     pub fn remove(mut self, key: &str) -> Self {
-        self.changes.push(Change {
-            key: key.into(),
-            value: None,
-        });
+        self.changes.push(Change::remove(key));
         self
     }
 
@@ -155,8 +188,8 @@ impl Edit<'_> {
     fn apply(&self, path: &Path, old: &str) -> Result<String, ConfigError> {
         let mut new = old.to_string();
         for change in &self.changes {
-            new = self
-                .change(&new, change)
+            new = change
+                .apply(&new, Some(&self.table))
                 .map_err(|message| ConfigError::Change {
                     // Not the user's file while there is none: the mistake
                     // is in the file that the text comes from.
@@ -167,16 +200,6 @@ impl Edit<'_> {
                 })?;
         }
         Ok(new)
-    }
-
-    fn change(&self, text: &str, change: &Change) -> Result<String, String> {
-        let key = toml_edit::Key::parse(&change.key).map_err(|e| e.message().to_string())?;
-        let mut names = vec![self.table.as_str()];
-        names.extend(key.iter().map(|name| name.get()));
-        match &change.value {
-            Some(value) => text::set(text, &names, value.as_ref().map_err(String::clone)?),
-            None => text::remove(text, &names),
-        }
     }
 }
 

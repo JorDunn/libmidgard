@@ -58,7 +58,7 @@ impl Config {
                 .iter()
                 .map(|file| file.with_file_name(FILE_NAME))
                 .collect(),
-            has_user_file: self.has_user_file,
+            ..self.clone()
         };
         config.rewrite(|path, old| change(path, old, selection))
     }

@@ -77,7 +77,8 @@
 //! With the `write` feature, `Config::edit` sets and removes single keys in the
 //! user's file and leaves the rest of it as it is. `Config::save_selection`
 //! saves the theme, the mode and the motion setting to `theme.toml`, the file
-//! next to `config.toml`, in the same way.
+//! next to `config.toml`, in the same way. `Config::create_theme` and
+//! `Config::edit_theme` save the user's own themes.
 //!
 //! # History and other state
 //!
@@ -104,4 +105,4 @@ pub use wallpaper::Wallpaper;
 #[cfg(feature = "watch")]
 pub use watch::{Event, Watcher};
 #[cfg(feature = "write")]
-pub use write::{Edit, Saved};
+pub use write::{Edit, Saved, SavedTheme, ThemeEdit};
