@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.0](https://github.com/JorDunn/libmidgard/compare/midgard-config-v2.5.0...midgard-config-v2.6.0) - 2026-12-27
+
+### Added
+
+- *(config)* let a user choose a separate login screen image ([#279](https://github.com/JorDunn/libmidgard/pull/279))
+- *(config)* save a user's own theme files ([#268](https://github.com/JorDunn/libmidgard/pull/268))
+- *(config)* add shared tables for the niri settings ([#270](https://github.com/JorDunn/libmidgard/pull/270))
+- *(config)* let an app save the chosen theme, mode and motion setting ([#259](https://github.com/JorDunn/libmidgard/pull/259))
+- *(config)* let an app save values to the shared settings file ([#258](https://github.com/JorDunn/libmidgard/pull/258))
+
+### Fixed
+
+- *(config)* find a system file link in a folder that cannot be listed ([#281](https://github.com/JorDunn/libmidgard/pull/281))
+- *(config)* refuse a save that would change a system file through a link ([#277](https://github.com/JorDunn/libmidgard/pull/277))
+- refuse a theme with numbers that would crash an app ([#260](https://github.com/JorDunn/libmidgard/pull/260))
+- mend small faults in the widgets and the wallpaper setting ([#274](https://github.com/JorDunn/libmidgard/pull/274))
+
 ## [2.5.0](https://github.com/JorDunn/libmidgard/compare/midgard-config-v2.4.1...midgard-config-v2.5.0) - 2026-12-26
 
 ### Added

@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.0](https://github.com/JorDunn/libmidgard/compare/libmidgard-v2.5.0...libmidgard-v2.6.0) - 2026-12-27
+
+### Added
+
+- *(config)* save a user's own theme files ([#268](https://github.com/JorDunn/libmidgard/pull/268))
+- reach the window close button and search clear button by keyboard ([#272](https://github.com/JorDunn/libmidgard/pull/272))
+- add a banner for a message inside a page ([#267](https://github.com/JorDunn/libmidgard/pull/267))
+- add an image thumbnail with loading and failed states ([#266](https://github.com/JorDunn/libmidgard/pull/266))
+- add a font picker that lists installed fonts ([#265](https://github.com/JorDunn/libmidgard/pull/265))
+- add a color picker for theme colors ([#263](https://github.com/JorDunn/libmidgard/pull/263))
+- add a settings row with a label and a control ([#262](https://github.com/JorDunn/libmidgard/pull/262))
+- add a top scrim that keeps power icons visible over any wallpaper ([#261](https://github.com/JorDunn/libmidgard/pull/261))
+- *(config)* let an app save the chosen theme, mode and motion setting ([#259](https://github.com/JorDunn/libmidgard/pull/259))
+- list the search folders for page files and plugins ([#271](https://github.com/JorDunn/libmidgard/pull/271))
+
+### Fixed
+
+- *(config)* find a system file link in a folder that cannot be listed ([#281](https://github.com/JorDunn/libmidgard/pull/281))
+- refuse a theme with numbers that would crash an app ([#260](https://github.com/JorDunn/libmidgard/pull/260))
+- mend small faults in the widgets and the wallpaper setting ([#274](https://github.com/JorDunn/libmidgard/pull/274))
+- remove the bands in the color picker's area on the GPU renderer ([#273](https://github.com/JorDunn/libmidgard/pull/273))
+
 ## [2.5.0](https://github.com/JorDunn/libmidgard/compare/libmidgard-v2.4.1...libmidgard-v2.5.0) - 2026-12-26
 
 ### Added
