@@ -179,6 +179,34 @@ fn one_bad_change_stops_all_of_them() {
     }
 }
 
+/// The next save reads the file with toml_edit, which stops at `i64::MAX`.
+#[test]
+fn a_number_that_the_next_save_could_not_read_is_refused() {
+    let tmp = Tmp::new();
+    let error = config(&tmp).edit("panel").set("height", u64::MAX).save();
+    assert!(
+        matches!(&error, Err(ConfigError::Change { key, .. }) if key == "height"),
+        "{error:?}"
+    );
+    assert!(!tmp.path(USER).exists());
+    let saved = config(&tmp).edit("panel").set("height", i64::MAX).save();
+    assert!(saved.is_ok(), "{saved:?}");
+    let saved = config(&tmp).edit("panel").set("position", "left").save();
+    assert!(saved.is_ok(), "{saved:?}");
+}
+
+#[test]
+fn a_change_that_a_system_file_stands_in_the_way_of_names_that_file() {
+    let tmp = Tmp::new();
+    tmp.write(SYSTEM, "[panel]\nheight = 40\n");
+    let error = config(&tmp).edit("panel").set("height.max", 1).save();
+    assert!(
+        matches!(&error, Err(ConfigError::Change { path, .. }) if *path == tmp.path(SYSTEM)),
+        "{error:?}"
+    );
+    assert!(!tmp.path("home").exists());
+}
+
 #[test]
 fn a_system_file_is_never_written() {
     let tmp = Tmp::new();
@@ -315,7 +343,7 @@ fn saves_at_the_same_time_all_stay() {
     assert_eq!(names(&tmp, USER), ["config.toml"]);
 }
 
-/// The dev-dependency turns on both features for `cargo test`.
+/// The dev-dependency turns on every feature for `cargo test`.
 #[cfg(feature = "watch")]
 #[test]
 fn a_running_app_sees_a_save_as_one_change() {

@@ -65,7 +65,8 @@ pub enum ConfigError {
     #[error("{}: cannot change {key} in [{table}]: {message}", path.display())]
     #[non_exhaustive]
     Change {
-        /// The user's file.
+        /// The file that the changes were made in: the user's file, or the
+        /// system file while there is no user file.
         path: PathBuf,
         /// The app's table.
         table: String,

@@ -123,12 +123,15 @@ fn parse(text: &str) -> Result<Document<&str>, String> {
     Document::parse(text).map_err(|e| e.message().to_string())
 }
 
-/// The apps read the file with another crate, so ask that one.
+/// The apps read the file with another crate than the one that edits it, so
+/// ask both: toml_edit, for one, takes no integer above `i64::MAX`, and a
+/// file with one could never be saved again.
 fn checked(text: String) -> Result<String, String> {
-    match DeTable::parse(&text) {
-        Ok(_) => Ok(text),
-        Err(e) => Err(format!("the file would not be valid: {}", e.message())),
-    }
+    let read = DeTable::parse(&text).map(drop);
+    read.map_err(|e| e.message().to_string())
+        .and_then(|()| parse(&text).map(drop))
+        .map_err(|e| format!("the file would not be valid: {e}"))?;
+    Ok(text)
 }
 
 /// Whether two values say the same in different spellings.

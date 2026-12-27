@@ -184,7 +184,9 @@ impl Edit<'_> {
             new = self
                 .change(&new, change)
                 .map_err(|message| ConfigError::Change {
-                    path: user.to_path_buf(),
+                    // Not the user's file while there is none: the mistake
+                    // is in the file that the text comes from.
+                    path: path.clone(),
                     table: self.table.clone(),
                     key: change.key.clone(),
                     message,
