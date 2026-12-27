@@ -12,7 +12,7 @@ use midgard_theme::{
 };
 use serde::Serialize;
 
-use super::replace::{resolve, Place};
+use super::replace::{check_unchanged, resolve_outside, Place};
 use super::Change;
 use crate::config::tables;
 use crate::{Config, ConfigError};
@@ -219,9 +219,8 @@ impl ThemeEdit<'_> {
     /// written, once it is known.
     fn result(&self, file: &Path, locked: Option<&Path>) -> Result<Outcome, ConfigError> {
         let target = self.config.target(file).map_err(|e| write_error(file, e))?;
-        if locked.is_some_and(|locked| locked != target) {
-            let message = "a symbolic link on the way to it changed during the save";
-            return Err(write_error(file, io::Error::other(message)));
+        if let Some(locked) = locked {
+            check_unchanged(locked, &target).map_err(|e| write_error(file, e))?;
         }
         let catalog = Catalog::from_dirs(&self.config.theme_dirs);
         let old = match &self.new {
@@ -402,35 +401,19 @@ impl Config {
     }
 
     /// The file that `file` leads to, which may not exist yet. An error if
-    /// replacing it could change a theme in a data folder: when it is in one,
-    /// or is reached through one, or when a theme there is a link to it.
+    /// replacing it could change a theme in a data folder (see
+    /// [`resolve_outside`]).
     ///
     /// With `XDG_CONFIG_HOME` and `XDG_DATA_HOME` set to the same folder, the
     /// user's own folder is a data folder too. It is still the user's own.
     fn target(&self, file: &Path) -> io::Result<PathBuf> {
-        let way = resolve(file)?;
-        let user = self.user_themes();
-        let data = self.theme_dirs.iter().skip(1);
-        for path in data.filter(|path| Some(path.as_path()) != user) {
-            // What cannot be read is no theme that an app shows.
-            let Ok(folder) = resolve(path) else {
-                continue;
-            };
-            let is_in_folder = |path: &PathBuf| path.starts_with(&folder.file);
-            let themes = fs::read_dir(&folder.file).into_iter().flatten().flatten();
-            let mut themes = themes.filter_map(|theme| resolve(&theme.path()).ok());
-            if way.links.iter().any(is_in_folder)
-                || is_in_folder(&way.file)
-                || themes.any(|theme| theme.file == way.file)
-            {
-                let message = format!(
-                    "it shares a file with the data folder {}, where themes are not changed",
-                    path.display()
-                );
-                return Err(io::Error::new(ErrorKind::PermissionDenied, message));
-            }
-        }
-        Ok(way.file)
+        let data = self.theme_dirs.iter().skip(1).map(PathBuf::as_path);
+        resolve_outside(file, self.user_themes(), data, |folder| {
+            format!(
+                "it shares a file with the data folder {}, where themes are not changed",
+                folder.display()
+            )
+        })
     }
 }
 

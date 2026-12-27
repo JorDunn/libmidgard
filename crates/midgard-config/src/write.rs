@@ -158,7 +158,16 @@ impl Edit<'_> {
     /// copy of the system file that was read until now, and
     /// [`Saved::copied_from`] names it.
     ///
-    /// Only the user's file is ever written, never a system file.
+    /// # System files
+    ///
+    /// Only the user's file is ever written, never a system file, also not
+    /// through a symbolic link. A save is refused when the user's file leads to
+    /// a system file or into a system settings folder (`midgard` in each folder
+    /// of `$XDG_CONFIG_DIRS`), through any link on the way, and when a file in
+    /// such a folder is a link to the user's file. A system folder with the
+    /// same path as the user's own does not count. A link to any other place,
+    /// such as a folder of dotfiles, works, in place of the file or of the
+    /// whole folder.
     ///
     /// # Errors
     ///
@@ -166,9 +175,12 @@ impl Edit<'_> {
     /// (or the system file to copy) cannot be read or is not valid TOML; when a
     /// key is not a valid one, is a table with a header of its own, or leads
     /// through something that is not a table; when a value cannot be written as
-    /// TOML; when the file is read-only; when a symbolic link on the way to it
-    /// is broken in a way that making the file would not mend, such as one to
-    /// `config.toml/`; and when the disk refuses.
+    /// TOML; when the file is read-only; when the save would change what a
+    /// system folder shows (see above; the message names the folder); when the
+    /// path to it cannot lead to a file even after making what is missing, such
+    /// as through a symbolic link to `config.toml/`, or with `..` after a
+    /// missing folder, in a link or in `$MIDGARD_CONFIG_DIR` itself; and when
+    /// the disk refuses.
     ///
     /// # Limits
     ///
@@ -223,17 +235,37 @@ impl Config {
             path: user.to_path_buf(),
             source: Arc::new(source),
         };
+        // Before the lock, which would make folders that are missing.
+        self.settings_target(user).map_err(write_error)?;
         let place = replace::Place::lock(user).map_err(write_error)?;
         // Again: another save may have changed the file since.
         let edited = self.changed(user, &change)?;
         let Some(text) = edited.text else {
             return Ok(Saved { copied_from: None });
         };
+        // Again: a link may have changed since.
+        let target = self.settings_target(user).map_err(write_error)?;
+        replace::check_unchanged(place.file(), &target).map_err(write_error)?;
         place
             .replace(text.as_bytes(), edited.is_user_file)
             .map_err(write_error)?;
         Ok(Saved {
             copied_from: edited.copied_from,
+        })
+    }
+
+    /// The file that a save of `user` replaces. An error if that could change
+    /// what a system folder shows.
+    ///
+    /// With `XDG_CONFIG_DIRS` naming `XDG_CONFIG_HOME`, the user's own folder
+    /// is a system folder too. It is still the user's own.
+    fn settings_target(&self, user: &Path) -> io::Result<PathBuf> {
+        let system = self.files.iter().skip(1).filter_map(|file| file.parent());
+        replace::resolve_outside(user, user.parent(), system, |folder| {
+            format!(
+                "it shares a file with the system folder {}, where settings are not changed",
+                folder.display()
+            )
         })
     }
 
