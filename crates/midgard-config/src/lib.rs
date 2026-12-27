@@ -57,8 +57,9 @@
 //!
 //! # Shared tables
 //!
-//! One table belongs to no single app: `[wallpaper]`, which every app reads
-//! into [`Wallpaper`].
+//! Some tables belong to no single app. Every app reads `[wallpaper]` into
+//! [`Wallpaper`]. The settings of the niri compositor that Midgard can change
+//! are in four tables, whose types are in [`niri`].
 //!
 //! # Errors never stop an app
 //!
@@ -88,6 +89,7 @@
 
 mod config;
 mod error;
+pub mod niri;
 #[cfg(feature = "state")]
 pub mod state;
 #[cfg(test)]
