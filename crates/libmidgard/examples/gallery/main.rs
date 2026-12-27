@@ -302,6 +302,8 @@ enum Message {
     EditorAction(text_editor::Action),
     CheckboxToggled(bool),
     TogglerToggled(bool),
+    /// A color of the picker specimen, by its index.
+    ColorPicked(usize, midgard_theme::Color),
     SliderChanged(f32),
     PickListSelected(&'static str),
     /// The combo box specimen — shares `PICK_LIST_OPTIONS` with
@@ -374,6 +376,8 @@ struct Gallery {
     search_value: String,
     checkbox_checked: bool,
     toggler_toggled: bool,
+    /// The colors of the picker specimen: opaque, translucent and grey.
+    picked: [midgard_theme::Color; 3],
     slider_value: f32,
     pick_list_selected: Option<&'static str>,
     kit_text_input_value: String,
@@ -437,6 +441,11 @@ impl Gallery {
             search_value: String::new(),
             checkbox_checked: true,
             toggler_toggled: true,
+            picked: [
+                midgard_theme::Color::rgb(40, 120, 200),
+                midgard_theme::Color::rgba(200, 80, 40, 128),
+                midgard_theme::Color::rgb(128, 128, 128),
+            ],
             slider_value: 40.0,
             pick_list_selected: Some(PICK_LIST_OPTIONS[0]),
             kit_text_input_value: String::new(),
@@ -478,6 +487,7 @@ impl Gallery {
             Message::EditorAction(action) => self.editor_content.perform(action),
             Message::CheckboxToggled(checked) => self.checkbox_checked = checked,
             Message::TogglerToggled(toggled) => self.toggler_toggled = toggled,
+            Message::ColorPicked(index, color) => self.picked[index] = color,
             Message::SliderChanged(value) => self.slider_value = value,
             Message::PickListSelected(selected) => self.pick_list_selected = Some(selected),
             Message::ComboBoxSelected(selected) => self.combo_box_selected = Some(selected),
@@ -766,6 +776,9 @@ impl Gallery {
                 text("Settings rows").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.settings_specimen(primary)),
                 self.labeled_surface_row(secondary, self.settings_specimen(secondary)),
+                text("Color picker").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(primary, self.color_picker_specimen(primary)),
+                self.labeled_surface_row(secondary, self.color_picker_specimen(secondary)),
                 text("Split view").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.split_view_specimen(primary)),
                 self.labeled_surface_row(secondary, self.split_view_specimen(secondary)),
@@ -2703,6 +2716,25 @@ impl Gallery {
             ),
         ];
         widget::settings_group(t, s, title, rows)
+    }
+
+    /// `widget::color_picker` (style guide §8) in settings rows, with an opaque
+    /// color, a translucent one and a grey. Press a swatch, or Tab to it and
+    /// press Enter.
+    fn color_picker_specimen(&self, s: Chrome) -> Element<'_, Message> {
+        let t = &self.theme;
+        let labels = ["Accent", "Shadow", "Outline"];
+        let rows = labels.into_iter().enumerate().map(|(i, label)| {
+            let words = SettingsRow {
+                label: label.into(),
+                ..SettingsRow::default()
+            };
+            let picker = widget::color_picker(t, s, self.picked[i], move |color| {
+                Message::ColorPicked(i, color)
+            });
+            widget::settings_row(t, s, words, picker)
+        });
+        widget::settings_group(t, s, "Colors", rows)
     }
 
     /// `widget::split_view` (style guide §8): two file lists, each with its

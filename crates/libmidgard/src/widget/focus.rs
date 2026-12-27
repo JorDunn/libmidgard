@@ -71,6 +71,17 @@ pub fn focus_stop<'a, M: 'a>(
     control: impl Into<Element<'a, M>>,
     on_key: impl Fn(Named) -> Option<M> + 'a,
 ) -> Element<'a, M> {
+    focus_stop_at(t, cx, control, on_key, t.geometry.radius.control)
+}
+
+/// [`focus_stop`] for a target with corners of its own `radius`.
+pub(super) fn focus_stop_at<'a, M: 'a>(
+    t: &Theme,
+    cx: Chrome,
+    control: impl Into<Element<'a, M>>,
+    on_key: impl Fn(Named) -> Option<M> + 'a,
+    radius: f32,
+) -> Element<'a, M> {
     let reserved = style::container::focus_frame_padding(t);
     Element::new(Stop {
         control: control.into(),
@@ -78,7 +89,7 @@ pub fn focus_stop<'a, M: 'a>(
         reserved,
         min_height: t.sizes.hit_target_bar,
         gap: t.sizes.gap_tight,
-        ring: style::focus_border(t, cx, t.geometry.radius.control + reserved),
+        ring: style::focus_border(t, cx, radius + reserved),
     })
 }
 
@@ -370,6 +381,10 @@ pub fn keep_focus_in_view<'a, M: 'a>(page: impl Into<Element<'a, M>>) -> Element
 /// [`Operation::custom`], before the row's control.
 pub(super) struct RowMark;
 
+/// The id of a container that [`keep_focus_in_view`] shows all of, if it fits,
+/// when the focus is in it: a frame with a focus ring round a control.
+pub(super) const WHOLE: Id = Id::new("midgard whole in view");
+
 /// The page. A widget cannot scroll the scrollable that it is in, so this one,
 /// on the outside, does it with an [`Operation`].
 struct KeepInView<'a, M> {
@@ -441,7 +456,7 @@ struct FindFocus {
     entering: Option<usize>,
     /// The scrollables round the current widget, the outer one first.
     path: Vec<usize>,
-    /// The last settings row.
+    /// The last settings row or [`WHOLE`] container.
     row: Option<Rectangle>,
     found: Option<Found>,
 }
@@ -511,6 +526,12 @@ impl Operation for FindFocus {
         operate(self);
         if entered.is_some() {
             self.path.pop();
+        }
+    }
+
+    fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
+        if id == Some(&WHOLE) {
+            self.row = Some(bounds);
         }
     }
 

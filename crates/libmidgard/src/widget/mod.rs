@@ -39,6 +39,7 @@
 //! in the [`text`] submodule.
 
 mod agent;
+mod color_picker;
 mod disclosure_row;
 mod focus;
 mod panel;
@@ -51,6 +52,7 @@ mod testing;
 pub mod text;
 
 pub use agent::{agent_badge, agent_tile};
+pub use color_picker::color_picker;
 pub(crate) use disclosure_row::build as disclosure_row_with;
 pub use disclosure_row::{disclosure_row, Disclosure, DisclosureRow};
 pub use focus::{focus_stop, keep_focus_in_view};
