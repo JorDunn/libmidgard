@@ -1471,9 +1471,11 @@ as the greeter, sets `portal: false` in `WatchOptions` and passes it to
 
 A Midgard switch to light or dark also sets the system `color-scheme`, so GTK and Qt apps
 follow. The code that changes `mode` saves `theme.toml` and then calls
-`midgard::live::system::sync_color_scheme`. `auto` writes nothing, and a running app
-never writes. GTK 4 and Qt 6.5 or later follow only with the GTK or GNOME portal backend
-(`xdg-desktop-portal-gtk` or `xdg-desktop-portal-gnome`). GTK 3 apps do not follow.
+`midgard::live::system::sync_color_scheme_change`. A switch to `auto` clears the setting:
+the theme's `default_mode` applies until another program sets a preference. A save that
+keeps the mode writes nothing, and a running app never writes. GTK 4 and Qt 6.5 or later
+follow only with the GTK or GNOME portal backend (`xdg-desktop-portal-gtk` or
+`xdg-desktop-portal-gnome`). GTK 3 apps do not follow.
 
 `midgard-theme export alacritty` and `midgard-theme export ghostty` take `--theme` and
 `--mode` and print the terminal colors. `midgard-theme export niri` takes the same flags

@@ -271,8 +271,10 @@ fn dark_mode() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 `theme`, `mode` and `reduce_motion` are all written, also when a value is `auto`. Comments
-and other keys stay, and the rules above for a system file apply. After a change of the
-mode, also call `midgard::live::system::sync_color_scheme`, so GTK and Qt apps follow.
+and other keys stay, and the rules above for a system file apply. After the save, also call
+`midgard::live::system::sync_color_scheme_change` with the selections before and after it, so
+GTK and Qt apps follow. It writes only when the mode changed. A change to `auto` clears the
+system light or dark setting, so that Midgard does not follow its own earlier choice.
 
 ### Saving themes
 

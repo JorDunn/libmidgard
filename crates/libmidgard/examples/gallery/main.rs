@@ -32,6 +32,7 @@ use iced::{Element, Fill, Point, Rectangle, Size, Task};
 use midgard::canvas::SelectionChrome;
 use midgard::fonts::FontFamilies;
 use midgard::indeterminate::indeterminate_rule;
+use midgard::live::system::sync_color_scheme_change;
 use midgard::marquee::marquee;
 use midgard::style::container::{DashState, ScrimKind, SessionStatus};
 use midgard::widget::{
@@ -635,16 +636,20 @@ impl Gallery {
                 self.save_and_preview();
             }
             Message::ModePicked(choice) => {
+                // The mode in the file, not the last pick: a refused save
+                // leaves a pick here that was never saved.
+                let before = Selection::discover().unwrap_or_else(|_| self.selection.clone());
                 self.selection = appearance::with_mode(&self.selection, choice);
                 if self.save_and_preview() {
                     // Only a mode switch writes the system colour scheme,
-                    // and only after `theme.toml` is saved (spec 5.5).
-                    // `auto` writes nothing.
-                    let selection = self.selection.clone();
+                    // and only after `theme.toml` is saved (spec 5.5). A
+                    // switch to `auto` clears it; the same mode again
+                    // writes nothing.
+                    let after = self.selection.clone();
                     return Task::perform(
                         async move {
-                            match midgard::live::system::sync_color_scheme(&selection).await {
-                                Ok(None) => "Follow system: system colour scheme left alone".into(),
+                            match sync_color_scheme_change(&before, &after).await {
+                                Ok(None) => "Same mode: system colour scheme left alone".into(),
                                 Ok(Some(outcome)) => {
                                     format!("System colour scheme: {outcome:?}")
                                 }
