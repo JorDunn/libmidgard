@@ -1163,12 +1163,15 @@ of the button is chosen for the height of all the families, so a search never mo
 popover to the other side. Over the button, its lower edge stays at the button. A new
 window size, or a page that scrolls, can change the side. Where there is no room for the
 search field and one row, the popover scrolls as a whole: to the field when the user types,
-and to the row when the highlight moves.
+and to the row when the highlight moves. With the button in the middle of a window under
+about 240 high there is not even room for all of the field: its ring is cut, and after the
+highlight has moved the field is out of view until the user types.
 
 The keyboard focus stays in the search field, with its [ring](#focus). The highlighted row
 is `selection`, as in a menu. It is the current family when the list opens, and the first
 match after typing. Up, Down, Page Up, Page Down and the pointer move it. Enter chooses it,
-or first brings it back when the wheel or a low window has put it out of view. Escape closes the list and changes nothing. Both return the focus to the button.
+or first brings it back when the wheel or a low window has put it partly or wholly out of
+view. Escape closes the list and changes nothing. Both return the focus to the button.
 
 Names are in the type of the theme, not each in its own font: a font of symbols would not
 be readable, and each preview would have to load a font.

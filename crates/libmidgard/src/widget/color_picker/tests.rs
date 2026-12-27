@@ -965,19 +965,21 @@ fn most_apart(seen: [u8; 4], want: [u8; 3]) -> u8 {
 
 /// A GPU eases between the stops of a gradient and the software renderer does
 /// not, so a picture here proves nothing about a gradient. Solid cells are the
-/// same in every renderer: the two pixels of each cell are equal.
+/// same in every renderer: the pixels of each cell are equal, across and down.
 #[test]
 fn the_area_is_solid_cells_that_change_evenly() {
     let side = 202.0;
     let (mut app, hsv) = area(&Theme::default(), side, 0.0);
     let shot = app.draw(iced::Color::WHITE, None);
     // Clear of the round corners and of the mark.
-    for x in [60.0, 121.0, 180.0] {
+    // Even, so that `x` and `x + 1` are in one cell.
+    for x in [60.0, 120.0, 180.0] {
         let mut before: Option<[u8; 4]> = None;
         for cell in 8..93u8 {
             let y = f32::from(cell) * 2.0;
             let seen = shot.at(Point::new(x, y));
             assert_eq!(shot.at(Point::new(x, y + 1.0)), seen, "{x} {y}");
+            assert_eq!(shot.at(Point::new(x + 1.0, y)), seen, "{x} {y}");
             let want = chosen(hsv, side, x + 0.5, y + 1.0);
             assert!(most_apart(seen, want) <= 2, "{x} {y}: {seen:?} {want:?}");
             if let Some(before) = before {
