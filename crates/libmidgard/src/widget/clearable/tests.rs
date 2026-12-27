@@ -311,3 +311,22 @@ fn the_focused_button_shows_the_ring_inside_the_field_and_moves_nothing() {
         assert_eq!(rest.at(middle), shown.at(middle), "{case}");
     }
 }
+
+#[test]
+fn a_wide_ring_offset_leaves_the_clear_button_as_large_as_its_glyph() {
+    for offset in [8.0, 20.0, 100.0] {
+        let mut t = Theme::default();
+        t.geometry.stroke.ring_offset = offset;
+        let mut field = Field::of(&t, Chrome::Window, "abc");
+        let stop = field.clear();
+        let ring = field.t.geometry.stroke.ring;
+        let reserved = offset + ring;
+        // The stop is the button and the space of the ring, all in the field.
+        assert!(stop.height <= ROOM.height, "{offset}: {stop:?}");
+        assert!(stop.y >= 0.0, "{offset}: {stop:?}");
+        assert!(stop.width >= field.t.sizes.icon_row, "{offset}: {stop:?}");
+        assert!(stop.width < 2.0 * reserved + ROOM.height, "{offset}");
+        let got = field.app.click(stop.center());
+        assert_eq!(field.answer(got), [Msg::Clear], "{offset}");
+    }
+}

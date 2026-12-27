@@ -1371,9 +1371,11 @@ fn search_field_inner<'a, M: Clone + 'a>(
     // never paints over the focus ring.
     let clear_size = height - 2.0 * ring;
     // Its own focus ring needs space round it where the theme draws rings
-    // outside, and that space must be in the field.
-    let reserved = style::container::focus_frame_padding(t);
-    let inset = (ring - reserved).max(0.0);
+    // outside, and that space must be in the field. It must also leave the
+    // button as large as its glyph, however far out the theme wants the ring.
+    let spare = ((height - icon_size) / 2.0).max(0.0);
+    let reserved = style::container::focus_frame_padding(t).min(spare);
+    let inset = (ring - reserved).max(0.0).min(spare - reserved);
     let button_size = height - 2.0 * (inset + reserved);
     let clear = on_clear.filter(|_| enabled && !value.is_empty());
     let right = if clear.is_some() {
@@ -1424,7 +1426,7 @@ fn search_field_inner<'a, M: Clone + 'a>(
             .style(style::button::bare(t, cx))
             .on_press(None);
         layers = layers.push(
-            container(button_stop(t, cx, clear_button, None, 0.0, false))
+            container(button_stop(t, cx, clear_button, None, reserved, 0.0))
                 .padding(inset)
                 .width(Fill)
                 .height(Fill)
