@@ -1098,7 +1098,8 @@ A translucent color lies over a checker of `surface.raised` and `rule.strong`. T
 in the swatch and in the picker are content, so they are not roles. All the rest is.
 
 The picker is a [popover](#popovers-1), `menu_width` wide with `popover_padding`,
-`gap_tight` from the button, and at least `island_gap` from the edges of the window. It
+`gap_tight` from the button, and at least `island_gap` from the edges of the window,
+except beside a button that is partly out of it. It
 follows the [popover rules](#popovers): it opens downward, or upward where it only fits
 there, never covers its button, and scrolls where the window is too low. From the top it
 holds:
@@ -1123,6 +1124,10 @@ ring between its picture and the edge of its target. The arrow keys move by 1 %,
 and Page Down by 10 %, and Home and End go to the ends. Enter accepts. Escape closes and
 goes back to the color from before. Both return the focus to the button. A press outside
 and the Tab key past either end close the picker and keep the color.
+
+The popover moves with its button when the page scrolls. When no part of the button is in
+view any more, because the page scrolled or the window became smaller, the picker closes
+and keeps the last color. The focus is then nowhere, as after a press outside.
 
 #### Segmented controls, sliders and progress
 

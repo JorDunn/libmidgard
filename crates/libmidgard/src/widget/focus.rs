@@ -381,6 +381,10 @@ pub fn keep_focus_in_view<'a, M: 'a>(page: impl Into<Element<'a, M>>) -> Element
 /// [`Operation::custom`], before the row's control.
 pub(super) struct RowMark;
 
+/// The id of a container that [`keep_focus_in_view`] shows all of, if it fits,
+/// when the focus is in it: a frame with a focus ring round a control.
+pub(super) const WHOLE: Id = Id::new("midgard whole in view");
+
 /// The page. A widget cannot scroll the scrollable that it is in, so this one,
 /// on the outside, does it with an [`Operation`].
 struct KeepInView<'a, M> {
@@ -452,7 +456,7 @@ struct FindFocus {
     entering: Option<usize>,
     /// The scrollables round the current widget, the outer one first.
     path: Vec<usize>,
-    /// The last settings row.
+    /// The last settings row or [`WHOLE`] container.
     row: Option<Rectangle>,
     found: Option<Found>,
 }
@@ -522,6 +526,12 @@ impl Operation for FindFocus {
         operate(self);
         if entered.is_some() {
             self.path.pop();
+        }
+    }
+
+    fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
+        if id == Some(&WHOLE) {
+            self.row = Some(bounds);
         }
     }
 

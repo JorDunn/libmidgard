@@ -161,9 +161,12 @@ impl Page {
 
     /// Writes `text` in place of what the hex field holds.
     fn write(&mut self, text: &str) {
-        while self.focus() != "field" {
-            self.app.tab();
+        for _ in 0..7 {
+            if self.focus() != "field" {
+                self.app.tab();
+            }
         }
+        assert_eq!(self.focus(), "field");
         self.select_all();
         for c in text.chars() {
             self.character(&c.to_string(), Modifiers::empty());
@@ -615,6 +618,253 @@ fn a_page_that_scrolls_keeps_the_button_in_view() {
         assert_eq!(app.seen().scrolls[0].1, before);
     }
     assert!(app.has_overlay());
+}
+
+/// Pages in which the button of an open picker can go out of view, each with a
+/// point to turn the wheel at that is beside the popover.
+fn scrolling_pages() -> [(&'static str, Element<'static, Msg>, Point); 4] {
+    let picker = || {
+        color_picker(&Theme::default(), Chrome::Window, START, |c| {
+            Msg::Color(0, c)
+        })
+    };
+    let tall = |before: f32| {
+        scrollable(column![
+            Space::new().height(before),
+            picker(),
+            Space::new().height(2000),
+        ])
+        .width(Fill)
+    };
+    let beside = Point::new(ROOM.width - 20.0, 150.0);
+    [
+        ("page", keep_focus_in_view(tall(900.0).height(Fill)), beside),
+        (
+            "inner list",
+            column![Space::new().height(100), tall(150.0).height(200)].into(),
+            beside,
+        ),
+        (
+            "list in a page that is scrolled",
+            keep_focus_in_view(
+                scrollable(column![
+                    Space::new().height(700),
+                    tall(150.0).height(200),
+                    Space::new().height(700),
+                ])
+                .height(300),
+            ),
+            beside,
+        ),
+        (
+            "sideways",
+            scrollable(row![
+                Space::new().width(200),
+                picker(),
+                Space::new().width(2000),
+            ])
+            .direction(Direction::Horizontal(Scrollbar::new()))
+            .height(120)
+            .into(),
+            Point::new(ROOM.width - 20.0, 20.0),
+        ),
+    ]
+}
+
+fn turn(app: &mut App<Msg>, at: Point, by: Vector) {
+    let delta = mouse::ScrollDelta::Pixels { x: by.x, y: by.y };
+    let wheel = mouse::Event::WheelScrolled { delta };
+    app.send(Event::Mouse(wheel), Some(at));
+    app.draw(iced::Color::WHITE, None);
+    app.redraw();
+}
+
+fn assert_in_window(app: &mut App<Msg>, label: &str) {
+    let (b, room) = (popover(app).bounds(), app.room);
+    let inside =
+        b.x >= 0.0 && b.y >= 0.0 && b.x + b.width <= room.width && b.y + b.height <= room.height;
+    assert!(inside, "{label}: {b:?}");
+}
+
+#[test]
+fn the_picker_closes_when_its_button_goes_out_of_view() {
+    for i in 0..4 {
+        for back in [false, true] {
+            let (name, page, at) = scrolling_pages().into_iter().nth(i).expect("a page");
+            let label = format!("{name}, back {back}");
+            let mut app = App::new(ROOM, page);
+            app.tab();
+            // Start with the button in view, whatever holds it.
+            if i == 2 {
+                turn(&mut app, Point::new(400.0, 290.0), Vector::ZERO);
+            }
+            app.press(Enter);
+            app.draw(iced::Color::WHITE, None);
+            app.redraw();
+            assert!(app.has_overlay(), "{label}: opens");
+            let mut said = app.press(ArrowUp);
+            assert_eq!(said.len(), 1, "{label}");
+            let by = if back { 40.0 } else { -40.0 };
+            let by = if name == "sideways" {
+                Vector::new(by, 0.0)
+            } else {
+                Vector::new(0.0, by)
+            };
+            for _ in 0..30 {
+                turn(&mut app, at, by);
+                if !app.has_overlay() {
+                    break;
+                }
+                assert_in_window(&mut app, &label);
+                said.extend(app.press(ArrowUp));
+            }
+            // To the other side the short lists end before the button is out.
+            if back && i > 0 {
+                continue;
+            }
+            assert!(!app.has_overlay(), "{label}: closes");
+            assert_eq!(app.press(ArrowUp), [], "{label}: no choice out of view");
+            assert_eq!(app.stops().0, None, "{label}");
+            // It keeps the last color that it reported.
+            let last = said.last().cloned();
+            let kept = state(&mut app.tree).expect("a picker").color;
+            assert_eq!(last, Some(Msg::Color(0, kept)), "{label}");
+        }
+    }
+}
+
+/// An open picker 200 down a page that scrolls and does not follow the focus.
+fn open_in_a_page() -> App<Msg> {
+    let picker = color_picker(&Theme::default(), Chrome::Window, START, |c| {
+        Msg::Color(0, c)
+    });
+    let page = column![Space::new().height(200), picker, Space::new().height(2000)];
+    let mut app = App::new(ROOM, scrollable(page).width(Fill).height(Fill));
+    app.tab();
+    app.press(Enter);
+    app
+}
+
+fn resize(app: &mut App<Msg>, width: f32, height: f32) {
+    app.resize(Size::new(width, height));
+    app.draw(iced::Color::WHITE, None);
+    app.redraw();
+}
+
+#[test]
+fn a_smaller_window_keeps_the_picker_in_it_or_closes_it() {
+    let mut app = open_in_a_page();
+    for (width, height) in [(420.0, 500.0), (300.0, 420.0), (200.0, 300.0)] {
+        resize(&mut app, width, height);
+        assert!(app.has_overlay(), "{width} {height}");
+        assert_in_window(&mut app, "smaller");
+        assert_eq!(app.stops().0, Some(1), "the area keeps the focus");
+    }
+    // The button is below the window.
+    resize(&mut app, 300.0, 180.0);
+    assert!(!app.has_overlay());
+}
+
+#[test]
+fn a_drag_ends_with_the_picker_that_goes_out_of_view() {
+    use mouse::{Button::Left, Event::*};
+    let mut app = open_in_a_page();
+    let start = popover(&mut app).bounds().center();
+    let got = app.send(Event::Mouse(ButtonPressed(Left)), Some(start));
+    let color = state(&mut app.tree).expect("a picker").color;
+    assert_eq!(got, [Msg::Color(0, color)]);
+    resize(&mut app, 300.0, 180.0);
+    assert!(!app.has_overlay());
+    let moved = |position| Event::Mouse(CursorMoved { position });
+    let at = Point::new(20.0, 20.0);
+    assert_eq!(app.send(moved(at), Some(at)), []);
+    app.send(Event::Mouse(ButtonReleased(Left)), Some(at));
+    assert_eq!(state(&mut app.tree).expect("a picker").color, color);
+    // Opened again, it does not go on with the drag.
+    resize(&mut app, ROOM.width, ROOM.height);
+    app.tab();
+    app.press(Enter);
+    assert!(app.has_overlay());
+    assert_eq!(app.send(moved(start), Some(start)), []);
+}
+
+#[test]
+fn a_press_on_the_hidden_part_of_the_button_is_a_press_outside() {
+    let (_, page, at) = scrolling_pages().into_iter().nth(1).expect("a page");
+    let mut app = App::new(ROOM, page);
+    app.tab();
+    app.press(Enter);
+    // The list starts at 100, and the button now ends at 120.
+    turn(&mut app, at, Vector::new(0.0, -170.0));
+    assert!(app.has_overlay());
+    app.click(Point::new(30.0, 90.0));
+    assert!(!app.has_overlay());
+}
+
+#[test]
+fn a_press_on_the_button_let_go_elsewhere_moves_the_focus_to_it() {
+    use mouse::{Button::Left, Event::*};
+    let mut page = Page::open();
+    page.app.tab();
+    let button = page.button(0).center();
+    let far = Point::new(ROOM.width - 1.0, ROOM.height - 1.0);
+    page.app
+        .send(Event::Mouse(ButtonPressed(Left)), Some(button));
+    page.app.send(Event::Mouse(ButtonReleased(Left)), Some(far));
+    page.show();
+    assert!(page.is_open());
+    assert_eq!(page.focus(), "button");
+    page.app.tab();
+    assert_eq!(page.focus(), "shade");
+    page.app.shift_tab();
+    assert_eq!(page.focus(), "button");
+}
+
+#[test]
+fn escape_puts_the_picker_back_before_the_app_answers() {
+    // A grey does not show its hue, but the hue comes back too.
+    for start in [START, Color::rgb(128, 128, 128)] {
+        let mut page = Page::new(&[start]);
+        page.focus_button();
+        page.key(Enter);
+        let hsv = page.state().hsv;
+        page.key(PageUp);
+        page.app.tab();
+        page.key(PageUp);
+        assert_eq!(page.app.press(Escape), [Msg::Color(0, start)]);
+        assert_eq!(page.state().color, start);
+        assert_eq!(page.state().hsv, hsv);
+    }
+}
+
+#[test]
+fn escape_goes_back_past_a_change_from_the_app() {
+    let mut page = Page::open();
+    page.colors[0] = Color::WHITE;
+    page.show();
+    page.key(Escape);
+    assert_eq!(page.colors, [START]);
+}
+
+#[test]
+fn a_low_popover_shows_the_whole_ring_of_a_wrong_field() {
+    for (t, cx) in every_theme_and_chrome() {
+        let room = Size::new(ROOM.width, 340.0);
+        let mut page = Page::with(t.clone(), cx, &[START], 0.0, room);
+        page.focus_button();
+        page.key(Enter);
+        page.write("#12");
+        page.app.redraw();
+        let focus = t.ground(cx).interaction.focus.into_iced().into_rgba8();
+        let field = page.parts()[3];
+        let bottom = field.y + field.height - scrolled(&mut page);
+        let shot = page.draw();
+        let x = field.x + field.width * 0.4;
+        let ring = (1..4u8)
+            .filter(|y| shot.at(Point::new(x, bottom - f32::from(*y))) == focus)
+            .count();
+        assert!(ring >= 2, "{} {cx:?}: {ring}", t.name);
+    }
 }
 
 #[test]

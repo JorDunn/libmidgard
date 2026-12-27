@@ -9,6 +9,8 @@ mod hsv;
 mod tests;
 mod track;
 
+use std::cell::Cell;
+
 use iced::advanced::widget::operation::{Focusable, TextInput};
 use iced::advanced::widget::{tree, Id, Operation, Tree};
 use iced::advanced::{layout, mouse, overlay, renderer, Clipboard, Layout, Shell, Widget};
@@ -20,7 +22,7 @@ use midgard_theme::{Chrome, Color, Theme, TypeRole, PADDINGS};
 
 use self::hsv::Hsv;
 use self::track::{Look, Swatch, Track};
-use super::focus::focus_stop_at;
+use super::focus::{focus_stop_at, WHOLE};
 use super::{centered, focus_stop, keep_focus_in_view};
 use crate::convert::{font, ColorExt};
 use crate::icon::{icon, Icon};
@@ -39,14 +41,18 @@ use crate::style;
 /// value, `#RRGGBB` or `#RRGGBBAA`. A text that does not parse is marked as
 /// wrong and changes nothing. The picker opens under the button, or over it
 /// where there is more room, never covers it, and scrolls where the window is
-/// too low.
+/// too low. It moves with the button when the page scrolls.
 ///
 /// **Closing.** Enter accepts the color. Escape goes back to the color from
 /// before the picker opened, and `on_change` gets that color if it changed: the
-/// picker remembers it, so an app has nothing to restore. Both put the focus
+/// picker remembers it, so an app has nothing to restore. That holds also after
+/// the app itself has shown another color in the meantime: the picker cannot
+/// tell such a change from an app that adjusts the colors it gets. Both put the focus
 /// back on the button. Enter does nothing while the hex text is wrong. A press
 /// outside, a press on the button, and the Tab key past either end of the
-/// picker also close it and keep the color.
+/// picker also close it and keep the color. So does the button when it goes out
+/// of view, because the page scrolls or the window becomes smaller: the color
+/// is then the last one that `on_change` got, and the focus is nowhere.
 ///
 /// **Keyboard.** Enter or Space on the button opens the picker, with the focus
 /// on the area. The button, the area, the two strips and the field are stops in
@@ -157,6 +163,10 @@ struct State {
     hsv: Hsv,
     /// The text of the hex field. It is `color` or it is wrong.
     text: String,
+    /// The part of the button that the page has just drawn, from the corner of
+    /// the button. Only the drawing knows what every scrollable round the
+    /// button hides.
+    drawn: Cell<Option<Rectangle>>,
     open: Option<Open>,
 }
 
@@ -170,6 +180,9 @@ struct Open {
     tree: Tree,
     /// The layout of the parts, once there is one.
     node: Option<layout::Node>,
+    /// The part of the button in view, as in [`State::drawn`]. With none, the
+    /// popover does not show and the next event closes it.
+    in_view: Cell<Option<Rectangle>>,
 }
 
 impl State {
@@ -178,6 +191,7 @@ impl State {
             color,
             hsv: Hsv::of(color, Hsv::default()),
             text: hex(color),
+            drawn: Cell::new(None),
             open: None,
         }
     }
@@ -197,12 +211,15 @@ impl State {
 
     fn open(&mut self) {
         self.text = hex(self.color);
+        self.drawn.set(None);
         self.open = Some(Open {
             before: (self.color, self.hsv),
             focus: None,
             last: 0,
             tree: Tree::empty(),
             node: None,
+            // Until the first frame.
+            in_view: Cell::new(Some(Rectangle::with_size(Size::INFINITE))),
         });
     }
 
@@ -333,6 +350,8 @@ fn content(t: &Theme, cx: Chrome, state: &State, focus: Option<usize>) -> Elemen
         style::border_none(radius.control)
     };
     let field = container(stack![field, mark])
+        // The popover scrolls to all of the ring, not only to the field.
+        .id(WHOLE)
         .padding(gap)
         .style(move |_| container::Style {
             border: ring,
@@ -623,6 +642,10 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Picker<'_, M> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
+        let bounds = layout.bounds();
+        let corner = Vector::new(bounds.x, bounds.y);
+        let seen = bounds.intersection(viewport).map(|seen| seen - corner);
+        tree.state.downcast_ref::<State>().drawn.set(seen);
         self.button.as_widget().draw(
             &tree.children[0],
             renderer,
@@ -746,6 +769,12 @@ impl<M> overlay::Overlay<M, iced::Theme, iced::Renderer> for Popover<'_, '_, M> 
         let (Some(open), Some(content)) = (&mut self.state.open, self.content.as_mut()) else {
             return;
         };
+        let Some(in_view) = open.in_view.get() else {
+            // The page has moved the button away. The event is the page's.
+            self.state.open = None;
+            shell.request_redraw();
+            return;
+        };
         let layout = layout.child(0);
         let mut pressed = false;
         match event {
@@ -775,12 +804,21 @@ impl<M> overlay::Overlay<M, iced::Theme, iced::Renderer> for Popover<'_, '_, M> 
             | Event::Touch(touch::Event::FingerPressed { .. }) => {
                 pressed = cursor.is_over(layout.bounds());
                 if !pressed {
-                    // The button closes the picker itself. Any other control
-                    // gets the press as if there were no picker.
-                    if !cursor.is_over(self.anchor) {
+                    let corner = Vector::new(self.anchor.x, self.anchor.y);
+                    let button = self.anchor.intersection(&(in_view + corner));
+                    if button.is_some_and(|button| cursor.is_over(button)) {
+                        // The button closes the picker itself, if it is let go
+                        // there. It takes the focus at once.
+                        let nowhere = Some(NOWHERE);
+                        open.focus = stop(content, &mut open.tree, layout, renderer, nowhere);
+                        *self.content = None;
+                        shell.invalidate_layout();
+                    } else {
+                        // Any other control gets the press as if there were no
+                        // picker.
                         self.state.open = None;
-                        shell.request_redraw();
                     }
+                    shell.request_redraw();
                     return;
                 }
             }
@@ -840,6 +878,9 @@ impl<M> overlay::Overlay<M, iced::Theme, iced::Renderer> for Popover<'_, '_, M> 
         let (Some(open), Some(content)) = (&self.state.open, self.content.as_ref()) else {
             return mouse::Interaction::None;
         };
+        if open.in_view.get().is_none() {
+            return mouse::Interaction::None;
+        }
         let layout = layout.child(0);
         let inside = content.as_widget().mouse_interaction(
             &open.tree,
@@ -867,6 +908,11 @@ impl<M> overlay::Overlay<M, iced::Theme, iced::Renderer> for Popover<'_, '_, M> 
         let (Some(open), Some(content)) = (&self.state.open, self.content.as_ref()) else {
             return;
         };
+        // iced draws the page first, and the button with it if it is in view.
+        open.in_view.set(self.state.drawn.take());
+        if open.in_view.get().is_none() {
+            return;
+        }
         let layout = layout.child(0);
         content.as_widget().draw(
             &open.tree,

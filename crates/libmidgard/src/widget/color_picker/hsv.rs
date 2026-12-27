@@ -83,6 +83,17 @@ mod tests {
     }
 
     #[test]
+    fn a_color_that_shows_already_moves_nothing() {
+        // A dark color has many places. None of them may jump to another.
+        let dark = Hsv {
+            h: 0.6,
+            s: 0.43,
+            v: 0.021,
+        };
+        assert_eq!(Hsv::of(dark.color(9), dark), dark);
+    }
+
+    #[test]
     fn greys_and_black_keep_the_last_hue() {
         let blue = Hsv {
             h: 0.6,
