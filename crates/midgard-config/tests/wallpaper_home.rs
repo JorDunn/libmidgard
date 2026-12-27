@@ -16,12 +16,20 @@ fn a_tilde_is_the_home_folder() {
         let loaded = Config::in_dir(&dir).load::<Wallpaper>("wallpaper");
         assert!(loaded.error.is_none(), "{:?}", loaded.error);
         assert_eq!(loaded.settings.path, Some(dir.join("home/a.png")));
+        assert_eq!(
+            loaded.settings.login_screen_path,
+            Some(dir.join("home/b.png"))
+        );
         return;
     }
 
     let dir = std::env::temp_dir().join(format!("midgard-config-wall-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("config.toml"), "[wallpaper]\npath = \"~/a.png\"\n").unwrap();
+    std::fs::write(
+        dir.join("config.toml"),
+        "[wallpaper]\npath = \"~/a.png\"\nlogin_screen_path = \"~/b.png\"\n",
+    )
+    .unwrap();
     let status = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "a_tilde_is_the_home_folder", "--nocapture"])
         .env(CHILD, &dir)

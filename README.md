@@ -147,14 +147,23 @@ The `[wallpaper]` table is shared: every app reads it in the same way, into
 [wallpaper]
 path = "~/Pictures/hills.png"
 use_on_login_screen = false
+login_screen_path = "~/Pictures/lake.png"
 ```
 
-- `path` is the image. It is unset by default. It must be absolute or start with `~/`;
-  `~` is your home folder. A relative path is an error that names the key.
+- `path` is the desktop image. It is unset by default. It must be absolute or start with
+  `~/`; `~` is your home folder. A relative path is an error that names the key.
 - An app draws its usual plain background when `path` is unset or the image cannot be read.
-- `use_on_login_screen` says whether the login screen uses the same image. It is off by
-  default, because turning it on lets a copy of the image leave your home folder.
-- The greeter does not read `[wallpaper]`, neither `path` nor `use_on_login_screen`.
+- `use_on_login_screen` says whether the login screen uses the same image as `path`. It
+  is off by default, because turning it on lets a copy of the image leave your home
+  folder.
+- `login_screen_path` is a separate image for the login screen. It is unset by default,
+  and follows the same path rules as `path`. Naming an image here is your consent to a
+  copy of it leaving your home folder.
+- The login screen gets `login_screen_path` when it is set, whatever
+  `use_on_login_screen` says. When it is unset, the login screen gets `path` if
+  `use_on_login_screen` is on. Otherwise it draws its plain background.
+  `Wallpaper::login_screen_image` gives this answer, so that every app follows one rule.
+- The greeter does not read `[wallpaper]`, none of its keys.
 
 An app reads its table into a type of its own with `midgard-config`. Pin it to the same tag
 as `libmidgard`; with two different tags, Cargo builds `midgard-theme` twice:
