@@ -794,6 +794,9 @@ impl Gallery {
                 // so this section is shell-only too.
                 text("Bare-icon menu").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(Chrome::Shell, self.bare_icon_menu_row()),
+                text("Power icons over a wallpaper")
+                    .size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(Chrome::Shell, self.power_icons_column()),
                 // The notification-centre mock: like the toast and bare-icon
                 // menu above, the centre is shell chrome that never renders
                 // in a window, so this section is shell-only too.
@@ -2006,6 +2009,67 @@ impl Gallery {
         ]
         .spacing(t.sizes.island_gap)
         .into()
+    }
+
+    /// The top right corner of the login screen, at rest and awake, over a
+    /// bright, a dark and a mixed wallpaper: the lock scrim, then
+    /// `widget::top_scrim`, then the power icons with the last one hovered.
+    /// The white and black stand in for a wallpaper, so they are not tokens.
+    fn power_icons_column(&self) -> Element<'_, Message> {
+        let t = &self.theme;
+        let label_size = t.typography.role(TypeRole::Label).size;
+        let wallpapers = [
+            ("bright", iced::Color::WHITE, iced::Color::WHITE),
+            ("dark", iced::Color::BLACK, iced::Color::BLACK),
+            ("mixed", iced::Color::WHITE, iced::Color::BLACK),
+        ];
+        let mut rows = column![].spacing(t.sizes.popover_padding);
+        for (state, kind) in [
+            ("at rest", ScrimKind::LockRest),
+            ("awake", ScrimKind::LockAwake),
+        ] {
+            let mut tiles = row![].spacing(t.sizes.popover_padding);
+            for (name, from, to) in wallpapers {
+                let wallpaper = iced::gradient::Linear::new(iced::Degrees(90.0))
+                    .add_stop(0.0, from)
+                    .add_stop(1.0, to);
+                let icon = |kind, label, hovered| {
+                    widget::bare_icon_item(
+                        t,
+                        Chrome::Shell,
+                        kind,
+                        label,
+                        hovered,
+                        false,
+                        Some(Message::DemoPressed),
+                    )
+                };
+                let icons = row![
+                    icon(Icon::Power, "Shut down", false),
+                    icon(Icon::RotateCw, "Restart", false),
+                    icon(Icon::Moon, "Suspend", true),
+                ]
+                .spacing(t.sizes.lock_stack_gap);
+                let screen = iced::widget::stack![
+                    container(Space::new().width(Fill).height(Fill))
+                        .style(move |_| container::Style::default().background(wallpaper)),
+                    container(Space::new().width(Fill).height(Fill))
+                        .style(style::container::scrim(t, Chrome::Shell, kind)),
+                    widget::top_scrim(t, Chrome::Shell),
+                    container(icons)
+                        .align_right(Fill)
+                        .padding(t.sizes.popover_padding),
+                ]
+                .width(360)
+                .height(300);
+                tiles = tiles.push(
+                    column![screen, text(format!("{name}, {state}")).size(label_size)]
+                        .spacing(t.sizes.gap_tight),
+                );
+            }
+            rows = rows.push(tiles);
+        }
+        rows.into()
     }
 
     /// A mini notification-centre mock (style guide §8): the

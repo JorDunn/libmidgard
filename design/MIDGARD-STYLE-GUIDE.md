@@ -650,7 +650,7 @@ module's source, because "which of these costs me battery" is the question it an
 | Notification centre | Shell | Right side. Grouped, collapsible, do-not-disturb toggle, media footer |
 | Quick settings | Shell | Right side. Power profile selector, battery and Wi-Fi readouts, volume slider, media. Buttons follow [section 2](#2-state-rules) |
 | Lock | Shell | Wallpaper with clock, date and temperature centred, nothing else. A click shows avatar, name and password |
-| Greeter | Shell | The lock screen without temperature. User tiles below the field, with a "Not listed?" tile always present. Battery readout and power cluster top right: shutdown, reboot and suspend as [bare icons](#bare-icon-menu), two-step confirm. Session choices only when configured and more than one session is installed |
+| Greeter | Shell | The lock screen without temperature. User tiles below the field, with a "Not listed?" tile always present. Battery readout and power cluster top right: shutdown, reboot and suspend as [bare icons](#bare-icon-menu), two-step confirm, over the [top scrim](#scrims-over-the-wallpaper). Session choices only when configured and more than one session is installed |
 | Power menu | Shell | Centred. [Bare icons](#bare-icon-menu) |
 | Boot menu | Shell | Bare icons and text, the chosen entry as in the [bare-icon menu](#bare-icon-menu), a progress rule as the countdown. The wallpaper is optional, under the boot scrim |
 | Boot and shutdown splash | Shell | The mark and one indeterminate rule. Shutdown shows nothing in `active` |
@@ -682,6 +682,13 @@ set the alphas; these are the defaults. `container::scrim` paints one, and
 | Modal dialog backdrop | `Modal` | 0.62, with `scrim_blur_modal` |
 | Editor canvas dimming | `Canvas` | 0.55 |
 | Translucent panel over the wallpaper | `TranslucentPanel` | 0.60 |
+
+The lock scrims are set for the clock, not for icons. [Bare icons](#bare-icon-menu) at the
+top edge of the greeter therefore get a second scrim over the first, at rest and awake: a
+band across the top, at the `Boot` alpha behind the icons and fading to nothing below them.
+In the built-in themes it keeps `text.tertiary` and `interaction.accent_text` at 3:1 or more
+on any wallpaper. At rest it ends above the clock. Use `widget::top_scrim`. The lock screen has
+nothing at its top edge and does not use it.
 
 The resting panel, popovers, launcher and dialogs are opaque. The translucent panel
 scrim is for overlay states only.
@@ -1738,3 +1745,4 @@ black draws only its dividers.
 | 2026-12-25 | [The mark](#the-mark) in the bar is 24 px with a heavy line, in place of 16 px with the theme's icon line, for every built-in mark. The other bar icons do not change. The maintainer approved the change; the size and line are the mockup's values |
 | 2026-12-25 | No text size in a theme is above 200 px, the clock included. A theme with a larger one is refused when it loads. The maintainer chose the limit |
 | 2026-12-26 | The [sidebar list](#sidebar-list) draws its focus ring outside the entry in every theme, Classic included, where a negative `stroke.ring_offset` otherwise draws it inside. `focus` and `selection` are the same color there, so a ring inside the selected entry would not show. The maintainer approved the exception, for this component only |
+| 2026-12-26 | The greeter's power icons sit on a [top scrim](#scrims-over-the-wallpaper), at the existing `Boot` alpha, so they clear 3:1 on any wallpaper. The lock scrims and the icon colors do not change. Set from measured contrast |
