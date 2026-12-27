@@ -30,6 +30,7 @@ use iced::widget::{
 };
 use iced::{Element, Fill, Point, Rectangle, Size, Task};
 use midgard::canvas::SelectionChrome;
+use midgard::fonts::FontFamilies;
 use midgard::indeterminate::indeterminate_rule;
 use midgard::marquee::marquee;
 use midgard::style::container::{DashState, ScrimKind, SessionStatus};
@@ -255,7 +256,11 @@ fn reduced_motion_theme() -> Theme {
 }
 
 fn main() -> iced::Result {
-    iced::application(Gallery::new, Gallery::update, Gallery::view)
+    let start = || {
+        let fonts = FontFamilies::installed().map(Message::FontsFound);
+        (Gallery::new(), fonts)
+    };
+    iced::application(start, Gallery::update, Gallery::view)
         .theme(Gallery::theme)
         .title("Midgard Gallery")
         .default_font(convert::ui_font(&(THEMES[0].1)()))
@@ -304,6 +309,10 @@ enum Message {
     TogglerToggled(bool),
     /// A color of the picker specimen, by its index.
     ColorPicked(usize, midgard_theme::Color),
+    /// The installed font families, once at the start.
+    FontsFound(FontFamilies),
+    /// A family of the font picker specimen, by its index.
+    FontPicked(usize, String),
     SliderChanged(f32),
     PickListSelected(&'static str),
     /// The combo box specimen — shares `PICK_LIST_OPTIONS` with
@@ -378,6 +387,9 @@ struct Gallery {
     toggler_toggled: bool,
     /// The colors of the picker specimen: opaque, translucent and grey.
     picked: [midgard_theme::Color; 3],
+    fonts: Option<FontFamilies>,
+    /// The families of the font picker specimen.
+    picked_fonts: [String; 3],
     slider_value: f32,
     pick_list_selected: Option<&'static str>,
     kit_text_input_value: String,
@@ -446,6 +458,8 @@ impl Gallery {
                 midgard_theme::Color::rgba(200, 80, 40, 128),
                 midgard_theme::Color::rgb(128, 128, 128),
             ],
+            fonts: None,
+            picked_fonts: ["IBM Plex Sans", "Nowhere Sans", "IBM Plex Mono"].map(String::from),
             slider_value: 40.0,
             pick_list_selected: Some(PICK_LIST_OPTIONS[0]),
             kit_text_input_value: String::new(),
@@ -488,6 +502,8 @@ impl Gallery {
             Message::CheckboxToggled(checked) => self.checkbox_checked = checked,
             Message::TogglerToggled(toggled) => self.toggler_toggled = toggled,
             Message::ColorPicked(index, color) => self.picked[index] = color,
+            Message::FontsFound(fonts) => self.fonts = Some(fonts),
+            Message::FontPicked(index, family) => self.picked_fonts[index] = family,
             Message::SliderChanged(value) => self.slider_value = value,
             Message::PickListSelected(selected) => self.pick_list_selected = Some(selected),
             Message::ComboBoxSelected(selected) => self.combo_box_selected = Some(selected),
@@ -779,6 +795,9 @@ impl Gallery {
                 text("Color picker").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.color_picker_specimen(primary)),
                 self.labeled_surface_row(secondary, self.color_picker_specimen(secondary)),
+                text("Font picker").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(primary, self.font_picker_specimen(primary)),
+                self.labeled_surface_row(secondary, self.font_picker_specimen(secondary)),
                 text("Split view").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.split_view_specimen(primary)),
                 self.labeled_surface_row(secondary, self.split_view_specimen(secondary)),
@@ -2735,6 +2754,26 @@ impl Gallery {
             widget::settings_row(t, s, words, picker)
         });
         widget::settings_group(t, s, "Colors", rows)
+    }
+
+    /// `widget::font_picker` (style guide §8) in settings rows, over the fonts
+    /// of this system: a family of the built-in themes, one that no system has,
+    /// and a picker that never gets its list.
+    fn font_picker_specimen(&self, s: Chrome) -> Element<'_, Message> {
+        let t = &self.theme;
+        let labels = ["Interface", "Missing", "Still loading"];
+        let rows = labels.into_iter().enumerate().map(|(i, label)| {
+            let words = SettingsRow {
+                label: label.into(),
+                ..SettingsRow::default()
+            };
+            let fonts = self.fonts.as_ref().filter(|_| i < 2);
+            let picker = widget::font_picker(t, s, &self.picked_fonts[i], fonts, move |family| {
+                Message::FontPicked(i, family)
+            });
+            widget::settings_row(t, s, words, picker)
+        });
+        widget::settings_group(t, s, "Fonts", rows)
     }
 
     /// `widget::split_view` (style guide §8): two file lists, each with its

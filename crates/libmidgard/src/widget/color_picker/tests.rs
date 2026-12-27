@@ -2,11 +2,16 @@ use super::*;
 
 use iced::advanced::widget::operation::focusable;
 use iced::advanced::widget::operation::Scrollable;
+use iced::advanced::widget::{tree, Id, Operation, Tree};
+use iced::advanced::{layout, mouse, Layout};
 use iced::keyboard::Modifiers;
+use iced::keyboard::{self, Key};
 use iced::widget::{column, row};
+use iced::{Event, Point, Rectangle, Size, Vector};
 use Named::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, End, Enter, Escape, Home, PageUp};
 
 use crate::style::every_theme_and_chrome;
+use crate::widget::picker::State;
 use crate::widget::testing::{embedded_face, App, Shot};
 
 const ROOM: Size = Size::new(420.0, 640.0);
@@ -173,8 +178,8 @@ impl Page {
         }
     }
 
-    fn state(&mut self) -> &mut State {
-        state(&mut self.app.tree).expect("a picker")
+    fn state(&mut self) -> &mut Shades {
+        &mut state(&mut self.app.tree).expect("a picker").choice
     }
 
     fn draw(&mut self) -> Shot {
@@ -184,8 +189,8 @@ impl Page {
 }
 
 /// The state of the first picker.
-fn state(tree: &mut Tree) -> Option<&mut State> {
-    if tree.tag == tree::Tag::of::<State>() {
+fn state(tree: &mut Tree) -> Option<&mut State<Shades>> {
+    if tree.tag == tree::Tag::of::<State<Shades>>() {
         return Some(tree.state.downcast_mut());
     }
     tree.children.iter_mut().find_map(state)
@@ -374,8 +379,18 @@ fn escape_brings_back_the_color_from_before() {
     assert!(!page.is_open());
     assert_eq!(page.said, []);
     // Closed, it leaves Escape to the app.
-    page.key(Escape);
+    assert_eq!(page.app.press(Escape), []);
     assert!(!page.app.captured);
+}
+
+#[test]
+fn escape_with_a_modifier_does_not_take_the_focus_from_the_field() {
+    let mut page = Page::open();
+    page.write("#010203");
+    page.app.press_with(Escape, Modifiers::SHIFT, false);
+    assert!(!page.app.captured, "it is the app's");
+    assert!(page.is_open());
+    assert_eq!(page.focus(), "field");
 }
 
 #[test]
@@ -571,7 +586,7 @@ fn scrolled(page: &mut Page) -> f32 {
         }
     }
     let state = state(&mut page.app.tree).expect("a picker");
-    let mut content = content(&page.theme, page.cx, state, None);
+    let mut content = content(&page.theme, page.cx, &state.choice, None);
     let open = state.open.as_mut().expect("an open picker");
     let layout = Layout::new(open.node.as_ref().expect("a layout"));
     let mut find = Find(0.0);
@@ -727,7 +742,7 @@ fn the_picker_closes_when_its_button_goes_out_of_view() {
             assert_eq!(app.stops().0, None, "{label}");
             // It keeps the last color that it reported.
             let last = said.last().cloned();
-            let kept = state(&mut app.tree).expect("a picker").color;
+            let kept = state(&mut app.tree).expect("a picker").choice.color;
             assert_eq!(last, Some(Msg::Color(0, kept)), "{label}");
         }
     }
@@ -771,7 +786,7 @@ fn a_drag_ends_with_the_picker_that_goes_out_of_view() {
     let mut app = open_in_a_page();
     let start = popover(&mut app).bounds().center();
     let got = app.send(Event::Mouse(ButtonPressed(Left)), Some(start));
-    let color = state(&mut app.tree).expect("a picker").color;
+    let color = state(&mut app.tree).expect("a picker").choice.color;
     assert_eq!(got, [Msg::Color(0, color)]);
     resize(&mut app, 300.0, 180.0);
     assert!(!app.has_overlay());
@@ -779,7 +794,7 @@ fn a_drag_ends_with_the_picker_that_goes_out_of_view() {
     let at = Point::new(20.0, 20.0);
     assert_eq!(app.send(moved(at), Some(at)), []);
     app.send(Event::Mouse(ButtonReleased(Left)), Some(at));
-    assert_eq!(state(&mut app.tree).expect("a picker").color, color);
+    assert_eq!(state(&mut app.tree).expect("a picker").choice.color, color);
     // Opened again, it does not go on with the drag.
     resize(&mut app, ROOM.width, ROOM.height);
     app.tab();

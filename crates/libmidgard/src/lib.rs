@@ -36,9 +36,9 @@
 //! composite (photo resolution, initials fallback, the disc view) in
 //! [`avatar`], the ping-pong text marquee in [`marquee`], the
 //! default text-overflow mode (the East-Asian-Width-aware cap with a single
-//! `…`) in [`overflow`], and the indeterminate progress rule (a `canvas`-drawn
-//! ping-pong sweep, the marquee's sibling for a boot/splash countdown) in
-//! [`indeterminate`].
+//! `…`) in [`overflow`], the installed font families in [`fonts`], and the
+//! indeterminate progress rule (a `canvas`-drawn ping-pong sweep, the
+//! marquee's sibling for a boot/splash countdown) in [`indeterminate`].
 //!
 //! The design rules these follow are in `design/MIDGARD-STYLE-GUIDE.md`.
 //! With the `live` feature, `midgard::live` follows the theme selection
@@ -50,6 +50,7 @@ pub mod avatar;
 pub mod canvas;
 pub mod chrome;
 pub mod convert;
+pub mod fonts;
 pub mod icon;
 pub mod indeterminate;
 #[cfg(feature = "live")]
