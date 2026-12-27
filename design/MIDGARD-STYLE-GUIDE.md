@@ -338,11 +338,11 @@ theme.
 #### Focus
 
 Keyboard focus is always visible: a ring in `interaction.focus`, at least 2 px wide.
-Never use a platform default ring. Text fields, pick lists, the
-[bare icon](#bare-icon-menu) and the [sidebar list](#sidebar-list) draw their own ring. A
-toggler, slider, pick list, segmented control or button takes no focus in iced:
-`widget::focus_stop` gives it one, with its keys and its ring. For other widgets, track
-focus yourself and use `style::focus_border` (inside the widget) or
+Never use a platform default ring. Text fields, the [bare icon](#bare-icon-menu) and the
+[sidebar list](#sidebar-list) draw their own ring. A toggler, slider, pick list, segmented
+control or button takes no focus in iced: `widget::focus_stop` gives it one, with its keys
+and its ring. The ring that a pick list draws itself only marks its open menu. For other
+widgets, track focus yourself and use `style::focus_border` (inside the widget) or
 `widget::focus_frame`. The frame draws an outside ring when `stroke.ring_offset` is
 above zero, and reserves its space whether or not the control has focus. The sidebar list
 is the one exception: its ring is outside in every theme.
@@ -1561,7 +1561,7 @@ behind text and not a label fill.
 - Icons are drawn at `stroke.icon` 2.75, at every icon size except
   [the mark](#the-mark) in the bar. The unit is that of the icon's 24 by 24 view box, not
   px: see [Icons](#icons).
-- Keyboard focus is a 2 px terracotta ring inside the control. In the
+- Keyboard focus is a 2 px terracotta ring inside the control's target. In the
   [sidebar list](#sidebar-list) only, the ring is outside the entry.
 - Section labels are upper case (`label_case = "upper"`) and there is no section mark.
 - Notification popups live 6.35 s in all: 350 ms in, 5 s at rest, 1 s out.
