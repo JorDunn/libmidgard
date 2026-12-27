@@ -69,7 +69,8 @@ the system color scheme. The gallery restyles when the file or the system settin
   system appearance, hands out resolved themes, and writes the system color scheme.
 - **`midgard-config`**: reads the [shared settings file](#shared-settings) of the Midgard
   apps. No GUI dependencies. Its `watch` feature tells a running app when its settings
-  change. Its `write` feature [saves settings](#saving-settings). Its `state` feature gives
+  change. Its `write` feature [saves settings](#saving-settings) and the
+  [user's own themes](#saving-themes). Its `state` feature gives
   an app a [database of its own](#saved-state).
 
 ## Use it
@@ -259,6 +260,51 @@ fn dark_mode() -> Result<(), Box<dyn std::error::Error>> {
 `theme`, `mode` and `reduce_motion` are all written, also when a value is `auto`. Comments
 and other keys stay, and the rules above for a system file apply. After a change of the
 mode, also call `midgard::live::system::sync_color_scheme`, so GTK and Qt apps follow.
+
+### Saving themes
+
+The `write` feature also saves the user's own themes, for an app with a theme editor. Such a
+theme is a file in `~/.config/midgard/themes` that extends another theme and states only what
+differs:
+
+```rust
+use midgard::theme::Color;
+use midgard_config::{Config, ConfigError};
+
+fn my_theme() -> Result<(), ConfigError> {
+    let config = Config::new();
+    let saved = config
+        .create_theme("my-index", "My Index", "index") // id, name, base
+        .set("grounds.light.interaction.active", Color::rgb(0x3D, 0x6A, 0x8F))
+        .set("geometry.radius.control", 6)
+        .save()?;
+    for warning in &saved.warnings {
+        println!("{warning}"); // too little contrast, for example
+    }
+
+    config
+        .edit_theme("my-index")
+        .remove("geometry.radius.control") // the value of Index again
+        .save()?;
+    Ok(())
+}
+```
+
+- A key is the whole path in the theme file. A key that no theme has is an error, so a
+  typing mistake does not end up in the file. So is a new ground or terminal palette that
+  nothing uses: set it and the mode that uses it in one save.
+- A change with which the theme would not load is refused, and the error names the key.
+  Contrast warnings do not stop a save.
+- A new theme cannot take the id of another theme. Only files of the user are changed, never
+  a built-in theme or one in a data folder. A save that would change one through a symbolic
+  link, in either direction, is refused.
+- The base must be a theme that does not extend another one.
+- Only the saved theme is checked. A change to a theme that others extend can stop those from
+  loading.
+- Save when the user finished a change, not on each step of a slider or a color picker: every
+  save loads and checks the theme, waits for the disk and makes the running apps restyle.
+- The rest works as for settings: other keys and comments stay, and the file is replaced in
+  one step.
 
 ### niri settings
 

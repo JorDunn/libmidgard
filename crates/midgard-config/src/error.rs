@@ -68,10 +68,11 @@ pub enum ConfigError {
         /// The file that the changes were made in: the user's file, or the
         /// system file while there is no user file.
         path: PathBuf,
-        /// The app's table. Empty for a key at the top of the file, as in
-        /// `theme.toml`.
+        /// The app's table. Empty for `theme.toml` and theme files, where
+        /// `key` starts at the top of the file.
         table: String,
-        /// The key, as the app gave it.
+        /// The key, as the app gave it. When a theme would not load and no
+        /// single change is the cause, the key that the loader refuses.
         key: String,
         /// What is wrong.
         message: String,
@@ -81,6 +82,29 @@ pub enum ConfigError {
     /// environment names no config folder and no home.
     #[error("these settings have no user file to save to")]
     NoUserFile,
+    /// A theme id is made of lowercase ASCII letters, digits and `-`.
+    #[error("`{id}` cannot be the id of a theme: use lowercase letters, digits and `-`")]
+    #[non_exhaustive]
+    InvalidThemeId {
+        /// The id, as the app gave it.
+        id: String,
+    },
+    /// A new theme cannot take the id of another one, built-in and system
+    /// themes included.
+    #[error("there is already a theme with the id `{id}`")]
+    #[non_exhaustive]
+    ThemeExists {
+        /// The id.
+        id: String,
+    },
+    /// The user has no theme file with this id. Built-in and system themes
+    /// cannot be changed, only extended.
+    #[error("the user has no theme of their own with the id `{id}`")]
+    #[non_exhaustive]
+    NoUserTheme {
+        /// The id.
+        id: String,
+    },
 }
 
 /// ` in [panel]`, or nothing for a key at the top of the file.
