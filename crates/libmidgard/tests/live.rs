@@ -272,6 +272,38 @@ fn with_portal(tmp: &Tmp) -> WatchOptions {
     }
 }
 
+/// What a running app shows when the user switches from a fixed mode to
+/// `auto`: the saved file, then `default` in the key that Midgard had set
+/// (`tests/system.rs` covers that write), then another program's choice.
+#[test]
+fn a_switch_to_auto_shows_the_default_mode_and_then_follows_other_programs() {
+    let _g = lock();
+    for (text, set_by_midgard) in [(DARK, (Mode::Dark, 1)), (LIGHT, (Mode::Light, 2))] {
+        let tmp = Tmp::new("to-auto");
+        let ((default, _), (other, other_value)) = auto_and_other(&tmp);
+        std::fs::write(tmp.0.join("theme.toml"), text).unwrap();
+        let (mode, value) = set_by_midgard;
+        let (scheme, announce) = portal_with_signals(&tmp, value);
+        let mut events = subscribe(with_portal(&tmp));
+        assert_eq!(expect_changed(&mut events).mode, mode);
+
+        // The file alone changes nothing: `auto` still follows the old key.
+        std::fs::write(tmp.0.join("theme.toml"), AUTO).unwrap();
+        expect_quiet(&mut events);
+        scheme.store(0, Ordering::SeqCst);
+        announce.send(0).unwrap();
+        if mode == default {
+            expect_quiet(&mut events);
+        } else {
+            assert_eq!(expect_changed(&mut events).mode, default);
+        }
+
+        scheme.store(other_value, Ordering::SeqCst);
+        announce.send(other_value).unwrap();
+        assert_eq!(expect_changed(&mut events).mode, other);
+    }
+}
+
 #[test]
 fn a_theme_change_between_initial_and_the_subscription_reaches_the_app() {
     let _g = lock();

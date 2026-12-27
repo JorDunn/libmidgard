@@ -10,9 +10,17 @@
 //! Rules:
 //!
 //! - Only an explicit mode switch writes. The code that changes `mode` in
-//!   `theme.toml` saves the file first, then calls [`sync_color_scheme`].
-//!   The watcher and running apps never write.
-//! - `mode = "auto"` never writes: Midgard then follows the system.
+//!   `theme.toml` saves the file first, then calls
+//!   [`sync_color_scheme_change`], or [`sync_color_scheme`] if it already
+//!   knows that the mode changed. A refused save writes nothing. The watcher
+//!   and running apps never write.
+//! - A switch to `mode = "auto"` writes `default` (no preference). The key
+//!   still holds the light or dark that Midgard wrote before, and `auto`
+//!   would follow that. The theme's `default_mode` then applies until
+//!   another program sets a preference. A preference that another program
+//!   had set before the switch is cleared too.
+//! - A save that leaves the mode as it was writes nothing. Under `auto` it
+//!   would clear another program's preference.
 //! - Only `color-scheme` is written. No theme ships a high-contrast mode, so
 //!   the portal's `contrast` key is only read and exposed, never written.
 //! - The write needs the GTK or GNOME portal backend to reach GTK 4 and Qt
@@ -63,11 +71,11 @@ impl SystemScheme {
         }
     }
 
-    /// The scheme a saved selection asks for: `None` for `auto`.
-    pub(crate) fn for_selection(sel: &Selection) -> Option<SystemScheme> {
+    /// The scheme that a switch to this selection's mode writes.
+    fn for_selection(sel: &Selection) -> SystemScheme {
         match sel.mode {
-            Preference::Auto => None,
-            Preference::Fixed(mode) => Some(mode.into()),
+            Preference::Auto => SystemScheme::Default,
+            Preference::Fixed(mode) => mode.into(),
         }
     }
 }
@@ -172,14 +180,38 @@ pub fn set_color_scheme_blocking_within(
     })
 }
 
-/// Write the scheme that matches a saved selection: `Fixed(Light)` writes
-/// `prefer-light`, `Fixed(Dark)` writes `prefer-dark`, and `Auto` writes
-/// nothing and returns `Ok(None)`. Call it after saving `theme.toml`.
+/// Write the scheme for a mode that the user just switched to:
+/// `Fixed(Light)` writes `prefer-light`, `Fixed(Dark)` writes `prefer-dark`,
+/// and `Auto` writes `default` (no preference), so that Midgard stops
+/// following its own earlier choice.
+///
+/// Call it after saving `theme.toml`, and only when the save changed the
+/// mode. It cannot see the mode before the save: a call while the mode was
+/// already `auto` clears a preference that another program set. If the save
+/// may have left the mode as it was, call [`sync_color_scheme_change`].
+///
+/// It always writes, so it never returns `Ok(None)`. Up to 2.6.0 it wrote
+/// nothing for `Auto` and returned `Ok(None)`.
 pub async fn sync_color_scheme(sel: &Selection) -> Result<Option<WriteOutcome>, WriteError> {
-    match SystemScheme::for_selection(sel) {
-        None => Ok(None),
-        Some(s) => set_color_scheme(s).await.map(Some),
+    set_color_scheme(SystemScheme::for_selection(sel))
+        .await
+        .map(Some)
+}
+
+/// [`sync_color_scheme`] for `after`, if its mode is not the mode of
+/// `before`. A save that changed only the theme or the motion setting writes
+/// nothing and returns `Ok(None)`.
+///
+/// `before` is what `theme.toml` said just before the save, so read it then
+/// (`Selection::discover`). A choice that was never saved is not a `before`.
+pub async fn sync_color_scheme_change(
+    before: &Selection,
+    after: &Selection,
+) -> Result<Option<WriteOutcome>, WriteError> {
+    if before.mode == after.mode {
+        return Ok(None);
     }
+    sync_color_scheme(after).await
 }
 
 fn write_on_own_runtime(
@@ -391,19 +423,22 @@ mod tests {
     }
 
     #[test]
-    fn modes_map_to_schemes_and_auto_to_none() {
+    fn modes_map_to_schemes_and_auto_to_no_preference() {
         let with = |mode| Selection {
             mode,
             ..Selection::default()
         };
-        assert_eq!(SystemScheme::for_selection(&with(Preference::Auto)), None);
+        assert_eq!(
+            SystemScheme::for_selection(&with(Preference::Auto)),
+            SystemScheme::Default
+        );
         assert_eq!(
             SystemScheme::for_selection(&with(Preference::Fixed(Mode::Dark))),
-            Some(SystemScheme::PreferDark)
+            SystemScheme::PreferDark
         );
         assert_eq!(
             SystemScheme::for_selection(&with(Preference::Fixed(Mode::Light))),
-            Some(SystemScheme::PreferLight)
+            SystemScheme::PreferLight
         );
     }
 }
