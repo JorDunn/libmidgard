@@ -150,6 +150,49 @@ impl Place {
     }
 }
 
+/// The file that `file` leads to, which may not exist yet. An error if
+/// replacing it could change what one of the `kept` folders shows: when it is
+/// in one, or is reached through one, or when a file there is a link to it.
+///
+/// A kept folder with the same path as `own`, the folder in which the file may
+/// be changed, does not count.
+///
+/// `refusal` is the message of that error, about the folder.
+pub(super) fn resolve_outside<'a>(
+    file: &Path,
+    own: Option<&Path>,
+    kept: impl Iterator<Item = &'a Path>,
+    refusal: impl Fn(&Path) -> String,
+) -> io::Result<PathBuf> {
+    let way = resolve(file)?;
+    for path in kept.filter(|path| Some(*path) != own) {
+        // What cannot be read holds nothing that an app shows.
+        let Ok(folder) = resolve(path) else {
+            continue;
+        };
+        let is_in_folder = |path: &PathBuf| path.starts_with(&folder.file);
+        let entries = fs::read_dir(&folder.file).into_iter().flatten().flatten();
+        let mut entries = entries.filter_map(|entry| resolve(&entry.path()).ok());
+        if way.links.iter().any(is_in_folder)
+            || is_in_folder(&way.file)
+            || entries.any(|entry| entry.file == way.file)
+        {
+            return Err(io::Error::new(ErrorKind::PermissionDenied, refusal(path)));
+        }
+    }
+    Ok(way.file)
+}
+
+/// An error if `target`, where the path leads now, is not `locked`, the file
+/// whose place was locked.
+pub(super) fn check_unchanged(locked: &Path, target: &Path) -> io::Result<()> {
+    if locked == target {
+        return Ok(());
+    }
+    let message = "a symbolic link on the way to it changed during the save";
+    Err(io::Error::other(message))
+}
+
 /// Where a path leads.
 pub(super) struct Resolved {
     /// The file without any symbolic link in its path. It may not exist.

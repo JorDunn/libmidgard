@@ -3,6 +3,9 @@ use std::fs;
 use std::os::unix::fs::{symlink, MetadataExt as _, PermissionsExt as _};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use midgard_theme::paths::Env;
+use midgard_theme::{Mode, Preference, Selection};
+
 use super::*;
 use crate::testing::{panel, Panel, Tmp};
 
@@ -529,5 +532,212 @@ fn a_link_that_leads_to_another_file_than_it_says_stops_the_save() {
         assert!(matches!(error, Err(ConfigError::Write { .. })), "{error:?}");
         let now = fs::read_to_string(tmp.path("a (deleted)")).ok();
         assert_eq!(now.as_deref(), there);
+    }
+}
+
+/// The two settings files that are saved, each with a text for the system file.
+const SETTINGS: [(&str, &str); 2] = [
+    ("config.toml", "[panel]\nheight = 40\n"),
+    ("theme.toml", "schema = 2\ntheme = \"index\"\n"),
+];
+
+/// A save that changes the file `name`.
+fn change(config: &Config, name: &str) -> Result<Saved, ConfigError> {
+    if name == "config.toml" {
+        return config.edit("panel").set("height", 50).save();
+    }
+    config.save_selection(&Selection {
+        theme: "classic".into(),
+        mode: Preference::Fixed(Mode::Dark),
+        ..Selection::default()
+    })
+}
+
+/// Make links, each as (the link, where it leads), both inside `tmp`.
+fn link(tmp: &Tmp, links: &[(&str, &str)]) {
+    for (link, target) in links {
+        let link = tmp.path(link);
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        symlink(tmp.path(target), link).unwrap();
+    }
+}
+
+/// The save of `name` is refused, and the error names the system folder.
+/// `kept` holds what the system shows, and stays as it is.
+fn check_kept(tmp: &Tmp, config: &Config, name: &str, folder: &str, kept: &str, case: &str) {
+    let text = read(tmp, kept);
+    let folder_names = names(tmp, kept);
+    let user = tmp.path("home/.config/midgard").join(name);
+    let error = change(config, name).expect_err(case);
+    assert!(
+        matches!(&error, ConfigError::Write { path, source }
+            if *path == user && source.kind() == io::ErrorKind::PermissionDenied),
+        "{case}: {error:?}"
+    );
+    let message = error.to_string();
+    let folder = format!("system folder {}", tmp.path(folder).display());
+    assert!(message.contains(&folder), "{case}: {message}");
+    assert_eq!(read(tmp, kept), text, "{case}");
+    assert_eq!(names(tmp, kept), folder_names, "{case}");
+}
+
+/// Every way for a save of the user's file to change what a system folder
+/// shows.
+#[test]
+fn a_save_never_changes_a_system_file_through_a_link() {
+    for (name, text) in SETTINGS {
+        let user: &str = &format!("home/.config/midgard/{name}");
+        let system: &str = &format!("etc/midgard/{name}");
+        let dots: &str = &format!("dots/{name}");
+        let srv: &str = &format!("srv/{name}");
+        let folder = "home/.config/midgard";
+        // The file that holds the text, and the links.
+        for (case, file, links) in [
+            ("a direct link", system, &[(user, system)][..]),
+            ("a chain", system, &[(user, dots), (dots, system)]),
+            (
+                "a link in place of the folder",
+                system,
+                &[(folder, "etc/midgard")],
+            ),
+            (
+                "a chain of folder links",
+                system,
+                &[(folder, "dots/folder"), ("dots/folder", "etc/midgard")],
+            ),
+            (
+                "through a folder link into the system folder",
+                system,
+                &[("way", "etc"), (user, &format!("way/midgard/{name}"))],
+            ),
+            (
+                "through a link in the system folder",
+                srv,
+                &[(user, system), (system, srv)],
+            ),
+            (
+                "to where the system file leads",
+                srv,
+                &[(user, srv), (system, srv)],
+            ),
+            ("the system file leads here", user, &[(system, user)]),
+            (
+                "the system folder leads here",
+                user,
+                &[("etc/midgard", folder)],
+            ),
+        ] {
+            let tmp = Tmp::new();
+            tmp.write(file, text);
+            link(&tmp, links);
+            check_kept(&tmp, &config(&tmp), name, "etc/midgard", file, case);
+            for (link, _) in links {
+                assert!(tmp.path(link).is_symlink(), "{case}");
+            }
+        }
+    }
+}
+
+/// Not only the first system folder, nor only one with a file.
+#[test]
+fn every_system_folder_counts() {
+    for (name, text) in SETTINGS {
+        let tmp = Tmp::new();
+        tmp.write(&format!("etc/midgard/{name}"), text);
+        fs::create_dir_all(tmp.path("etc2/midgard")).unwrap();
+        tmp.write("etc2/midgard/other.toml", "");
+        let user = format!("home/.config/midgard/{name}");
+        link(&tmp, &[(&user, "etc2/midgard/other.toml")]);
+        let dirs = std::env::join_paths([tmp.path("etc"), tmp.path("etc2")]);
+        let env = Env {
+            xdg_config_dirs: Some(dirs.unwrap()),
+            ..tmp.env()
+        };
+        let kept = "etc2/midgard/other.toml";
+        check_kept(
+            &tmp,
+            &Config::from_env(&env),
+            name,
+            "etc2/midgard",
+            kept,
+            name,
+        );
+    }
+}
+
+#[test]
+fn a_link_to_a_folder_of_dotfiles_still_works() {
+    for (name, text) in SETTINGS {
+        for (link_at, target) in [
+            (
+                format!("home/.config/midgard/{name}"),
+                format!("dots/{name}"),
+            ),
+            ("home/.config/midgard".into(), "dots".into()),
+        ] {
+            let tmp = Tmp::new();
+            tmp.write(&format!("etc/midgard/{name}"), text);
+            tmp.write(&format!("dots/{name}"), text);
+            link(&tmp, &[(&link_at, &target)]);
+            let saved = change(&config(&tmp), name);
+            assert!(saved.is_ok(), "{link_at}: {saved:?}");
+            assert_ne!(read(&tmp, &format!("dots/{name}")), text);
+            assert_eq!(read(&tmp, &format!("etc/midgard/{name}")), text);
+        }
+    }
+}
+
+/// With `XDG_CONFIG_DIRS` naming `XDG_CONFIG_HOME`.
+#[test]
+fn a_system_folder_that_is_the_users_own_folder_is_not_in_the_way() {
+    for (name, _) in SETTINGS {
+        let tmp = Tmp::new();
+        let env = Env {
+            xdg_config_dirs: Some(tmp.path("home/.config").into()),
+            ..tmp.env()
+        };
+        let config = Config::from_env(&env);
+        for _ in 0..2 {
+            let saved = change(&config, name);
+            assert!(saved.is_ok(), "{name}: {saved:?}");
+        }
+    }
+}
+
+/// `change` runs once before the lock and once under it. A link that changes
+/// in between must be seen.
+#[test]
+fn a_link_to_a_system_file_made_during_a_save_stops_it() {
+    let tmp = Tmp::new();
+    let text = "[panel]\nheight = 40\n";
+    tmp.write(SYSTEM, text);
+    tmp.write("dots/config.toml", text);
+    link(&tmp, &[(USER, "dots/config.toml")]);
+    let calls = AtomicBool::new(false);
+    let error = config(&tmp).rewrite(|_, old| {
+        if calls.swap(true, Ordering::Relaxed) {
+            fs::remove_file(tmp.path(USER)).unwrap();
+            link(&tmp, &[(USER, SYSTEM)]);
+        }
+        Ok(format!("{old}# more\n"))
+    });
+    let message = error.unwrap_err().to_string();
+    assert!(message.contains("system folder"), "{message}");
+    assert_eq!(read(&tmp, SYSTEM), text);
+    assert_eq!(read(&tmp, "dots/config.toml"), text);
+}
+
+/// The same error as for a symbolic link, without any link.
+#[test]
+fn a_config_folder_with_dot_dot_after_a_missing_folder_is_an_error() {
+    for (name, _) in SETTINGS {
+        let tmp = Tmp::new();
+        let env = Env {
+            midgard_config_dir: Some(tmp.path("missing/../mine").into()),
+            ..tmp.env()
+        };
+        let error = change(&Config::from_env(&env), name);
+        assert!(matches!(error, Err(ConfigError::Write { .. })), "{error:?}");
+        assert!(!tmp.path("mine").exists() && !tmp.path("missing").exists());
     }
 }

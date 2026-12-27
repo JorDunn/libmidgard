@@ -44,6 +44,11 @@ impl Config {
     /// file is ever written. When there is none, it starts as a copy of the
     /// system file, which [`Saved::copied_from`] then names.
     ///
+    /// A save is refused when `theme.toml` leads to a system file or into a
+    /// system settings folder, through any symbolic link on the way, and when a
+    /// file in such a folder is a link to it. Links to any other place, such as
+    /// a folder of dotfiles, work. [`Edit::save`](crate::Edit::save) says more.
+    ///
     /// This does not set the system light or dark setting, which GTK and Qt
     /// apps follow. After a change of the mode, also call
     /// `midgard::live::system::sync_color_scheme`.
@@ -52,7 +57,8 @@ impl Config {
     ///
     /// The file stays as it was when it cannot be read, is not valid TOML,
     /// states a newer `schema`, or has a table under one of the three names;
-    /// when `selection.theme` is not a theme id; and when the disk refuses.
+    /// when `selection.theme` is not a theme id; when the save would change what
+    /// a system folder shows; and when the disk refuses.
     /// A theme id that no theme has is saved: the apps report it.
     pub fn save_selection(&self, selection: &Selection) -> Result<Saved, ConfigError> {
         let config = Config {
