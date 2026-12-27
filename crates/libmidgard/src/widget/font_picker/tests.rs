@@ -5,11 +5,12 @@ use iced::advanced::widget::{tree, Tree};
 use iced::advanced::{layout, mouse, Layout};
 use iced::keyboard::key::{Code, Physical};
 use iced::keyboard::{self, Key, Modifiers};
-use iced::widget::{column, text_input};
+use iced::widget::{column, scrollable, text_input};
 use iced::{touch, Event, Point, Rectangle, Size, Vector};
 use Named::{ArrowDown, ArrowUp, Backspace, Enter, Escape, PageDown, PageUp};
 
 use crate::style::every_theme_and_chrome;
+use crate::widget::keep_focus_in_view;
 use crate::widget::picker::State;
 use crate::widget::testing::{embedded_face, App, Shot};
 
@@ -861,4 +862,50 @@ fn the_focus_and_the_highlight_show_in_every_theme() {
         assert!(marked(chosen.y, rest), "{label}");
         assert!(!marked(other.y, selection), "{label}");
     }
+}
+
+/// Turns the wheel beside the popover, until the button is at `top`.
+fn scroll_button_to(app: &mut App<Msg>, top: f32) {
+    let (stop, offset) = {
+        let seen = app.seen();
+        (seen.stops[0], seen.scrolls[0].1)
+    };
+    let at = Point::new(app.room.width - 20.0, 150.0);
+    app.wheel(at, top - (stop.y - offset));
+    app.draw(iced::Color::WHITE, None);
+    app.redraw();
+}
+
+#[test]
+fn a_page_that_scrolls_under_the_open_picker_changes_the_side_or_closes_it() {
+    let t = embedded_face(&Theme::default());
+    let picker = font_picker(&t, Chrome::Window, "Inter", Some(&few()), Msg::Font);
+    let page = scrollable(column![
+        Space::new().height(900),
+        picker,
+        Space::new().height(900),
+    ])
+    .width(Fill)
+    .height(Fill);
+    let mut app = App::new(Size::new(640.0, 640.0), keep_focus_in_view(page));
+    app.tab();
+    scroll_button_to(&mut app, 100.0);
+    app.press(Enter);
+    app.draw(iced::Color::WHITE, None);
+    let over = |app: &mut App<Msg>| {
+        let state = state(&mut app.tree).expect("a picker");
+        let node = state.open.as_ref().expect("open").node.clone();
+        let popover = node.expect("a layout").bounds();
+        let offset = app.seen().scrolls[0].1;
+        popover.y < app.seen().stops[0].y - offset
+    };
+    assert!(!over(&mut app), "under");
+    for (top, above) in [(540.0, true), (100.0, false)] {
+        scroll_button_to(&mut app, top);
+        assert!(app.has_overlay(), "{top}");
+        assert_eq!(over(&mut app), above, "{top}");
+    }
+    scroll_button_to(&mut app, -200.0);
+    app.press(ArrowDown);
+    assert!(!app.has_overlay());
 }

@@ -46,16 +46,20 @@ use crate::style;
 /// It is as tall as the matches need, up to the room in the window, and stays on
 /// its side of the button while the user searches. Only the rows in view are
 /// built. In a window too low for the search field and one row, the popover
-/// scrolls as a whole. A window under about 230 high can cut the field.
+/// scrolls as a whole. With the button in the middle of a window under about
+/// 240 high there is not even room for all of the search field: its ring is
+/// cut, and after the highlight has moved the field is out of view until the
+/// user types.
 ///
 /// **Keyboard.** Enter or Space on the button opens the list, with the focus on
 /// the search field. Up and Down move the highlight by one family, and Page Up
 /// and Page Down by ten; so does the pointer. Enter chooses the highlighted
-/// family, and does nothing when there is none. When the wheel or a low window has
-/// put that family out of view, the first Enter only brings it back. Escape closes the list and
-/// changes nothing. Both put the focus back on the button. Every other key goes
-/// to the search field. Tab goes from the field to its clear button, while that
-/// shows, and Enter or Space there clears the search and chooses nothing.
+/// family, and does nothing when there is none. When the wheel or a low window
+/// has put that family partly or wholly out of view, the first Enter only
+/// brings it back. Escape closes the list and changes nothing. Both put the
+/// focus back on the button. Every other key goes to the search field. Tab goes
+/// from the field to its clear button, while that shows, and Enter or Space
+/// there clears the search and chooses nothing.
 ///
 /// **Closing.** A press outside, a press on the button, and the Tab key past
 /// either end of the popover also close the list and change nothing. So does

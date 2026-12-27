@@ -117,6 +117,23 @@ fn scaling_keeps_the_place_of_the_parts() {
 }
 
 #[test]
+fn an_image_only_slightly_too_large_is_not_softened_all_over() {
+    let stripe = |at: u32| [[0, 0, 0, 255], [255; 4]][(at % 2) as usize];
+    let cases = [
+        (Size::new(101, 1), Size::new(100, 1)),
+        (Size::new(1, 101), Size::new(1, 100)),
+    ];
+    for (size, within) in cases {
+        let given = pixels(size, |x, y| stripe(x + y));
+        let image = ThumbnailImage::new(size, given, within).expect("an image");
+        let got = bytes(&image);
+        assert!(got[0] <= 5, "{size:?}: {}", got[0]);
+        assert!(got[4] >= 250, "{size:?}: {}", got[4]);
+        assert!(got[50 * 4].abs_diff(128) <= 2, "{size:?}: {}", got[50 * 4]);
+    }
+}
+
+#[test]
 fn wrong_pixels_are_refused() {
     let new = |w, h, length| ThumbnailImage::new(Size::new(w, h), vec![0; length], ANY).err();
     assert_eq!(new(0, 5, 0), Some(ThumbnailError::Empty));
@@ -551,5 +568,28 @@ fn the_pointer_shows_beside_an_image_that_fills_the_box() {
         let down = mouse::Event::ButtonPressed(mouse::Button::Left);
         app.send(Event::Mouse(down), Some(over));
         assert_ne!(hover, app.draw(ground, Some(over)).pixels);
+    }
+}
+
+#[test]
+fn a_box_with_an_infinite_side_draws_without_a_panic() {
+    let t = embedded_face(&Theme::default());
+    let shown = plain(10, 10);
+    let inf = f32::INFINITY;
+    for size in [[inf, inf], [inf, 80.0], [80.0, inf], [-inf, inf]] {
+        for on_press in [None, Some(Pressed)] {
+            let page = thumbnail(&t, Chrome::Window, &shown, size, on_press);
+            let page = iced::widget::scrollable(page).direction(both_ways());
+            let mut app = App::new(ROOM, page);
+            app.draw(GROUND, None);
+        }
+    }
+}
+
+fn both_ways() -> iced::widget::scrollable::Direction {
+    use iced::widget::scrollable::{Direction, Scrollbar};
+    Direction::Both {
+        vertical: Scrollbar::new(),
+        horizontal: Scrollbar::new(),
     }
 }

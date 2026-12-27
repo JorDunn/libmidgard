@@ -47,9 +47,10 @@ pub struct Banner<'a, M> {
 /// A message inside a page, such as a save that failed: an icon for the
 /// status, the text, and an optional action button and dismiss button.
 ///
-/// It takes the width that it is given. The ground and the edge are
-/// [`style::container::banner`]. The icon is in the status color, at
-/// `sizes.icon_row`, and its shape is different for each status. The text is
+/// It takes the width that it is given. Give it about 200 px or more: below
+/// that the text gets almost no room beside the dismiss button. The ground and
+/// the edge are [`style::container::banner`]. The icon is in the status color,
+/// at `sizes.icon_row`, and its shape is different for each status. The text is
 /// `Body` in `text.primary`, and it wraps, a word that is too long for a line
 /// too. The action is a [`style::button::rest`] and the dismiss button an X
 /// icon on a [`style::button::bare`]; neither takes a status color. Both are at
@@ -59,15 +60,17 @@ pub struct Banner<'a, M> {
 /// that would leave the text less than a third of the banner, the action goes
 /// under the text.
 ///
-/// **Keyboard.** Each button is a [`focus_stop`](super::focus_stop), the
-/// action first. Enter or Space presses it. A banner without buttons takes no
-/// focus, and so does the text. In
+/// **Keyboard.** Each button is a [`focus_stop`](super::focus_stop). Tab
+/// reaches them in the order in which they are drawn: the action first, or the
+/// dismiss button where the action is under the text. A new layout leaves the
+/// focus on its button. Enter or Space presses it. A banner without buttons
+/// takes no focus, and so does the text. In
 /// [`keep_focus_in_view`](super::keep_focus_in_view), the page shows all of a
 /// banner whose button gets the focus.
 ///
-/// **State.** The app decides when the banner shows. A banner whose status or
-/// text changes is a new message: its buttons lose the focus, so that a key
-/// meant for the old message does not answer the new one.
+/// **State.** The app decides when the banner shows. A banner whose status,
+/// text or action label changes is a new message: its buttons lose the focus,
+/// so that a key meant for the old message does not answer the new one.
 ///
 /// **After a dismiss** the focused button is gone, and nothing has the focus.
 /// If the message was about a field, give it the focus in `update`, with
@@ -76,6 +79,10 @@ pub struct Banner<'a, M> {
 /// the place of the banner in the view, with an empty `Space` when there is
 /// no banner: iced keeps the state of a widget by its place, so the widgets
 /// after a removed one can lose theirs.
+///
+/// A column with spacing puts that spacing on both sides of an empty `Space`,
+/// which leaves a double gap. To avoid it, give the column no spacing and give
+/// each banner the gap itself, as the padding of a `container` round it.
 ///
 /// ```no_run
 /// use midgard::widget::{self, Banner, BannerStatus};
@@ -101,6 +108,7 @@ pub struct Banner<'a, M> {
 /// ```
 pub fn banner<'a, M: Clone + 'a>(t: &Theme, cx: Chrome, banner: Banner<'a, M>) -> Element<'a, M> {
     let status = banner.status;
+    let label = banner.action.as_ref().map(|(label, _)| label.to_string());
     let line = t.typography.line_height;
     let size = t.typography.role(TypeRole::Body).size;
     let target = t.sizes.hit_target_touch;
@@ -157,7 +165,11 @@ pub fn banner<'a, M: Clone + 'a>(t: &Theme, cx: Chrome, banner: Banner<'a, M>) -
     ];
     let content = Element::new(Parts {
         parts,
-        message: (status, banner.text.into_owned()),
+        message: Shown {
+            status,
+            text: banner.text.into_owned(),
+            action: label,
+        },
         has,
         icon: t.sizes.icon_row,
         line: size * line,
@@ -191,7 +203,7 @@ const DISMISS: usize = 3;
 /// keeps its place as an empty part, so the other one never takes its state.
 struct Parts<'a, M> {
     parts: [Element<'a, M>; 4],
-    message: (BannerStatus, String),
+    message: Shown,
     /// Whether there is an action and a dismiss button.
     has: [bool; 2],
     icon: f32,
@@ -201,7 +213,22 @@ struct Parts<'a, M> {
 }
 
 /// The message that the state of the buttons belongs to.
-struct Shown(BannerStatus, String);
+#[derive(Clone)]
+struct Shown {
+    status: BannerStatus,
+    text: String,
+    /// The label of the action button.
+    action: Option<String>,
+}
+
+impl Shown {
+    /// Whether `next` is a new message. An action that comes or goes is not
+    /// one; another label is.
+    fn replaced_by(&self, next: &Shown) -> bool {
+        let relabelled = matches!((&self.action, &next.action), (Some(a), Some(b)) if a != b);
+        self.status != next.status || self.text != next.text || relabelled
+    }
+}
 
 impl<M> Widget<M, iced::Theme, iced::Renderer> for Parts<'_, M> {
     fn tag(&self) -> tree::Tag {
@@ -209,8 +236,7 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Parts<'_, M> {
     }
 
     fn state(&self) -> tree::State {
-        let (status, text) = self.message.clone();
-        tree::State::new(Shown(status, text))
+        tree::State::new(self.message.clone())
     }
 
     fn children(&self) -> Vec<Tree> {
@@ -219,9 +245,9 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Parts<'_, M> {
 
     fn diff(&self, tree: &mut Tree) {
         let shown = tree.state.downcast_mut::<Shown>();
-        let (status, text) = &self.message;
-        if (shown.0, &shown.1) != (*status, text) {
-            *shown = Shown(*status, text.clone());
+        let new = shown.replaced_by(&self.message);
+        *shown = self.message.clone();
+        if new {
             tree.children = self.children();
         }
         tree.diff_children(&self.parts);
@@ -303,15 +329,21 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Parts<'_, M> {
         operation: &mut dyn Operation,
     ) {
         operation.custom(None, layout.bounds(), &mut RowMark);
+        // The order of the Tab key is the order in which the parts are drawn:
+        // an action under the text comes after the dismiss button.
+        let top = |part: usize| layout.child(part).position().y;
+        let mut order = [MARK, WORDS, ACTION, DISMISS];
+        if top(ACTION) > top(DISMISS) {
+            order.swap(ACTION, DISMISS);
+        }
         operation.traverse(&mut |operation| {
-            for ((part, tree), layout) in self
-                .parts
-                .iter_mut()
-                .zip(&mut tree.children)
-                .zip(layout.children())
-            {
-                part.as_widget_mut()
-                    .operate(tree, layout, renderer, operation);
+            for part in order {
+                self.parts[part].as_widget_mut().operate(
+                    &mut tree.children[part],
+                    layout.child(part),
+                    renderer,
+                    operation,
+                );
             }
         });
     }
@@ -542,10 +574,11 @@ mod tests {
         app.resize(Size::new(200.0, 400.0));
         let narrow = app.seen().stops;
         let words = text_bounds(&mut app, SHORT);
-        assert!(narrow[0].y >= words.y + words.height);
-        assert!(narrow[0].y >= narrow[1].y + narrow[1].height);
-        assert_eq!(narrow[1].y, t.sizes.pill_gap);
-        assert!(narrow[1].x + narrow[1].width <= 200.0);
+        let (dismiss, action) = (narrow[0], narrow[1]);
+        assert!(action.y >= words.y + words.height);
+        assert!(action.y >= dismiss.y + dismiss.height);
+        assert_eq!(dismiss.y, t.sizes.pill_gap);
+        assert!(dismiss.x + dismiss.width <= 200.0);
     }
 
     #[test]
@@ -654,6 +687,54 @@ mod tests {
         app.tab();
         app.show(make(&t, CX, BannerStatus::Info, LONG, true, true));
         assert_eq!(app.stops(), (None, 2));
+    }
+
+    #[test]
+    fn a_banner_with_another_action_label_is_a_new_message() {
+        let t = theme();
+        let labeled = |label: &'static str| {
+            banner(
+                &t,
+                CX,
+                Banner {
+                    status: BannerStatus::Danger,
+                    text: SHORT.into(),
+                    action: Some((label.into(), Msg::Retry)),
+                    on_dismiss: Some(Msg::Dismiss),
+                },
+            )
+        };
+        for tabs in [1, 2] {
+            let mut app = app(labeled("Retry"));
+            for _ in 0..tabs {
+                app.tab();
+            }
+            app.show(labeled("Delete the file"));
+            assert_eq!(app.stops(), (None, 2), "{tabs}");
+            assert_eq!(app.press(Named::Enter), [], "{tabs}");
+        }
+    }
+
+    #[test]
+    fn tab_follows_what_is_drawn_and_the_focus_stays_on_its_button() {
+        let narrow = Size::new(200.0, 400.0);
+        let wide = Size::new(600.0, 400.0);
+        let mut app = App::new(narrow, full(SHORT));
+        for message in [Msg::Dismiss, Msg::Retry] {
+            app.tab();
+            assert_eq!(app.press(Named::Enter), [message]);
+        }
+        // The action has the focus, below and then beside.
+        for (room, stop) in [(wide, 0), (narrow, 1)] {
+            app.resize(room);
+            assert_eq!(app.stops(), (Some(stop), 2));
+            assert_eq!(app.press(Named::Enter), [Msg::Retry]);
+        }
+        app.shift_tab();
+        assert_eq!(app.press(Named::Enter), [Msg::Dismiss]);
+        app.resize(wide);
+        assert_eq!(app.stops(), (Some(1), 2));
+        assert_eq!(app.press(Named::Enter), [Msg::Dismiss]);
     }
 
     #[test]

@@ -295,7 +295,8 @@ pub fn with_resize_grips<'a, M: Clone + 'a>(
 ///
 /// **Keyboard.** The close pill is one stop in the order of the Tab key, and
 /// Enter or Space presses it, once for a key that is held down. It shows the
-/// ring of `interaction.focus`. Do not wrap the header in a
+/// ring of `interaction.focus`. A press with the pointer or a finger does not
+/// give it the focus. Do not wrap the header in a
 /// [`widget::focus_stop`](crate::widget::focus_stop). iced leaves the Tab key
 /// to the app: answer it with `iced::widget::operation::focus_next()`, and
 /// Shift+Tab with `focus_previous()`.
@@ -340,7 +341,7 @@ pub fn window_header<'a, M: Clone + 'a>(
     // header.
     let reserved = style::container::focus_frame_padding(t);
     let height = t.sizes.hit_target_bar - 2.0 * reserved;
-    let close = widget::button_stop(t, cx, close, on_close, height, true);
+    let close = widget::button_stop(t, cx, close, on_close, reserved, height);
 
     let header_row = row![
         text(title)

@@ -109,3 +109,27 @@ fn the_focused_button_shows_the_ring_inside_the_header() {
         }
     }
 }
+
+#[test]
+fn a_pointer_press_does_not_give_the_close_button_the_focus() {
+    let left = mouse::Button::Left;
+    let press = Event::Mouse(mouse::Event::ButtonPressed(left));
+    let release = Event::Mouse(mouse::Event::ButtonReleased(left));
+    for tabs in [0, 1] {
+        let mut app = header(&Theme::default(), Chrome::Window);
+        for _ in 0..tabs {
+            app.tab();
+        }
+        let at = app.seen().stops[0].center();
+        let away = Point::new(100.0, 23.0);
+        assert_eq!(app.send(press.clone(), Some(at)), []);
+        assert_eq!(app.send(release.clone(), Some(away)), []);
+        assert_eq!(app.stops(), (None, 1), "{tabs}");
+        for named in [Named::Enter, Named::Space] {
+            assert_eq!(app.press(named), [], "{tabs}");
+        }
+        // The Tab key still reaches it.
+        app.tab();
+        assert_eq!(app.press(Named::Enter), [Msg::Close]);
+    }
+}

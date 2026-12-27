@@ -2846,12 +2846,13 @@ impl Gallery {
     fn banner_specimen(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
         let page = |width: iced::Length| {
-            // A dismissed banner leaves an empty part in its place.
+            // A dismissed banner leaves an empty part in its place. Each banner
+            // holds its own gap, so that the empty part leaves none.
             let banners = BANNERS.map(|(status, words, action, dismiss)| {
                 if self.banners_dismissed.contains(&status) {
                     return Space::new().into();
                 }
-                widget::banner(
+                let banner = widget::banner(
                     t,
                     s,
                     Banner {
@@ -2860,9 +2861,12 @@ impl Gallery {
                         action: action.map(|label| (label.into(), Message::BannerAction)),
                         on_dismiss: dismiss.then_some(Message::BannerDismissed(status)),
                     },
-                )
+                );
+                container(banner)
+                    .padding(iced::Padding::ZERO.bottom(t.sizes.pill_gap))
+                    .into()
             });
-            column(banners).spacing(t.sizes.pill_gap).width(width)
+            column(banners).width(width)
         };
         column![
             row![page(Fill), page(280.into())].spacing(24),

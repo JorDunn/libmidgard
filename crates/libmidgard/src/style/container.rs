@@ -590,7 +590,7 @@ pub enum ScrimKind {
     /// The lock/greeter after waking (`scrim.lock_awake`, flat).
     LockAwake,
     /// The lock/greeter at rest (`scrim.lock_rest`) — the one *gradient*
-    /// scrim, three stops at 0, 0.34 and 1.
+    /// among these kinds, three stops at 0, 0.34 and 1.
     LockRest,
     /// Behind the launcher (`scrim.launcher`).
     Launcher,
@@ -612,8 +612,9 @@ pub enum ScrimKind {
 /// the ground's `text.primary` for anything sitting on it. Shell scrims
 /// pass [`Chrome::Shell`].
 ///
-/// [`ScrimKind::LockRest`] is the one gradient: its CSS-convention angle
-/// maps straight onto iced's radians (see [`crate::convert::GradientExt`]).
+/// [`ScrimKind::LockRest`] is the one gradient [`ScrimKind`]: its
+/// CSS-convention angle maps straight onto iced's radians (see
+/// [`crate::convert::GradientExt`]).
 pub fn scrim(t: &Theme, cx: Chrome, kind: ScrimKind) -> impl Fn(&iced::Theme) -> Style + Clone {
     let g = t.ground(cx);
     let s = g.scrim;

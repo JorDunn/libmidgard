@@ -331,6 +331,7 @@ Keys and values have the names that niri 26.04 gives them, and
   no way to turn one off from an included file. The options that niri has for a binding or
   an action, such as `repeat` or `show-pointer`, cannot be set here.
 - Key names are not checked against the list of all keys, so `Mod+Foo` gives no warning.
+  niri then refuses the whole file that holds it.
 
 ## Saved state
 

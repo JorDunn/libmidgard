@@ -691,8 +691,9 @@ The lock scrims are set for the clock, not for icons. [Bare icons](#bare-icon-me
 top edge of the greeter therefore get a second scrim over the first, at rest and awake: a
 band across the top, at the `Boot` alpha behind the icons and fading to nothing below them.
 In the built-in themes it keeps `text.tertiary` and `interaction.accent_text` at 3:1 or more
-on any wallpaper. At rest it ends above the clock. Use `widget::top_scrim`. The lock screen has
-nothing at its top edge and does not use it.
+on any wallpaper. At rest, on a screen about 720 px high or more, it ends above the clock.
+On a lower screen the two overlap, which does the clock no harm. Use `widget::top_scrim`.
+The lock screen has nothing at its top edge and does not use it.
 
 The resting panel, popovers, launcher and dialogs are opaque. The translucent panel
 scrim is for overlay states only.
@@ -1163,12 +1164,15 @@ of the button is chosen for the height of all the families, so a search never mo
 popover to the other side. Over the button, its lower edge stays at the button. A new
 window size, or a page that scrolls, can change the side. Where there is no room for the
 search field and one row, the popover scrolls as a whole: to the field when the user types,
-and to the row when the highlight moves.
+and to the row when the highlight moves. With the button in the middle of a window under
+about 240 high there is not even room for all of the field: its ring is cut, and after the
+highlight has moved the field is out of view until the user types.
 
 The keyboard focus stays in the search field, with its [ring](#focus). The highlighted row
 is `selection`, as in a menu. It is the current family when the list opens, and the first
 match after typing. Up, Down, Page Up, Page Down and the pointer move it. Enter chooses it,
-or first brings it back when the wheel or a low window has put it out of view. Escape closes the list and changes nothing. Both return the focus to the button.
+or first brings it back when the wheel or a low window has put it partly or wholly out of
+view. Escape closes the list and changes nothing. Both return the focus to the button.
 
 Names are in the type of the theme, not each in its own font: a font of symbols would not
 be readable, and each preview would have to load a font.

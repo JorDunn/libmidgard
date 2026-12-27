@@ -96,18 +96,18 @@ pub(super) fn focus_stop_at<'a, M: 'a>(
 
 /// A [`focus_stop`] for a `button` that has a fixed place, such as the close
 /// button of a window header. Enter or Space sends `on_press`. The target is
-/// the button and the space of the ring, at least `min_height` tall, with no
-/// other space round it. With `takes_press` off, a press with the pointer
-/// takes the focus from the button and does not give it.
+/// the button and `reserved` space for the ring on each side, at least
+/// `min_height` tall, with no other space round it. A press with the pointer
+/// takes the focus from the button and does not give it: the ring of a press
+/// that was let go elsewhere would let the next Enter press it.
 pub(crate) fn button_stop<'a, M: Clone + 'a>(
     t: &Theme,
     cx: Chrome,
     button: impl Into<Element<'a, M>>,
     on_press: M,
+    reserved: f32,
     min_height: f32,
-    takes_press: bool,
 ) -> Element<'a, M> {
-    let reserved = style::container::focus_frame_padding(t);
     Element::new(Stop {
         control: button.into(),
         on_key: Box::new(move |key| {
@@ -117,7 +117,7 @@ pub(crate) fn button_stop<'a, M: Clone + 'a>(
         min_height,
         gap: 0.0,
         ring: style::focus_border(t, cx, t.geometry.radius.control + reserved),
-        takes_press,
+        takes_press: false,
     })
 }
 
