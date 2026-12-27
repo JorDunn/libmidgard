@@ -132,7 +132,13 @@ impl Catalog {
     /// Load a theme by id, merging the parent its `extends` names (found
     /// in this catalog by the same search).
     pub fn load(&self, id: &str) -> Result<ThemeFile, ThemeError> {
-        let source = self.source(id)?;
+        self.load_source(&self.source(id)?)
+    }
+
+    /// Load a theme that may not be in a file yet, as [`Catalog::load`] would
+    /// if it were: its parent comes from this catalog. An editor uses it to
+    /// check a theme before it saves it.
+    pub fn load_source(&self, source: &ThemeSource) -> Result<ThemeFile, ThemeError> {
         let parent = match source.extends() {
             // A self-reference must reach `from_sources` so it is reported
             // as such, not as a missing parent.
@@ -141,6 +147,6 @@ impl Catalog {
             }
             _ => None,
         };
-        ThemeFile::from_sources(&source, parent.as_ref())
+        ThemeFile::from_sources(source, parent.as_ref())
     }
 }

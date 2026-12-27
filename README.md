@@ -69,7 +69,9 @@ the system color scheme. The gallery restyles when the file or the system settin
   system appearance, hands out resolved themes, and writes the system color scheme.
 - **`midgard-config`**: reads the [shared settings file](#shared-settings) of the Midgard
   apps. No GUI dependencies. Its `watch` feature tells a running app when its settings
-  change. Its `state` feature gives an app a [database of its own](#saved-state).
+  change. Its `write` feature [saves settings](#saving-settings) and the
+  [user's own themes](#saving-themes). Its `state` feature gives
+  an app a [database of its own](#saved-state).
 
 ## Use it
 
@@ -101,6 +103,16 @@ theme at that moment, usually the one the app already has. `live` also turns on 
 feature, so iced's default executor is the Tokio one. An app that sets its own executor
 has to use a Tokio one.
 
+## Data folders
+
+Files that other packages add, such as the settings app's page files and plugins, live in
+shared data folders. `midgard::theme::paths::data_search_dirs("pages")` lists them in
+search order: `~/.local/share/midgard/pages` (or under `$XDG_DATA_HOME`), then
+`midgard/pages` in each folder of `$XDG_DATA_DIRS`, by default `/usr/local/share` and
+`/usr/share`. It only builds paths, so a folder may not exist. The name is one folder
+name; anything else gives an empty list. Tests call the same method on a
+`paths::Env` of their own.
+
 ## Shared settings
 
 All Midgard apps read one settings file, `~/.config/midgard/config.toml`. Each app has its
@@ -128,21 +140,33 @@ The theme stays in its own file, `theme.toml`.
 
 ### Wallpaper
 
-One table is shared: every app reads `[wallpaper]` in the same way, into
+The `[wallpaper]` table is shared: every app reads it in the same way, into
 `midgard_config::Wallpaper`.
 
 ```toml
 [wallpaper]
 path = "~/Pictures/hills.png"
 use_on_login_screen = false
+login_screen_path = "~/Pictures/lake.png"
 ```
 
-- `path` is the image. It is unset by default. It must be absolute or start with `~/`;
-  `~` is your home folder. A relative path is an error that names the key.
-- An app draws its usual plain background when `path` is unset or the image cannot be read.
-- `use_on_login_screen` says whether the login screen uses the same image. It is off by
-  default, because turning it on lets a copy of the image leave your home folder.
-- The greeter does not read `[wallpaper]`, neither `path` nor `use_on_login_screen`.
+- `path` is the desktop image. It is unset by default. It must be absolute or start with
+  `~/`; `~` is your home folder. A relative path is an error that names the key.
+- On the desktop, an app draws its usual plain background when `path` is unset or the image
+  cannot be read.
+- `use_on_login_screen` says whether the login screen uses the same image as `path`. It
+  is off by default, because turning it on lets a copy of the image leave your home
+  folder.
+- `login_screen_path` is a separate image for the login screen. It is unset by default,
+  and follows the same path rules as `path`. Naming an image here is your consent to a
+  copy of it leaving your home folder.
+- The login screen gets `login_screen_path` when it is set, whatever
+  `use_on_login_screen` says. When it is unset, the login screen gets `path` if
+  `use_on_login_screen` is on. Otherwise it draws its plain background.
+  A `login_screen_path` that cannot be read also gives the plain background of the login
+  screen, not the image in `path`.
+  `Wallpaper::login_screen_image` gives this answer, so that every app follows one rule.
+- The greeter does not read `[wallpaper]`, none of its keys.
 
 An app reads its table into a type of its own with `midgard-config`. Pin it to the same tag
 as `libmidgard`; with two different tags, Cargo builds `midgard-theme` twice:
@@ -193,6 +217,180 @@ async fn follow_settings() {
 `Config::in_dir` serves an app's `--config-dir` option. `Config::system` skips the user's
 file, for the greeter, which runs as another user. The API docs show how to connect the
 watcher to iced.
+
+### Saving settings
+
+An app can also change values in the file, with the `write` feature of `midgard-config`:
+
+```rust
+use midgard_config::{Config, ConfigError};
+
+fn save() -> Result<(), ConfigError> {
+    let saved = Config::new()
+        .edit("panel")
+        .set("position", "bottom")
+        .set("window-title.max-chars", 40) // in the nested table [panel.window-title]
+        .remove("clock") // the app uses its default again
+        .save()?;
+    if let Some(system) = saved.copied_from {
+        println!("Your settings started as a copy of {}", system.display());
+    }
+    Ok(())
+}
+```
+
+- Only the given keys change. Comments, order, spacing and the other tables stay as they
+  are. All the changes are saved, or none.
+- A missing file, folder or table is made. A file with a mistake in it is not touched, and
+  the error names the line.
+- **The first save of a user who has only a system file** copies that file and then makes
+  the change. Files are not merged, so without the copy all other system settings would be
+  lost for that user. Later changes to the system file no longer reach the user;
+  `copied_from` lets the app say so. A system file is never written.
+- The new file replaces the old one in one step. If `config.toml` is a symbolic link, its
+  target is updated and the link stays. The exception is a system file: a save that would
+  change one through a link, such as a link into `/etc/xdg/midgard`, is refused.
+- Saves of several apps wait for each other, so none is lost. A text editor does not wait:
+  if it has the file open, it can still overwrite a save.
+- A save waits for the disk, so keep it off the UI thread.
+
+The same feature saves the theme, the mode and the motion setting to `theme.toml`, for an
+app that changes the look of the whole desktop. A running app with the `live` feature of
+`libmidgard` restyles:
+
+```rust
+use midgard::theme::{Mode, Preference, Selection};
+use midgard_config::Config;
+
+fn dark_mode() -> Result<(), Box<dyn std::error::Error>> {
+    let mut selection = Selection::discover()?;
+    selection.mode = Preference::Fixed(Mode::Dark);
+    Config::new().save_selection(&selection)?;
+    Ok(())
+}
+```
+
+`theme`, `mode` and `reduce_motion` are all written, also when a value is `auto`. Comments
+and other keys stay, and the rules above for a system file apply. After a change of the
+mode, also call `midgard::live::system::sync_color_scheme`, so GTK and Qt apps follow.
+
+### Saving themes
+
+The `write` feature also saves the user's own themes, for an app with a theme editor. Such a
+theme is a file in `~/.config/midgard/themes` that extends another theme and states only what
+differs:
+
+```rust
+use midgard::theme::Color;
+use midgard_config::{Config, ConfigError};
+
+fn my_theme() -> Result<(), ConfigError> {
+    let config = Config::new();
+    let saved = config
+        .create_theme("my-index", "My Index", "index") // id, name, base
+        .set("grounds.light.interaction.active", Color::rgb(0x3D, 0x6A, 0x8F))
+        .set("geometry.radius.control", 6)
+        .save()?;
+    for warning in &saved.warnings {
+        println!("{warning}"); // too little contrast, for example
+    }
+
+    config
+        .edit_theme("my-index")
+        .remove("geometry.radius.control") // the value of Index again
+        .save()?;
+    Ok(())
+}
+```
+
+- A key is the whole path in the theme file. A key that no theme has is an error, so a
+  typing mistake does not end up in the file. So is a new ground or terminal palette that
+  nothing uses: set it and the mode that uses it in one save.
+- A change with which the theme would not load is refused, and the error names the key.
+  Contrast warnings do not stop a save.
+- A new theme cannot take the id of another theme. Only files of the user are changed, never
+  a built-in theme or one in a data folder. A save that would change one through a symbolic
+  link, in either direction, is refused.
+- The base must be a theme that does not extend another one.
+- Only the saved theme is checked. A change to a theme that others extend can stop those from
+  loading.
+- Save when the user finished a change, not on each step of a slider or a color picker: every
+  save loads and checks the theme, waits for the disk and makes the running apps restyle.
+- The rest works as for settings: other keys and comments stay, and the file is replaced in
+  one step.
+
+### niri settings
+
+Four shared tables hold the settings of the niri compositor that Midgard can change. The
+settings app saves them, and the session app writes them to two files that your niri
+config includes: the monitors to `midgard-outputs.kdl`, and the rest to `midgard.kdl`.
+The types are in `midgard_config::niri`.
+
+```toml
+[input.keyboard]
+repeat-delay = 300
+repeat-rate = 40
+numlock = true
+xkb.layout = "us,de"
+
+[input.touchpad]
+tap = true
+accel-speed = 0.2
+
+[displays."Dell Inc. U2720Q 1234"]
+mode = "3840x2160@59.997"
+scale = 1.5
+position = { x = 1707, y = 0 }
+
+[layout]
+gaps = 12
+preset-column-widths = [{ proportion = 0.5 }, { fixed = 1280 }]
+
+[key-bindings]
+"Mod+Q" = { action = "close-window" }
+"Mod+T" = { action = "spawn", args = ["alacritty", "--hold"] }
+```
+
+Keys and values have the names that niri 26.04 gives them, and
+[niri's documentation](https://niri-wm.github.io/niri/) explains them.
+
+| Table | Key | Value |
+|---|---|---|
+| `[input.keyboard]` | `repeat-delay` | Milliseconds, 0 to 65535 |
+| | `repeat-rate` | Repeats per second, 0 to 255. 0 turns repeating off |
+| | `numlock` | `true` or `false` |
+| `[input.keyboard.xkb]` | `layout`, `variant`, `options` | A text, with commas between several |
+| `[input.touchpad]` | `tap`, `dwt` (off while typing) | `true` or `false` |
+| `[input.touchpad]` and `[input.mouse]` | `natural-scroll` | `true` or `false` |
+| | `accel-speed` | -1 to 1 |
+| | `accel-profile` | `"adaptive"` or `"flat"` |
+| | `scroll-method` | `"no-scroll"`, `"two-finger"`, `"edge"` or `"on-button-down"` |
+| `[displays."<monitor>"]` | `off` | `true` or `false` |
+| | `mode` | `"<width>x<height>"` or `"<width>x<height>@<hertz>"`, as the monitor reports it |
+| | `scale` | 0 to 10 |
+| | `position` | `{ x = <number>, y = <number> }`, both whole and in logical pixels |
+| | `transform` | `"normal"`, `"90"`, `"180"`, `"270"`, `"flipped"`, `"flipped-90"`, `"flipped-180"` or `"flipped-270"` |
+| `[layout]` | `gaps` | Logical pixels, 0 to 65535 |
+| | `center-focused-column` | `"never"`, `"always"` or `"on-overflow"` |
+| | `preset-column-widths` | A list of `{ proportion = <number> }` (above 0, up to 10000) and `{ fixed = <pixels> }` (1 to 100000). An empty list gives niri's own widths |
+| | `default-column-width` | One such width, or `"window"` to let the window decide |
+| `[key-bindings]` | The keys, such as `"Mod+Shift+Slash"` | `{ action = "<niri action>", args = [...] }`. `args` can be left out for an action without arguments |
+
+- **Unset.** No key is set by default, and Midgard writes nothing for an unset key, so your
+  own niri config applies. niri takes some blocks whole, though. Once you set one key for a
+  monitor, in `[input.keyboard.xkb]`, in `[input.touchpad]` or in `[input.mouse]`, your own
+  block for it no longer counts, and the keys that you did not set get niri's defaults.
+- **A wrong value** is left out, with a warning that names the key, such as
+  `input.keyboard.repeat-rate`. All other values stay in force.
+- **Monitors** are named as in niri: by connector (`eDP-1`), or by make, model and serial.
+  Upper and lower case are the same. If two entries name one monitor, the one with make,
+  model and serial wins.
+- **Key bindings.** A binding replaces your own one for the same keys, but your
+  `Super+Q` wins over `Mod+Q` here. Remove an entry to get your own binding back: niri has
+  no way to turn one off from an included file. The options that niri has for a binding or
+  an action, such as `repeat` or `show-pointer`, cannot be set here.
+- Key names are not checked against the list of all keys, so `Mod+Foo` gives no warning.
+  niri then refuses the whole file that holds it.
 
 ## Saved state
 

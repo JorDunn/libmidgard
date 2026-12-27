@@ -23,7 +23,7 @@ use crate::convert::ColorExt;
 
 /// Handle size in px, equal to iced's default slider height and vertical
 /// slider width so that a rectangular handle comes out square.
-const HANDLE_SIZE: u16 = 16;
+pub(crate) const HANDLE_SIZE: u16 = 16;
 
 /// A radius of at least half the handle draws a circle, which keeps its
 /// shape at any slider size. A smaller one needs iced's rectangle.

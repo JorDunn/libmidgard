@@ -69,11 +69,21 @@ impl Theme {
     /// Resolve a loaded theme file for one mode.
     ///
     /// Refuses the theme with [`ThemeError::MissingKey`] when a required
-    /// value is absent and with [`ThemeError::InvalidValue`] when a scrim
-    /// alpha is outside 0 to 1, a text size or the line height is not a
-    /// finite number above 0, or a text size is above [`MAX_TEXT_SIZE`].
-    /// Contrast is not checked here: the advisory
-    /// rules run separately and never refuse a theme.
+    /// value is absent and with [`ThemeError::InvalidValue`] when a number
+    /// would crash an app or make it use all its memory:
+    ///
+    /// - a scrim alpha outside 0 to 1;
+    /// - a text size outside 1 to [`MAX_TEXT_SIZE`], a line height that is
+    ///   not above 0 and at most 1000, or a line (size times line height)
+    ///   under 1 px high;
+    /// - a radius that is not a finite number of 0 or more;
+    /// - a stroke (`icon` apart), a shadow `y` or a `travel` outside -1000
+    ///   to 1000;
+    /// - a shadow `blur` outside -200 to 200;
+    /// - a `scale` outside -10 to 10.
+    ///
+    /// Contrast is not checked here: the advisory rules run separately and
+    /// never refuse a theme.
     pub fn resolve(file: &ThemeFile, opts: ResolveOptions) -> Result<Theme, ThemeError> {
         let map = file.modes.get(opts.mode);
         // `ThemeFile` loading already checked that every mode names an
@@ -175,17 +185,42 @@ fn required<T>(value: Option<T>, path: impl FnOnce() -> String) -> Result<T, The
     value.ok_or_else(|| ThemeError::MissingKey { path: path() })
 }
 
-/// A required length or ratio that text can be drawn with: finite and above
-/// 0. Zero panics the text engine and a negative value never returns from it.
-/// A small value is usable, and rule A10 warns about it.
-fn usable(value: Option<f32>, path: impl Fn() -> String) -> Result<f32, ThemeError> {
-    let value = required(value, &path)?;
-    if value.is_finite() && value > 0.0 {
+/// The smallest text size, in logical px. A text editor that an app leaves
+/// at iced's own line height then has lines of 1 px or more. Rule A10 warns
+/// about a small size long before this.
+const MIN_TEXT_SIZE: f32 = 1.0;
+
+/// The largest line height, as a ratio of the text size. Lines millions of
+/// pixels high panic a renderer.
+const MAX_LINE_HEIGHT: f32 = 1000.0;
+
+/// The smallest height of a line of text, in logical px. A text editor moves
+/// by a page with a division by the line height cut to a whole number, so a
+/// line under 1 px makes Page Up and Page Down divide by zero.
+const MIN_LINE_PX: f32 = 1.0;
+
+/// The largest stroke, shadow offset or travel, in logical px, in either
+/// direction. A renderer panics on a length that is not finite, and sums of
+/// huge lengths are not finite.
+const MAX_LENGTH: f32 = 1000.0;
+
+/// The largest shadow blur, in either direction. The software renderer makes
+/// a picture of the shadow as large as the widget plus twice the blur, so a
+/// large one can use all the memory of an app.
+const MAX_SHADOW_BLUR: f32 = 200.0;
+
+/// The largest start scale, in either direction. Text drawn at a huge scale
+/// panics the text engine.
+const MAX_SCALE: f32 = 10.0;
+
+/// A number from `-limit` to `limit`; `nan` and the infinities are outside.
+fn within_limit(value: f32, limit: f32, path: impl FnOnce() -> String) -> Result<f32, ThemeError> {
+    if value.abs() <= limit {
         Ok(value)
     } else {
         Err(ThemeError::InvalidValue {
             path: path(),
-            reason: format!("{value} is not a finite number above 0"),
+            reason: format!("{value} is not a number from -{limit} to {limit}"),
         })
     }
 }
@@ -197,17 +232,52 @@ fn usable(value: Option<f32>, path: impl Fn() -> String) -> Result<f32, ThemeErr
 /// text can use all the memory of an app.
 pub const MAX_TEXT_SIZE: f32 = 200.0;
 
-/// A [`usable`] text size of at most [`MAX_TEXT_SIZE`].
+/// A required text size from [`MIN_TEXT_SIZE`] to [`MAX_TEXT_SIZE`].
 fn text_size(value: Option<f32>, path: impl Fn() -> String) -> Result<f32, ThemeError> {
-    let size = usable(value, &path)?;
-    if size <= MAX_TEXT_SIZE {
+    let size = required(value, &path)?;
+    // `nan` is in no range.
+    if (MIN_TEXT_SIZE..=MAX_TEXT_SIZE).contains(&size) {
         Ok(size)
     } else {
         Err(ThemeError::InvalidValue {
             path: path(),
-            reason: format!("{size} is above the limit of {MAX_TEXT_SIZE} px"),
+            reason: format!("{size} is not a number from {MIN_TEXT_SIZE} to {MAX_TEXT_SIZE} px"),
         })
     }
+}
+
+/// The line height shared by every role: above 0, at most
+/// [`MAX_LINE_HEIGHT`], and enough for a line of [`MIN_LINE_PX`] in every
+/// role.
+fn line_height(value: Option<f32>, roles: &TypeRoles) -> Result<f32, ThemeError> {
+    let path = || "type.metrics.line_height".to_string();
+    let value = required(value, path)?;
+    let refuse = |reason| {
+        Err(ThemeError::InvalidValue {
+            path: path(),
+            reason,
+        })
+    };
+    if !(value > 0.0 && value <= MAX_LINE_HEIGHT) {
+        return refuse(format!(
+            "{value} is not a number above 0 and at most {MAX_LINE_HEIGHT}"
+        ));
+    }
+    // The smallest role has the lowest lines. The product is taken in `f32`,
+    // as the renderer takes it.
+    let (role, size) = TypeRole::ALL
+        .into_iter()
+        .map(|role| (role, roles.get(role).size))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .expect("there are type roles");
+    let line = size * value;
+    if line < MIN_LINE_PX {
+        return refuse(format!(
+            "{value} makes a line of type.{} (size {size}) {line} px high, under {MIN_LINE_PX} px",
+            role.key()
+        ));
+    }
+    Ok(value)
 }
 
 /// The fixed type role names (spec section 3.2).
@@ -327,6 +397,29 @@ pub struct TypeRoles {
     pub date: TypeStyle,
 }
 
+impl TypeRoles {
+    /// The style of one role.
+    fn get(&self, role: TypeRole) -> &TypeStyle {
+        match role {
+            TypeRole::Clock => &self.clock,
+            TypeRole::Title => &self.title,
+            TypeRole::Heading => &self.heading,
+            TypeRole::DialogTitle => &self.dialog_title,
+            TypeRole::Section => &self.section,
+            TypeRole::InputLarge => &self.input_large,
+            TypeRole::Body => &self.body,
+            TypeRole::BodyStrong => &self.body_strong,
+            TypeRole::Bar => &self.bar,
+            TypeRole::Secondary => &self.secondary,
+            TypeRole::Meta => &self.meta,
+            TypeRole::Label => &self.label,
+            TypeRole::Keycap => &self.keycap,
+            TypeRole::Code => &self.code,
+            TypeRole::Date => &self.date,
+        }
+    }
+}
+
 /// The theme's families and type roles.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Typography {
@@ -339,24 +432,7 @@ pub struct Typography {
 impl Typography {
     /// The style of one role.
     pub fn role(&self, role: TypeRole) -> &TypeStyle {
-        let r = &self.roles;
-        match role {
-            TypeRole::Clock => &r.clock,
-            TypeRole::Title => &r.title,
-            TypeRole::Heading => &r.heading,
-            TypeRole::DialogTitle => &r.dialog_title,
-            TypeRole::Section => &r.section,
-            TypeRole::InputLarge => &r.input_large,
-            TypeRole::Body => &r.body,
-            TypeRole::BodyStrong => &r.body_strong,
-            TypeRole::Bar => &r.bar,
-            TypeRole::Secondary => &r.secondary,
-            TypeRole::Meta => &r.meta,
-            TypeRole::Label => &r.label,
-            TypeRole::Keycap => &r.keycap,
-            TypeRole::Code => &r.code,
-            TypeRole::Date => &r.date,
-        }
+        self.roles.get(role)
     }
 
     /// The font family name a role's `family` points at.
@@ -399,9 +475,7 @@ fn resolve_typography(file: &ThemeFile) -> Result<Typography, ThemeError> {
         code: style(TypeRole::Code)?,
         date: style(TypeRole::Date)?,
     };
-    let line_height = usable(t.metrics.as_ref().and_then(|m| m.line_height), || {
-        "type.metrics.line_height".into()
-    })?;
+    let line_height = line_height(t.metrics.as_ref().and_then(|m| m.line_height), &roles)?;
     Ok(Typography {
         families: file.families.clone(),
         roles,
@@ -452,8 +526,23 @@ pub struct Stroke {
 }
 
 fn resolve_geometry(g: &schema::Geometry) -> Result<Geometry, ThemeError> {
-    let radius = |v: Option<f32>, key: &str| required(v, || format!("geometry.radius.{key}"));
-    let stroke = |v: Option<f32>, key: &str| required(v, || format!("geometry.stroke.{key}"));
+    // No largest radius: a renderer cuts one to half of the widget.
+    let radius = |v: Option<f32>, key: &str| {
+        let path = || format!("geometry.radius.{key}");
+        let value = required(v, path)?;
+        if value.is_finite() && value >= 0.0 {
+            Ok(value)
+        } else {
+            Err(ThemeError::InvalidValue {
+                path: path(),
+                reason: format!("{value} is not a finite number of 0 or more"),
+            })
+        }
+    };
+    let stroke = |v: Option<f32>, key: &str| {
+        let path = || format!("geometry.stroke.{key}");
+        within_limit(required(v, path)?, MAX_LENGTH, path)
+    };
     let (r, s) = (&g.radius, &g.stroke);
     Ok(Geometry {
         radius: Radius {
@@ -479,7 +568,8 @@ fn resolve_geometry(g: &schema::Geometry) -> Result<Geometry, ThemeError> {
             window_border: stroke(s.window_border, "window_border")?,
             control_border: stroke(s.control_border, "control_border")?,
             checkbox_border: stroke(s.checkbox_border, "checkbox_border")?,
-            icon: stroke(s.icon, "icon")?,
+            // Not a length in px, and the library clamps it where it draws.
+            icon: required(s.icon, || "geometry.stroke.icon".into())?,
         },
     })
 }
@@ -492,8 +582,14 @@ fn resolve_motion(m: &schema::Motion, reduce: bool) -> Result<Motion, ThemeError
             let t = required(t, || format!("motion.{key}"))?;
             let duration = required(t.duration, || format!("motion.{key}.duration"))?;
             let easing: Easing = required(t.easing, || format!("motion.{key}.easing"))?;
-            let travel = t.travel.unwrap_or(0.0);
-            let scale = t.scale.unwrap_or(1.0);
+            // Checked before reduced motion drops them, so that the setting
+            // does not decide whether a theme loads.
+            let travel = within_limit(t.travel.unwrap_or(0.0), MAX_LENGTH, || {
+                format!("motion.{key}.travel")
+            })?;
+            let scale = within_limit(t.scale.unwrap_or(1.0), MAX_SCALE, || {
+                format!("motion.{key}.scale")
+            })?;
             Ok(if reduce {
                 Transition {
                     duration: 0,

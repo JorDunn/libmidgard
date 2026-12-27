@@ -659,10 +659,290 @@ fn the_line_height_has_no_200_limit() {
     Theme::resolve(&f, light()).expect("no upper limit");
 }
 
+// ---- Numbers a renderer cannot draw (issue #238) ------------------------
+
+/// The path of the refusal after `edit`, which gets the whole file.
+fn refused(edit: impl FnOnce(&mut ThemeFile)) -> String {
+    let mut f = file(MINIMAL);
+    edit(&mut f);
+    invalid(&f)
+}
+
+#[test]
+fn an_unusable_radius_is_refused_with_its_key() {
+    for value in [-1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        for key in [
+            "control",
+            "row",
+            "checkbox",
+            "knob",
+            "tile",
+            "inset",
+            "card",
+            "popover",
+            "popover_wide",
+            "window",
+            "selection",
+            "indicator",
+            "avatar",
+        ] {
+            let path = refused(|f| *radius_mut(&mut f.geometry.radius, key) = Some(value));
+            assert_eq!(path, format!("geometry.radius.{key}"), "{value}");
+        }
+    }
+}
+
+fn radius_mut<'a>(r: &'a mut schema::Radius, key: &str) -> &'a mut Option<f32> {
+    match key {
+        "control" => &mut r.control,
+        "row" => &mut r.row,
+        "checkbox" => &mut r.checkbox,
+        "knob" => &mut r.knob,
+        "tile" => &mut r.tile,
+        "inset" => &mut r.inset,
+        "card" => &mut r.card,
+        "popover" => &mut r.popover,
+        "popover_wide" => &mut r.popover_wide,
+        "window" => &mut r.window,
+        "selection" => &mut r.selection,
+        "indicator" => &mut r.indicator,
+        "avatar" => &mut r.avatar,
+        other => panic!("no radius {other}"),
+    }
+}
+
+/// Renderers cut a radius to half of the widget, so no size is too large.
+#[test]
+fn a_zero_or_very_large_radius_loads() {
+    for value in [0.0, 999.0, 1e30, f32::MAX] {
+        let mut f = file(MINIMAL);
+        f.geometry.radius.avatar = Some(value);
+        let theme = Theme::resolve(&f, light()).expect("the radius is usable");
+        assert_eq!(theme.geometry.radius.avatar, value);
+    }
+}
+
+fn stroke_mut<'a>(s: &'a mut schema::Stroke, key: &str) -> &'a mut Option<f32> {
+    match key {
+        "hairline" => &mut s.hairline,
+        "rule_strong" => &mut s.rule_strong,
+        "ring" => &mut s.ring,
+        "ring_offset" => &mut s.ring_offset,
+        "window_border" => &mut s.window_border,
+        "control_border" => &mut s.control_border,
+        "checkbox_border" => &mut s.checkbox_border,
+        other => panic!("no stroke {other}"),
+    }
+}
+
+#[test]
+fn a_stroke_outside_its_limit_is_refused_with_its_key() {
+    for value in [
+        f32::NAN,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        1000.5,
+        -1000.5,
+        3e38,
+    ] {
+        for key in [
+            "hairline",
+            "rule_strong",
+            "ring",
+            "ring_offset",
+            "window_border",
+            "control_border",
+            "checkbox_border",
+        ] {
+            let path = refused(|f| *stroke_mut(&mut f.geometry.stroke, key) = Some(value));
+            assert_eq!(path, format!("geometry.stroke.{key}"), "{value}");
+        }
+    }
+}
+
+/// A negative stroke draws nothing and a negative ring offset draws the ring
+/// inside, so both still load. The icon stroke is clamped where it is drawn.
+#[test]
+fn an_unusual_but_drawable_stroke_loads() {
+    let mut f = file(MINIMAL);
+    f.geometry.stroke.hairline = Some(-1.0);
+    f.geometry.stroke.ring = Some(1000.0);
+    f.geometry.stroke.ring_offset = Some(-1000.0);
+    f.geometry.stroke.icon = Some(f32::INFINITY);
+    let theme = Theme::resolve(&f, light()).expect("the strokes are usable");
+    assert_eq!(theme.geometry.stroke.ring_offset, -1000.0);
+}
+
+/// The overlay shadow of the light ground, set to `y` and `blur`.
+fn with_shadow(y: f32, blur: f32) -> ThemeFile {
+    let mut f = file(MINIMAL);
+    let overlay = day(&mut f).elevation.overlay.as_mut().unwrap();
+    overlay.shadow = Some(schema::Shadow::Drop {
+        color: INK,
+        y,
+        blur,
+    });
+    f
+}
+
+#[test]
+fn a_shadow_outside_its_limits_is_refused_with_its_key() {
+    for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1000.5, -1000.5] {
+        assert_eq!(
+            invalid(&with_shadow(value, 8.0)),
+            "grounds.day.elevation.overlay.shadow.y",
+            "{value}"
+        );
+    }
+    for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 200.5, -200.5] {
+        assert_eq!(
+            invalid(&with_shadow(4.0, value)),
+            "grounds.day.elevation.overlay.shadow.blur",
+            "{value}"
+        );
+    }
+    for (y, blur) in [(1000.0, 200.0), (-1000.0, 0.0), (0.0, -200.0)] {
+        Theme::resolve(&with_shadow(y, blur), light()).expect("the shadow is usable");
+    }
+}
+
+/// A renderer multiplies the text size by the line height. A huge product
+/// panics it.
+#[test]
+fn a_text_size_or_line_height_outside_its_limits_is_refused() {
+    for tiny in [1e-45, 0.001, 0.999] {
+        let size = refused(|f| f.typography.body.as_mut().unwrap().size = Some(tiny));
+        assert_eq!(size, "type.body.size", "{tiny}");
+    }
+    for value in [1e-45, 1e-30, 1000.5, 1e30, 3e38] {
+        let line_height =
+            refused(|f| f.typography.metrics.as_mut().unwrap().line_height = Some(value));
+        assert_eq!(line_height, "type.metrics.line_height", "{value}");
+    }
+    let mut f = file(MINIMAL);
+    f.typography.body.as_mut().unwrap().size = Some(200.0);
+    f.typography.metrics.as_mut().unwrap().line_height = Some(1000.0);
+    Theme::resolve(&f, light()).expect("the text is usable");
+}
+
+#[test]
+fn a_refused_text_size_names_both_limits() {
+    for size in [f32::NAN, 0.0, -4.0] {
+        let mut f = file(MINIMAL);
+        f.typography.body.as_mut().unwrap().size = Some(size);
+        match Theme::resolve(&f, light()) {
+            Err(ThemeError::InvalidValue { reason, .. }) => {
+                assert_eq!(reason, format!("{size} is not a number from 1 to 200 px"));
+            }
+            other => panic!("expected InvalidValue, got {other:?}"),
+        }
+    }
+}
+
+/// Every role at `size`, so that one product decides.
+fn with_lines(size: f32, line_height: f32) -> ThemeFile {
+    let mut f = file(MINIMAL);
+    let t = &mut f.typography;
+    for role in [
+        &mut t.clock,
+        &mut t.title,
+        &mut t.heading,
+        &mut t.dialog_title,
+        &mut t.section,
+        &mut t.input_large,
+        &mut t.body,
+        &mut t.body_strong,
+        &mut t.bar,
+        &mut t.secondary,
+        &mut t.meta,
+        &mut t.label,
+        &mut t.keycap,
+        &mut t.code,
+        &mut t.date,
+    ] {
+        role.as_mut().unwrap().size = Some(size);
+    }
+    t.metrics.as_mut().unwrap().line_height = Some(line_height);
+    f
+}
+
+/// A text editor moves by a page with a division by the line height, cut to
+/// a whole number of px. A line under 1 px high makes that a division by
+/// zero.
+#[test]
+fn a_line_under_1_px_high_is_refused() {
+    // The last number below 1 and the first at it, as `f32` computes them.
+    let below = 1.0_f32.next_down();
+    for (size, line_height) in [(14.0, 0.07), (1.0, below), (200.0, 0.004_99)] {
+        assert_eq!(
+            invalid(&with_lines(size, line_height)),
+            "type.metrics.line_height",
+            "{size} x {line_height}"
+        );
+    }
+    for (size, line_height) in [(1.0, 1.0), (14.0, 0.072), (200.0, 0.005)] {
+        Theme::resolve(&with_lines(size, line_height), light()).expect("a line of 1 px or more");
+    }
+}
+
+/// The line height is shared, so one small role is enough.
+#[test]
+fn a_line_under_1_px_names_the_role_and_both_numbers() {
+    let mut f = file(MINIMAL);
+    f.typography.meta.as_mut().unwrap().size = Some(2.0);
+    f.typography.metrics.as_mut().unwrap().line_height = Some(0.25);
+    match Theme::resolve(&f, light()) {
+        Err(ThemeError::InvalidValue { path, reason }) => {
+            assert_eq!(path, "type.metrics.line_height");
+            assert_eq!(
+                reason,
+                "0.25 makes a line of type.meta (size 2) 0.5 px high, under 1 px"
+            );
+        }
+        other => panic!("expected InvalidValue, got {other:?}"),
+    }
+}
+
+/// `travel` and `scale` of the popover transition.
+fn with_popover(travel: f32, scale: f32) -> ThemeFile {
+    let mut f = file(MINIMAL);
+    let popover = f.motion.popover.as_mut().unwrap();
+    popover.travel = Some(travel);
+    popover.scale = Some(scale);
+    f
+}
+
+#[test]
+fn a_travel_or_scale_outside_its_limit_is_refused_with_its_key() {
+    for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1000.5, -1000.5] {
+        assert_eq!(
+            invalid(&with_popover(value, 1.0)),
+            "motion.popover.travel",
+            "{value}"
+        );
+    }
+    for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 10.5, -10.5] {
+        assert_eq!(
+            invalid(&with_popover(4.0, value)),
+            "motion.popover.scale",
+            "{value}"
+        );
+    }
+    // Reduced motion drops both values, and the file is refused all the same.
+    let reduced = ResolveOptions {
+        mode: Mode::Light,
+        reduce_motion: true,
+    };
+    assert!(Theme::resolve(&with_popover(f32::NAN, 1.0), reduced).is_err());
+    for (travel, scale) in [(1000.0, 10.0), (-1000.0, 0.0)] {
+        Theme::resolve(&with_popover(travel, scale), light()).expect("the motion is usable");
+    }
+}
+
 #[test]
 fn a_small_but_usable_text_size_loads_with_its_warning() {
     let mut f = file(MINIMAL);
-    f.typography.meta.as_mut().unwrap().size = Some(0.5);
+    f.typography.meta.as_mut().unwrap().size = Some(1.0);
     let theme = Theme::resolve(&f, light()).expect("a small size is advisory");
     assert!(crate::rules::check(&theme)
         .iter()

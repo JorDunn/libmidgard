@@ -22,18 +22,21 @@ mod pages;
 
 use std::time::Duration;
 
+use iced::keyboard::{self, key::Named};
 use iced::widget::{
     button, canvas, checkbox, column, combo_box, container, pane_grid, pick_list, progress_bar,
     radio, row, scrollable, slider, table, text, text_editor, text_input, toggler, tooltip,
     vertical_slider, Space,
 };
-use iced::{keyboard, Element, Fill, Point, Rectangle, Size, Task};
+use iced::{Element, Fill, Point, Rectangle, Size, Task};
 use midgard::canvas::SelectionChrome;
+use midgard::fonts::FontFamilies;
 use midgard::indeterminate::indeterminate_rule;
 use midgard::marquee::marquee;
 use midgard::style::container::{DashState, ScrimKind, SessionStatus};
 use midgard::widget::{
-    Disclosure, DisclosureRow, Dock, Emphasis, PanelSpec, SidebarEntry, TabSpec,
+    Banner, BannerStatus, Disclosure, DisclosureRow, Dock, Emphasis, PanelSpec, SettingsRow,
+    SidebarEntry, TabSpec, Thumbnail,
 };
 use midgard::{
     avatar, chrome, convert, icon, motion, style, widget, Chrome, ColorExt, Icon, Theme,
@@ -94,6 +97,50 @@ const SIDEBAR_PAGES: [(&str, Option<Icon>); 12] = [
     ("Services", Some(Icon::Server)),
     ("About", None),
 ];
+
+/// What the segmented row of the settings specimen chooses between.
+const SETTINGS_SEGMENTS: [(usize, &str); 3] = [(0, "Light"), (1, "Dark"), (2, "Automatic")];
+
+/// The banner specimens: the status, the text, the label of the action and
+/// whether it can be dismissed.
+const BANNERS: [(BannerStatus, &str, Option<&str>, bool); 4] = [
+    (
+        BannerStatus::Info,
+        "A restart of niri is needed to use the new layout.",
+        None,
+        true,
+    ),
+    (BannerStatus::Success, "Settings saved.", None, false),
+    (
+        BannerStatus::Warning,
+        "A line is missing in /home/someone/.config/niri/config.kdl, so the \
+         wallpaper has no effect until it is added.",
+        Some("Add the line"),
+        false,
+    ),
+    (
+        BannerStatus::Danger,
+        "The settings could not be saved.",
+        Some("Try again"),
+        true,
+    ),
+];
+
+/// The keys of a control that is on or off, or that is pressed.
+fn press_key(key: Named) -> bool {
+    matches!(key, Named::Enter | Named::Space)
+}
+
+/// The keys of a control with one of `count` choices: the new choice.
+fn choice_key(key: Named, now: usize, count: usize) -> Option<usize> {
+    match key {
+        Named::ArrowLeft | Named::ArrowUp => Some(now.saturating_sub(1)),
+        Named::ArrowRight | Named::ArrowDown => Some((now + 1).min(count - 1)),
+        Named::Home => Some(0),
+        Named::End => Some(count - 1),
+        _ => None,
+    }
+}
 
 /// The docked panel specimens: the dock, the title and the rows. One title is
 /// too long for its header.
@@ -235,13 +282,66 @@ fn reduced_motion_theme() -> Theme {
 }
 
 fn main() -> iced::Result {
-    iced::application(Gallery::new, Gallery::update, Gallery::view)
+    let start = || {
+        let fonts = FontFamilies::installed().map(Message::FontsFound);
+        let thumbnails = PAINTINGS.iter().enumerate().map(|(i, (_, size, paint))| {
+            let (w, h) = *size;
+            // A fixed scale factor, sharp on most screens.
+            Thumbnail::load(THUMBNAIL, 2.0, move |_| {
+                let places = (0..h).flat_map(|y| (0..w).map(move |x| (x, y)));
+                let share = |at: u32, of: u32| at as f32 / of as f32;
+                let pixels = places.flat_map(|(x, y)| paint(share(x, w), share(y, h)));
+                Some((Size::new(w, h), pixels.collect()))
+            })
+            .map(move |thumbnail| Message::ThumbnailLoaded(i, thumbnail))
+        });
+        let tasks = std::iter::once(fonts).chain(thumbnails);
+        (Gallery::new(), Task::batch(tasks))
+    };
+    iced::application(start, Gallery::update, Gallery::view)
         .theme(Gallery::theme)
         .title("Midgard Gallery")
         .default_font(convert::ui_font(&(THEMES[0].1)()))
         .window_size(Size::new(1360.0, 800.0))
         .subscription(Gallery::subscription)
         .run()
+}
+
+/// The box of the thumbnail specimens.
+const THUMBNAIL: Size = Size::new(160.0, 100.0);
+
+/// The color at a place in a painting, across and down from 0 to 1.
+type Paint = fn(f32, f32) -> [u8; 4];
+
+/// The images of the thumbnail specimens, which stand in for decoded files: a
+/// caption, the size in pixels and the painting.
+const PAINTINGS: [(&str, (u32, u32), Paint); 5] = [
+    ("Fills the box", (1600, 1000), sunset),
+    ("Wide", (1600, 400), sunset),
+    ("Tall", (400, 1000), sunset),
+    ("Small", (48, 48), sunset),
+    ("See-through", (400, 250), discs),
+];
+
+fn sunset(x: f32, y: f32) -> [u8; 4] {
+    let sun = (x - 0.5).powi(2) + (y - 0.5).powi(2) < 0.04;
+    if sun {
+        [250, 220, 120, 255]
+    } else {
+        [(230.0 - 120.0 * y) as u8, (110.0 * x) as u8, 150, 255]
+    }
+}
+
+/// A black and a white disc with nothing round them.
+fn discs(x: f32, y: f32) -> [u8; 4] {
+    let within = |center: f32| (1.6 * (x - center)).powi(2) + (y - 0.5).powi(2) < 0.12;
+    if within(0.27) {
+        [0, 0, 0, 255]
+    } else if within(0.73) {
+        [255; 4]
+    } else {
+        [0; 4]
+    }
 }
 
 /// The pages of the gallery.
@@ -275,13 +375,27 @@ enum Message {
     /// The search-field specimens share one query; the clear button also
     /// refocuses the surface's own field via its `Id`.
     SearchChanged(String),
-    SearchCleared(Chrome),
+    SearchCleared,
     /// The text-editor specimen: every edit arrives as a
     /// `text_editor::Action` the update loop replays onto the shared
     /// `Content` (the widget owns no text of its own).
     EditorAction(text_editor::Action),
     CheckboxToggled(bool),
     TogglerToggled(bool),
+    /// A color of the picker specimen, by its index.
+    ColorPicked(usize, midgard_theme::Color),
+    /// The installed font families, once at the start.
+    FontsFound(FontFamilies),
+    /// A family of the font picker specimen, by its index.
+    FontPicked(usize, String),
+    /// One of the [`PAINTINGS`], by its index.
+    ThumbnailLoaded(usize, Thumbnail),
+    /// Steps the thumbnail that can be pressed to its next state.
+    ThumbnailPressed,
+    /// The action of a banner specimen.
+    BannerAction,
+    BannerDismissed(BannerStatus),
+    BannersRestored,
     SliderChanged(f32),
     PickListSelected(&'static str),
     /// The combo box specimen — shares `PICK_LIST_OPTIONS` with
@@ -354,6 +468,18 @@ struct Gallery {
     search_value: String,
     checkbox_checked: bool,
     toggler_toggled: bool,
+    /// The colors of the picker specimen: opaque, translucent and grey.
+    picked: [midgard_theme::Color; 3],
+    fonts: Option<FontFamilies>,
+    /// The families of the font picker specimen.
+    picked_fonts: [String; 3],
+    /// The [`PAINTINGS`].
+    thumbnails: [Thumbnail; 5],
+    /// How often the thumbnail that can be pressed was pressed.
+    thumbnail_presses: usize,
+    /// The dismissed [`BANNERS`], and how often an action was pressed.
+    banners_dismissed: Vec<BannerStatus>,
+    banner_presses: usize,
     slider_value: f32,
     pick_list_selected: Option<&'static str>,
     kit_text_input_value: String,
@@ -417,6 +543,17 @@ impl Gallery {
             search_value: String::new(),
             checkbox_checked: true,
             toggler_toggled: true,
+            picked: [
+                midgard_theme::Color::rgb(40, 120, 200),
+                midgard_theme::Color::rgba(200, 80, 40, 128),
+                midgard_theme::Color::rgb(128, 128, 128),
+            ],
+            fonts: None,
+            picked_fonts: ["IBM Plex Sans", "Nowhere Sans", "IBM Plex Mono"].map(String::from),
+            thumbnails: Default::default(),
+            thumbnail_presses: 0,
+            banners_dismissed: Vec::new(),
+            banner_presses: 0,
             slider_value: 40.0,
             pick_list_selected: Some(PICK_LIST_OPTIONS[0]),
             kit_text_input_value: String::new(),
@@ -451,13 +588,18 @@ impl Gallery {
             Message::DemoPressed => {}
             Message::TextInputChanged(value) => self.text_input_value = value,
             Message::SearchChanged(value) => self.search_value = value,
-            Message::SearchCleared(surface) => {
-                self.search_value.clear();
-                return iced::widget::operation::focus(search_id(surface));
-            }
+            Message::SearchCleared => self.search_value.clear(),
             Message::EditorAction(action) => self.editor_content.perform(action),
             Message::CheckboxToggled(checked) => self.checkbox_checked = checked,
             Message::TogglerToggled(toggled) => self.toggler_toggled = toggled,
+            Message::ColorPicked(index, color) => self.picked[index] = color,
+            Message::FontsFound(fonts) => self.fonts = Some(fonts),
+            Message::FontPicked(index, family) => self.picked_fonts[index] = family,
+            Message::ThumbnailLoaded(index, thumbnail) => self.thumbnails[index] = thumbnail,
+            Message::ThumbnailPressed => self.thumbnail_presses += 1,
+            Message::BannerAction => self.banner_presses += 1,
+            Message::BannerDismissed(status) => self.banners_dismissed.push(status),
+            Message::BannersRestored => self.banners_dismissed.clear(),
             Message::SliderChanged(value) => self.slider_value = value,
             Message::PickListSelected(selected) => self.pick_list_selected = Some(selected),
             Message::ComboBoxSelected(selected) => self.combo_box_selected = Some(selected),
@@ -692,7 +834,7 @@ impl Gallery {
         let t = &self.theme;
         let (primary, secondary) = self.ordered_surfaces();
 
-        scrollable(
+        let page = scrollable(
             column![
                 text("Buttons").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.button_row(primary)),
@@ -743,6 +885,21 @@ impl Gallery {
                 text("Sidebar list").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.sidebar_list_specimen(primary)),
                 self.labeled_surface_row(secondary, self.sidebar_list_specimen(secondary)),
+                text("Settings rows").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(primary, self.settings_specimen(primary)),
+                self.labeled_surface_row(secondary, self.settings_specimen(secondary)),
+                text("Banners").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(primary, self.banner_specimen(primary)),
+                self.labeled_surface_row(secondary, self.banner_specimen(secondary)),
+                text("Color picker").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(primary, self.color_picker_specimen(primary)),
+                self.labeled_surface_row(secondary, self.color_picker_specimen(secondary)),
+                text("Font picker").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(primary, self.font_picker_specimen(primary)),
+                self.labeled_surface_row(secondary, self.font_picker_specimen(secondary)),
+                text("Thumbnail").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(primary, self.thumbnail_specimen(primary)),
+                self.labeled_surface_row(secondary, self.thumbnail_specimen(secondary)),
                 text("Split view").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.split_view_specimen(primary)),
                 self.labeled_surface_row(secondary, self.split_view_specimen(secondary)),
@@ -794,6 +951,9 @@ impl Gallery {
                 // so this section is shell-only too.
                 text("Bare-icon menu").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(Chrome::Shell, self.bare_icon_menu_row()),
+                text("Power icons over a wallpaper")
+                    .size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(Chrome::Shell, self.power_icons_column()),
                 // The notification-centre mock: like the toast and bare-icon
                 // menu above, the centre is shell chrome that never renders
                 // in a window, so this section is shell-only too.
@@ -809,8 +969,9 @@ impl Gallery {
             .spacing(16)
             .width(Fill),
         )
-        .style(style::scrollable::rest(t, Chrome::Shell))
-        .into()
+        .style(style::scrollable::rest(t, Chrome::Shell));
+        // Tab goes through the specimens, and the page follows.
+        widget::keep_focus_in_view(page)
     }
 
     /// The panel treatments: the columns minimap (stubs at each end, rests,
@@ -1429,8 +1590,9 @@ impl Gallery {
         ]
         .spacing(12);
 
-        // `widget::search_field`: live (type to see the clear button appear,
-        // click it to clear and refocus; click in for the full-pill ring),
+        // `widget::search_field`: live (type to see the clear button appear;
+        // click it, or Tab to it and press Enter or Space, and the focus goes
+        // back to the field; click in for the full-pill ring),
         // a field with fixed text, and the disabled field.
         let search_states = column![
             widget::search_field(
@@ -1440,7 +1602,7 @@ impl Gallery {
                 "Search files",
                 &self.search_value,
                 Message::SearchChanged,
-                Message::SearchCleared(s),
+                Message::SearchCleared,
                 search_id(s),
             ),
             widget::search_field_disabled(t, s, Icon::Funnel, "Filter", ""),
@@ -1650,7 +1812,8 @@ impl Gallery {
     /// Both grounds already appear inside the one specimen.
     ///
     /// Each frame also carries a small control strip in the frame's own
-    /// chrome.
+    /// chrome. Tab reaches each header's close pill, which shows the focus
+    /// ring.
     fn window_chrome_row(&self) -> Element<'_, Message> {
         let t = &self.theme;
 
@@ -2006,6 +2169,67 @@ impl Gallery {
         ]
         .spacing(t.sizes.island_gap)
         .into()
+    }
+
+    /// The top right corner of the login screen, at rest and awake, over a
+    /// bright, a dark and a mixed wallpaper: the lock scrim, then
+    /// `widget::top_scrim`, then the power icons with the last one hovered.
+    /// The white and black stand in for a wallpaper, so they are not tokens.
+    fn power_icons_column(&self) -> Element<'_, Message> {
+        let t = &self.theme;
+        let label_size = t.typography.role(TypeRole::Label).size;
+        let wallpapers = [
+            ("bright", iced::Color::WHITE, iced::Color::WHITE),
+            ("dark", iced::Color::BLACK, iced::Color::BLACK),
+            ("mixed", iced::Color::WHITE, iced::Color::BLACK),
+        ];
+        let mut rows = column![].spacing(t.sizes.popover_padding);
+        for (state, kind) in [
+            ("at rest", ScrimKind::LockRest),
+            ("awake", ScrimKind::LockAwake),
+        ] {
+            let mut tiles = row![].spacing(t.sizes.popover_padding);
+            for (name, from, to) in wallpapers {
+                let wallpaper = iced::gradient::Linear::new(iced::Degrees(90.0))
+                    .add_stop(0.0, from)
+                    .add_stop(1.0, to);
+                let icon = |kind, label, hovered| {
+                    widget::bare_icon_item(
+                        t,
+                        Chrome::Shell,
+                        kind,
+                        label,
+                        hovered,
+                        false,
+                        Some(Message::DemoPressed),
+                    )
+                };
+                let icons = row![
+                    icon(Icon::Power, "Shut down", false),
+                    icon(Icon::RotateCw, "Restart", false),
+                    icon(Icon::Moon, "Suspend", true),
+                ]
+                .spacing(t.sizes.lock_stack_gap);
+                let screen = iced::widget::stack![
+                    container(Space::new().width(Fill).height(Fill))
+                        .style(move |_| container::Style::default().background(wallpaper)),
+                    container(Space::new().width(Fill).height(Fill))
+                        .style(style::container::scrim(t, Chrome::Shell, kind)),
+                    widget::top_scrim(t, Chrome::Shell),
+                    container(icons)
+                        .align_right(Fill)
+                        .padding(t.sizes.popover_padding),
+                ]
+                .width(360)
+                .height(300);
+                tiles = tiles.push(
+                    column![screen, text(format!("{name}, {state}")).size(label_size)]
+                        .spacing(t.sizes.gap_tight),
+                );
+            }
+            rows = rows.push(tiles);
+        }
+        rows.into()
     }
 
     /// A mini notification-centre mock (style guide §8): the
@@ -2498,6 +2722,237 @@ impl Gallery {
             .size(t.typography.role(TypeRole::Heading).size)
             .color(t.ground(s).text.primary.into_iced());
         row![sidebar, page].spacing(24).height(320).into()
+    }
+
+    /// `widget::settings_row` and `settings_group` (style guide §8), with every
+    /// kind of control, live and disabled, beside the same rows in a narrow
+    /// window. Each side is `keep_focus_in_view` round a page that scrolls:
+    /// press Tab and Shift+Tab to go through the controls.
+    fn settings_specimen(&self, s: Chrome) -> Element<'_, Message> {
+        let page = |width: iced::Length| {
+            let t = &self.theme;
+            let rail = t.sizes.progress_girth;
+            let bar = scrollable::Scrollbar::new()
+                .width(rail)
+                .scroller_width(rail)
+                .spacing(t.sizes.gap_tight);
+            let groups = column![
+                self.settings_rows(s, "Display", None),
+                self.settings_rows(s, "Managed", Some("Your administrator turned this off")),
+            ]
+            .spacing(t.sizes.popover_padding);
+            widget::keep_focus_in_view(
+                scrollable(groups)
+                    .direction(scrollable::Direction::Vertical(bar))
+                    .style(style::scrollable::rest(t, s))
+                    .width(width)
+                    .height(360),
+            )
+        };
+        row![page(Fill), page(260.into())].spacing(24).into()
+    }
+
+    /// One group of the settings specimen, disabled when there is a `reason`.
+    fn settings_rows(
+        &self,
+        s: Chrome,
+        title: &'static str,
+        reason: Option<&'static str>,
+    ) -> Element<'_, Message> {
+        let t = &self.theme;
+        let live = reason.is_none();
+        let row = |label: &'static str, help: Option<&'static str>, control| {
+            let words = SettingsRow {
+                label: label.into(),
+                help: help.map(Into::into),
+                disabled: reason.map(Into::into),
+            };
+            widget::settings_row(t, s, words, control)
+        };
+
+        let on = self.toggler_toggled;
+        let toggle = toggler(on)
+            // The 28 tall track of the style guide.
+            .size(28)
+            .style(style::toggles::toggler(t, s))
+            .on_toggle_maybe(live.then_some(Message::TogglerToggled));
+        let toggle = widget::focus_stop(t, s, toggle, move |key| {
+            press_key(key).then_some(Message::TogglerToggled(!on))
+        });
+
+        let value = self.slider_value;
+        let volume =
+            slider(0.0..=100.0, value, Message::SliderChanged).style(style::slider::rest(t, s));
+        let volume = widget::focus_stop(t, s, volume, move |key| {
+            let value = match key {
+                Named::ArrowLeft | Named::ArrowDown => (value - 5.0).max(0.0),
+                Named::ArrowRight | Named::ArrowUp => (value + 5.0).min(100.0),
+                Named::Home => 0.0,
+                Named::End => 100.0,
+                _ => return None,
+            };
+            Some(Message::SliderChanged(value))
+        });
+
+        let mode = self.pick_list_selected;
+        let modes = pick_list(PICK_LIST_OPTIONS, mode, Message::PickListSelected)
+            .style(style::pick_list::field(t, s))
+            .menu_style(style::pick_list::menu(t, s));
+        let modes = widget::focus_stop(t, s, modes, move |key| {
+            let now = PICK_LIST_OPTIONS.iter().position(|o| Some(*o) == mode);
+            choice_key(key, now.unwrap_or(0), PICK_LIST_OPTIONS.len())
+                .map(|i| Message::PickListSelected(PICK_LIST_OPTIONS[i]))
+        });
+
+        let name = text_input("Name", &self.kit_text_input_value)
+            .style(style::text_input::rest(t, s))
+            .padding([10, 14])
+            .on_input_maybe(live.then_some(Message::KitTextInputChanged));
+
+        let segment = self.segment_selected;
+        let segments =
+            widget::segmented_row(t, s, &SETTINGS_SEGMENTS, &segment, Message::SegmentSelected);
+        let segments = widget::focus_stop(t, s, segments, move |key| {
+            choice_key(key, segment, SETTINGS_SEGMENTS.len()).map(Message::SegmentSelected)
+        });
+
+        let reset = live.then_some(Message::DemoPressed);
+        let reset = widget::pill_button(t, s, "Reset", reset, false);
+        let reset = widget::focus_stop(t, s, reset, |key| {
+            press_key(key).then_some(Message::DemoPressed)
+        });
+
+        let rows = [
+            row(
+                "Night light",
+                Some("Warmer colors after sunset, so that the screen is easier on the eyes late in the evening"),
+                toggle,
+            ),
+            row("Brightness", None, volume),
+            row("Follow the system", Some("Which look the apps take"), modes),
+            row("Name of this device", Some("Other devices see it"), name.into()),
+            row("Appearance", None, segments),
+            row(
+                "Put every setting on this page back to the value that it had when it was new",
+                None,
+                reset,
+            ),
+        ];
+        widget::settings_group(t, s, title, rows)
+    }
+
+    /// `widget::banner` (style guide §8), one of each status, beside the same
+    /// banners in a narrow page. Tab goes through the buttons.
+    fn banner_specimen(&self, s: Chrome) -> Element<'_, Message> {
+        let t = &self.theme;
+        let page = |width: iced::Length| {
+            // A dismissed banner leaves an empty part in its place. Each banner
+            // holds its own gap, so that the empty part leaves none.
+            let banners = BANNERS.map(|(status, words, action, dismiss)| {
+                if self.banners_dismissed.contains(&status) {
+                    return Space::new().into();
+                }
+                let banner = widget::banner(
+                    t,
+                    s,
+                    Banner {
+                        status,
+                        text: words.into(),
+                        action: action.map(|label| (label.into(), Message::BannerAction)),
+                        on_dismiss: dismiss.then_some(Message::BannerDismissed(status)),
+                    },
+                );
+                container(banner)
+                    .padding(iced::Padding::ZERO.bottom(t.sizes.pill_gap))
+                    .into()
+            });
+            column(banners).width(width)
+        };
+        column![
+            row![page(Fill), page(280.into())].spacing(24),
+            widget::pill_button(
+                t,
+                s,
+                "Show all banners",
+                Some(Message::BannersRestored),
+                false,
+            ),
+            widget::text::label(t, s, format!("Actions pressed: {}", self.banner_presses)),
+        ]
+        .spacing(t.sizes.island_gap)
+        .into()
+    }
+
+    /// `widget::color_picker` (style guide §8) in settings rows, with an opaque
+    /// color, a translucent one and a grey. Press a swatch, or Tab to it and
+    /// press Enter.
+    fn color_picker_specimen(&self, s: Chrome) -> Element<'_, Message> {
+        let t = &self.theme;
+        let labels = ["Accent", "Shadow", "Outline"];
+        let rows = labels.into_iter().enumerate().map(|(i, label)| {
+            let words = SettingsRow {
+                label: label.into(),
+                ..SettingsRow::default()
+            };
+            let picker = widget::color_picker(t, s, self.picked[i], move |color| {
+                Message::ColorPicked(i, color)
+            });
+            widget::settings_row(t, s, words, picker)
+        });
+        widget::settings_group(t, s, "Colors", rows)
+    }
+
+    /// `widget::font_picker` (style guide §8) in settings rows, over the fonts
+    /// of this system: a family of the built-in themes, one that no system has,
+    /// and a picker that never gets its list.
+    fn font_picker_specimen(&self, s: Chrome) -> Element<'_, Message> {
+        let t = &self.theme;
+        let labels = ["Interface", "Missing", "Still loading"];
+        let rows = labels.into_iter().enumerate().map(|(i, label)| {
+            let words = SettingsRow {
+                label: label.into(),
+                ..SettingsRow::default()
+            };
+            let fonts = self.fonts.as_ref().filter(|_| i < 2);
+            let picker = widget::font_picker(t, s, &self.picked_fonts[i], fonts, move |family| {
+                Message::FontPicked(i, family)
+            });
+            widget::settings_row(t, s, words, picker)
+        });
+        widget::settings_group(t, s, "Fonts", rows)
+    }
+
+    /// `widget::thumbnail` (style guide §8): the loading and failed states, also
+    /// in a box that is too small for words, the painted images, and one that
+    /// can be pressed. A press takes it from loading to an image to failed.
+    fn thumbnail_specimen(&self, s: Chrome) -> Element<'_, Message> {
+        let t = &self.theme;
+        let captioned = |label: &'static str, thumbnail| {
+            column![thumbnail, widget::text::label(t, s, label)]
+                .spacing(t.sizes.gap_tight)
+                .align_x(iced::Center)
+                .into()
+        };
+        let show = |label, thumbnail: &Thumbnail, size: Size| {
+            captioned(label, widget::thumbnail(t, s, thumbnail, size, None))
+        };
+        let small = Size::new(t.sizes.hit_target_bar, t.sizes.hit_target_bar);
+        let (loading, failed) = (Thumbnail::Loading, Thumbnail::Failed);
+        let mut specimens = vec![
+            show("Loading", &loading, THUMBNAIL),
+            show("Failed", &failed, THUMBNAIL),
+            show("Loading", &loading, small),
+            show("Failed", &failed, small),
+        ];
+        let paintings = PAINTINGS.iter().zip(&self.thumbnails);
+        specimens.extend(paintings.map(|((label, ..), image)| show(label, image, THUMBNAIL)));
+        let pressed = [&loading, &self.thumbnails[0], &failed][self.thumbnail_presses % 3];
+        let press = Some(Message::ThumbnailPressed);
+        specimens.push(captioned(
+            "Press me",
+            widget::thumbnail(t, s, pressed, THUMBNAIL, press),
+        ));
+        row(specimens).spacing(t.sizes.grid_tile_gap).wrap().into()
     }
 
     /// `widget::split_view` (style guide §8): two file lists, each with its

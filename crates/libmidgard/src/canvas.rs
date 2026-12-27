@@ -40,7 +40,7 @@ pub use crate::style::container::ScrimKind;
 
 /// Resolves a [`ScrimKind`] to the flat color a canvas band is filled with.
 ///
-/// A `canvas::Frame` band is one fill, so the one gradient scrim
+/// A `canvas::Frame` band is one fill, so the one gradient [`ScrimKind`]
 /// ([`ScrimKind::LockRest`]) resolves to its *strongest stop* — the nearest
 /// flat equivalent. Surfaces that want the real gradient paint it with
 /// [`crate::style::container::scrim`] and draw only the hole on canvas.

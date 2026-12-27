@@ -175,6 +175,8 @@ pub enum Icon {
     House,
     Download,
     Image,
+    /// A picture that cannot be shown.
+    ImageOff,
     Music,
     Film,
     HardDrive,
@@ -244,6 +246,11 @@ pub enum Icon {
     Terminal,
     /// Properties/details.
     Info,
+    /// A warning, such as in a [`banner`](crate::widget::banner).
+    TriangleAlert,
+    /// Something failed. Its eight corners tell it from [`Icon::Info`] and
+    /// [`Icon::TriangleAlert`] without color.
+    OctagonAlert,
     /// "Open with…" / open in an external app.
     ExternalLink,
     /// A completed/selected affordance (e.g. the active entry in a popover).
@@ -350,6 +357,7 @@ impl Icon {
             Icon::House => include_bytes!("../assets/icons/house.svg"),
             Icon::Download => include_bytes!("../assets/icons/download.svg"),
             Icon::Image => include_bytes!("../assets/icons/image.svg"),
+            Icon::ImageOff => include_bytes!("../assets/icons/image-off.svg"),
             Icon::Music => include_bytes!("../assets/icons/music.svg"),
             Icon::Film => include_bytes!("../assets/icons/film.svg"),
             Icon::HardDrive => include_bytes!("../assets/icons/hard-drive.svg"),
@@ -394,6 +402,8 @@ impl Icon {
             Icon::RotateCcw => include_bytes!("../assets/icons/rotate-ccw.svg"),
             Icon::Terminal => include_bytes!("../assets/icons/terminal.svg"),
             Icon::Info => include_bytes!("../assets/icons/info.svg"),
+            Icon::TriangleAlert => include_bytes!("../assets/icons/triangle-alert.svg"),
+            Icon::OctagonAlert => include_bytes!("../assets/icons/octagon-alert.svg"),
             Icon::ExternalLink => include_bytes!("../assets/icons/external-link.svg"),
             Icon::Check => include_bytes!("../assets/icons/check.svg"),
             Icon::Globe => include_bytes!("../assets/icons/globe.svg"),
@@ -586,6 +596,14 @@ fn handle(kind: Icon, art: Art, stroke: f32) -> Handle {
 /// is applied.
 pub fn icon<'a>(t: &Theme, kind: Icon, size: f32, color: Color) -> Svg<'a> {
     tinted(handle(kind, Art::Line, t.geometry.stroke.icon), size, color)
+}
+
+/// [`icon`] as a picture, for a widget that draws it itself.
+pub(crate) fn picture(t: &Theme, kind: Icon, color: Color) -> iced::advanced::svg::Svg {
+    iced::advanced::svg::Svg::new(handle(kind, Art::Line, t.geometry.stroke.icon))
+        // The alpha goes to `opacity` alone, as in `tinted`.
+        .color(Color { a: 1.0, ..color })
+        .opacity(color.a)
 }
 
 /// `handle` as a widget `size` pixels square, in `color`.
@@ -1096,7 +1114,7 @@ mod tests {
 
     /// Every embedded icon, so the tests below can walk the whole asset set
     /// without a second hand-maintained list of bytes.
-    const ALL: [Icon; 125] = [
+    const ALL: [Icon; 128] = [
         Icon::Volume2,
         Icon::Volume1,
         Icon::Volume,
@@ -1130,6 +1148,7 @@ mod tests {
         Icon::House,
         Icon::Download,
         Icon::Image,
+        Icon::ImageOff,
         Icon::Music,
         Icon::Film,
         Icon::HardDrive,
@@ -1174,6 +1193,8 @@ mod tests {
         Icon::RotateCcw,
         Icon::Terminal,
         Icon::Info,
+        Icon::TriangleAlert,
+        Icon::OctagonAlert,
         Icon::ExternalLink,
         Icon::Check,
         Icon::Globe,

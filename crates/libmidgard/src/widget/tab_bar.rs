@@ -368,7 +368,8 @@ pub(super) struct Title<'a> {
 }
 
 /// The shaped text, kept between frames because shaping is the slow part.
-struct TitleState<P: advanced_text::Paragraph> {
+#[derive(Default)]
+pub(super) struct TitleState<P: advanced_text::Paragraph> {
     whole: Plain<P>,
     /// The cut title, when the whole one does not fit.
     cut: Option<Plain<P>>,
@@ -376,9 +377,40 @@ struct TitleState<P: advanced_text::Paragraph> {
     width: f32,
 }
 
-impl<P: advanced_text::Paragraph> TitleState<P> {
-    fn shown(&self) -> &Plain<P> {
+impl<P: advanced_text::Paragraph<Font = iced::Font>> TitleState<P> {
+    pub(super) fn shown(&self) -> &Plain<P> {
         self.cut.as_ref().unwrap_or(&self.whole)
+    }
+
+    /// Fits `content` to a width of at least `min_width` and at most
+    /// `max_width`, which wins. Returns the size that it takes.
+    pub(super) fn fit(
+        &mut self,
+        content: &str,
+        font: iced::Font,
+        size: f32,
+        min_width: f32,
+        max_width: f32,
+    ) -> Size {
+        let text = advanced_text::Text {
+            content,
+            bounds: Size::INFINITE,
+            size: Pixels(size),
+            line_height: advanced_text::LineHeight::default(),
+            font,
+            align_x: advanced_text::Alignment::Default,
+            align_y: alignment::Vertical::Top,
+            shaping: advanced_text::Shaping::Advanced,
+            wrapping: Wrapping::None,
+        };
+        let changed = self.whole.update(text);
+        let whole = self.whole.min_bounds();
+        let width = whole.width.max(min_width).min(max_width);
+        if changed || self.width != width {
+            self.cut = (whole.width > width).then(|| longest_cut(text, width));
+            self.width = width;
+        }
+        Size::new(width, whole.height)
     }
 }
 
@@ -409,28 +441,14 @@ where
         limits: &layout::Limits,
     ) -> layout::Node {
         let state = tree.state.downcast_mut::<TitleState<Renderer::Paragraph>>();
-        let text = advanced_text::Text {
-            content: self.content.as_ref(),
-            bounds: Size::INFINITE,
-            size: Pixels(self.size),
-            line_height: advanced_text::LineHeight::default(),
-            font: self.font,
-            align_x: advanced_text::Alignment::Default,
-            align_y: alignment::Vertical::Top,
-            shaping: advanced_text::Shaping::Advanced,
-            wrapping: Wrapping::None,
-        };
-        let changed = state.whole.update(text);
-        let whole = state.whole.min_bounds();
-        let width = whole
-            .width
-            .clamp(self.min_width, self.max_width)
-            .min(limits.max().width);
-        if changed || state.width != width {
-            state.cut = (whole.width > width).then(|| longest_cut(text, width));
-            state.width = width;
-        }
-        layout::Node::new(Size::new(width, whole.height))
+        let max_width = self.max_width.min(limits.max().width);
+        layout::Node::new(state.fit(
+            &self.content,
+            self.font,
+            self.size,
+            self.min_width,
+            max_width,
+        ))
     }
 
     fn operate(

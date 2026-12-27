@@ -32,10 +32,11 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p libmidgard -- -D warnings   # the library without the `live` feature
 cargo clippy -p midgard-config -- -D warnings   # the crate without its features
 cargo clippy -p midgard-config --features state -- -D warnings   # `state` without `watch`
+cargo clippy -p midgard-config --features write -- -D warnings   # `write` alone
 cargo test --workspace
 cargo build -p libmidgard --example gallery
 cargo tree -p midgard-theme -e normal   # must show only serde, toml and thiserror
-cargo tree -p midgard-config -e normal   # must show no iced, inotify, tokio or SQLite
+cargo tree -p midgard-config -e normal   # must show no iced, inotify, tokio, SQLite or toml_edit
 ```
 
 ## Labels

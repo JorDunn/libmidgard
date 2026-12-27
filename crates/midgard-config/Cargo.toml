@@ -13,6 +13,10 @@ watch = ["dep:inotify", "dep:tokio"]
 # Off by default. Adds `midgard_config::state`, a SQLite database per app. An
 # app that keeps no history does not compile SQLite.
 state = ["dep:rusqlite"]
+# Off by default. Adds `Config::edit`, which saves values to `config.toml`. An
+# app that only reads its settings does not compile toml_edit, which is allowed
+# in the `write` code only (CLAUDE.md, Boundaries).
+write = ["dep:toml_edit"]
 
 [dependencies]
 # For `midgard_theme::paths`, the one place that knows where Midgard's files
@@ -32,6 +36,9 @@ tokio = { version = "1", features = ["rt", "net", "time", "sync"], optional = tr
 # major version here is a breaking change for them. Without its defaults,
 # because one of them is for WebAssembly; `cache` is the other one.
 rusqlite = { version = "0.44", default-features = false, features = ["bundled", "cache"], optional = true }
+# Finds where a key and its value stand in the file. No public type comes from
+# it, so a new major version here does not break an app.
+toml_edit = { version = "0.25", default-features = false, features = ["parse", "display"], optional = true }
 
 [dev-dependencies]
 # This crate itself, with its features on, so that `cargo test --workspace` and
@@ -39,4 +46,4 @@ rusqlite = { version = "0.44", default-features = false, features = ["bundled", 
 # package` drops the line from the published manifest; an app never sees a
 # dev-dependency. The builds without them are checked
 # separately (`cargo clippy -p midgard-config`).
-midgard-config = { path = ".", features = ["watch", "state"] }
+midgard-config = { path = ".", features = ["watch", "state", "write"] }

@@ -633,4 +633,179 @@ mod tests {
             assert!(lit > 1000, "{}: {lit} px lit", t.id);
         }
     }
+
+    /// Every radius and every stroke at the ends of what theme resolution
+    /// lets through (issue #238), with a shadow at its ends, draws with the
+    /// software renderer, which panics on a length it cannot use. `travel`
+    /// and `scale` are not here: the library draws neither.
+    #[test]
+    fn the_extreme_accepted_geometry_draws() {
+        use iced::widget::{canvas, checkbox, column, container, text, toggler};
+        use iced::{mouse, Rectangle};
+
+        use crate::canvas::SelectionChrome;
+        use crate::style::container::ScrimKind;
+        use crate::{style, widget, Chrome};
+
+        /// The capture selection, which draws `radius.selection` and
+        /// `stroke.window_border` as a canvas path.
+        struct Capture(SelectionChrome);
+        impl canvas::Program<()> for Capture {
+            type State = ();
+            fn draw(
+                &self,
+                _: &(),
+                renderer: &iced::Renderer,
+                _: &iced::Theme,
+                bounds: Rectangle,
+                _: mouse::Cursor,
+            ) -> Vec<canvas::Geometry> {
+                let mut frame = canvas::Frame::new(renderer, bounds.size());
+                let rect = Rectangle::new([10.0, 10.0].into(), [60.0, 30.0].into());
+                self.0.stroke_dashed_edge(&mut frame, rect);
+                vec![frame.into_geometry()]
+            }
+        }
+
+        for (radius, stroke, y, blur) in [
+            (f32::MAX, 1000.0, 1000.0, 200.0),
+            (0.0, -1000.0, -1000.0, -200.0),
+        ] {
+            let mut t = Theme::classic(Mode::Dark);
+            let r = &mut t.geometry.radius;
+            for value in [
+                &mut r.control,
+                &mut r.row,
+                &mut r.checkbox,
+                &mut r.knob,
+                &mut r.tile,
+                &mut r.inset,
+                &mut r.card,
+                &mut r.popover,
+                &mut r.popover_wide,
+                &mut r.window,
+                &mut r.selection,
+                &mut r.indicator,
+                &mut r.avatar,
+            ] {
+                *value = radius;
+            }
+            let s = &mut t.geometry.stroke;
+            for value in [
+                &mut s.hairline,
+                &mut s.rule_strong,
+                &mut s.ring,
+                &mut s.ring_offset,
+                &mut s.window_border,
+                &mut s.control_border,
+                &mut s.checkbox_border,
+            ] {
+                *value = stroke;
+            }
+            let mut shadow = t.shell.elevation.popover.shadow.expect("Classic casts one");
+            (shadow.y, shadow.blur) = (y, blur);
+            t.shell.elevation.popover.shadow = Some(shadow);
+
+            let cx = Chrome::Shell;
+            let element: iced::Element<'_, ()> = column![
+                container(text("card")).style(style::container::card(&t, cx)),
+                container(text("popover")).style(style::container::popover(&t, cx)),
+                container(text("disc")).style(style::container::disc(&t, cx)),
+                container(text("tile")).style(style::container::tile(&t, cx)),
+                iced::widget::button("b").style(style::button::list_row(&t, cx, true, true)),
+                checkbox(true).style(style::toggles::checkbox(&t, cx)),
+                toggler(true).style(style::toggles::toggler(&t, cx)),
+                widget::hairline(&t, cx),
+                widget::focus_frame(&t, cx, true, text("focus")),
+                canvas(Capture(SelectionChrome::new(&t, cx, ScrimKind::Capture)))
+                    .width(80)
+                    .height(50),
+            ]
+            .into();
+            draw_in_software(element);
+        }
+    }
+
+    /// The smallest and largest text size and line height that theme
+    /// resolution lets through (issue #238) draw in the widgets that lay
+    /// text out, in a scrollable too, which gives them no height limit.
+    /// A text editor also moves by a page, which divides by the line height.
+    #[test]
+    fn the_extreme_accepted_text_metrics_draw() {
+        use iced::widget::{column, scrollable, text, text_editor, text_input};
+        use text_editor::{Action, Motion};
+
+        let mut content = text_editor::Content::<iced::Renderer>::with_text("one\ntwo\n\nfour");
+        // Lines of 1 px from the smallest size and from the largest one, a
+        // line of 1 px at iced's own line height, and the highest line.
+        for (size, line_height) in [(1.0, 1.0), (200.0, 0.005), (1.0, 1.3), (200.0, 1000.0)] {
+            draw_in_software(
+                scrollable(column![
+                    text("one\ntwo").size(size).line_height(line_height),
+                    text_input("", "value")
+                        .size(size)
+                        .line_height(line_height)
+                        .on_input(|_| ()),
+                    text_editor(&content)
+                        .size(size)
+                        .line_height(line_height)
+                        .on_action(|_| ()),
+                ])
+                .into(),
+            );
+            // By itself, the editor has the height of the room. In the
+            // scrollable it has none, and a page is then billions of lines.
+            draw_in_software(
+                text_editor(&content)
+                    .size(size)
+                    .line_height(line_height)
+                    .on_action(|_| ())
+                    .into(),
+            );
+            // The editor keeps the metrics and the height it was drawn with.
+            content.perform(Action::Move(Motion::PageDown));
+            content.perform(Action::Move(Motion::PageUp));
+        }
+    }
+
+    /// Lays `element` out and draws it with the software renderer, once at
+    /// each of two window scales.
+    fn draw_in_software(mut element: iced::Element<'_, ()>) {
+        use iced::advanced::renderer::Headless;
+        use iced::advanced::{layout, renderer, widget::Tree, Layout};
+        use iced::{mouse, Pixels, Rectangle, Size};
+
+        const SIDE: f32 = 200.0;
+        for scale in [1.0, 2.0] {
+            let mut renderer =
+                iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
+                    iced::Font::DEFAULT,
+                    Pixels(16.0),
+                    Some("tiny-skia"),
+                ))
+                .expect("the software renderer needs no display");
+            let room = Size::new(SIDE, SIDE);
+            let mut tree = Tree::new(&element);
+            let node = element.as_widget_mut().layout(
+                &mut tree,
+                &renderer,
+                &layout::Limits::new(Size::ZERO, room),
+            );
+            iced::advanced::Renderer::reset(&mut renderer, Rectangle::with_size(room));
+            element.as_widget().draw(
+                &tree,
+                &mut renderer,
+                &iced::Theme::Dark,
+                &renderer::Style {
+                    text_color: iced::Color::WHITE,
+                },
+                Layout::new(&node),
+                mouse::Cursor::Unavailable,
+                &Rectangle::with_size(room),
+            );
+            let side = (SIDE * scale) as u32;
+            let rgba = renderer.screenshot(Size::new(side, side), scale, iced::Color::BLACK);
+            assert_eq!(rgba.len(), (side * side * 4) as usize);
+        }
+    }
 }

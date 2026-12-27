@@ -12,6 +12,7 @@ cargo clippy --workspace --all-targets -- -D warnings   # CI gate — keep it gr
 cargo clippy -p libmidgard -- -D warnings               # CI gate — the library without `live`
 cargo clippy -p midgard-config -- -D warnings           # local gate — the crate without its features
 cargo clippy -p midgard-config --features state -- -D warnings  # local gate — `state` without `watch`
+cargo clippy -p midgard-config --features write -- -D warnings  # local gate — `write` alone
 cargo fmt --check                                       # CI gate
 cargo run --example gallery                             # visual preview (needs a Wayland/X11 session)
 cargo run -p midgard-theme -- export alacritty          # print an Alacritty colours config
@@ -19,7 +20,7 @@ cargo run -p midgard-theme -- export ghostty            # print a Ghostty theme 
 cargo run -p midgard-theme -- export niri               # print a niri config file
 cargo run -p midgard-theme -- export oh-my-posh         # print an oh-my-posh shell prompt
 cargo tree -p midgard-theme -e normal                   # must show ONLY serde/toml/thiserror
-cargo tree -p midgard-config -e normal                  # must show no iced, inotify, tokio or SQLite
+cargo tree -p midgard-config -e normal                  # must show no iced, inotify, tokio, SQLite or toml_edit
 ```
 
 All four build jobs (fmt, clippy, test, gallery build) must pass before any change is done;
@@ -85,8 +86,20 @@ Crates in a virtual workspace, plus a directory example:
   `state` feature adds `midgard_config::state` (`src/state.rs` and `src/state/`): a SQLite
   database per app in `<state>/<app>/state.db`. It is the only code that uses `rusqlite`,
   and it never uses tokio. The crate owns opening, upgrades and errors; each app owns its
-  tables. The crate dev-depends on itself with both features on, as `libmidgard` does with
-  `live`.
+  tables. The off-by-default `write` feature adds `Config::edit` (`src/write.rs` and
+  `src/write/`), which sets and removes keys in the user's `config.toml` and keeps every
+  other byte, and `Config::save_selection`, which saves the theme, mode and motion setting
+  to `theme.toml`. `Config::create_theme` and `Config::edit_theme` (`src/write/themes.rs`)
+  save the user's own theme files in `<config>/themes`, and only with changes that the
+  loader accepts. `src/write/text.rs` (the edit) and `src/write/replace.rs` (links, lock
+  and one-step replace) know nothing of these files, so that other files can be saved with
+  them. The crate dev-depends on itself with all three features on, as `libmidgard` does
+  with `live`.
+
+The tables that no single app owns are types in `midgard-config`, without a feature:
+`Wallpaper`, and `midgard_config::niri` (`src/niri.rs` and `src/niri/`) for the niri settings.
+The niri types leave a wrong value unset and list a warning with its full key, so that it
+does not cost the rest of its table. Names and ranges are niri's own.
 
 Names that apps use on D-Bus, as app-ids and in shared settings follow `docs/NAMING.md`
 (prefix `io.nodetwo.Midgard`, the function and never the codename).
@@ -232,6 +245,9 @@ rules are in `design/MIDGARD-STYLE-GUIDE.md`.
   `midgard-config` only,** as an optional dependency that the off-by-default
   `state` feature turns on (approved 2026-12-23). It serves the per-app state
   database.
+- **toml_edit is allowed in the `write` code of `midgard-config` only,** as an optional
+  dependency that the off-by-default `write` feature turns on (approved in #233). It is
+  used only to write settings.
 - **Live switching.** `midgard::live` watches the shared selection file
   (`<config>/theme.toml`) and the settings portal's `color-scheme`, and apps restyle
   without a restart. Consumers do not run their own watchers for the theme or the color scheme

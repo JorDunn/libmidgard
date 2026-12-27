@@ -19,6 +19,14 @@ const FILE_NAME: &str = "config.toml";
 pub struct Config {
     /// The first one that exists is read.
     pub(crate) files: Vec<PathBuf>,
+    /// Whether the first one is the user's own. The others are system files,
+    /// which are never written.
+    #[cfg(feature = "write")]
+    pub(crate) has_user_file: bool,
+    /// Where themes are looked for, in this order. With `has_user_file`, the
+    /// first folder is the user's own.
+    #[cfg(feature = "write")]
+    pub(crate) theme_dirs: Vec<PathBuf>,
 }
 
 /// What [`Config::load`] found: always settings, and maybe an error.
@@ -59,13 +67,14 @@ impl Config {
         // `config.toml` sits next to `theme.toml` in every folder, so the
         // list of selection files is the list of folders. This keeps
         // `midgard_theme::paths` the only place with path rules.
-        let files = env.selection_files().into_iter().map(|file| {
-            let file = file.with_file_name(FILE_NAME);
-            // A relative folder must not move when the app changes directory.
-            std::path::absolute(&file).unwrap_or(file)
-        });
+        let files = env.selection_files().into_iter();
+        let files = files.map(|file| absolute(file.with_file_name(FILE_NAME)));
         Config {
             files: files.collect(),
+            #[cfg(feature = "write")]
+            has_user_file: env.config_dir().is_some(),
+            #[cfg(feature = "write")]
+            theme_dirs: env.theme_dirs().into_iter().map(absolute).collect(),
         }
     }
 
@@ -97,6 +106,13 @@ impl Config {
         Loaded::new(found)
     }
 
+    /// The only file that a save may change.
+    #[cfg(feature = "write")]
+    pub(crate) fn user_file(&self) -> Option<&Path> {
+        let first = self.files.first()?;
+        self.has_user_file.then_some(first)
+    }
+
     /// Open the first file that exists.
     pub(crate) fn open(&self) -> Result<Option<OpenFile>, ConfigError> {
         for path in &self.files {
@@ -113,6 +129,11 @@ impl Config {
         }
         Ok(None)
     }
+}
+
+/// A relative folder must not move when the app changes directory.
+fn absolute(path: PathBuf) -> PathBuf {
+    std::path::absolute(&path).unwrap_or(path)
 }
 
 impl<T: Default> Loaded<T> {
@@ -162,16 +183,7 @@ pub(crate) fn parse<T: DeserializeOwned>(
     bytes: &[u8],
     table: &str,
 ) -> Result<Option<T>, ConfigError> {
-    let syntax = |offset: usize, message: &str| ConfigError::Syntax {
-        path: path.to_path_buf(),
-        line: line_at(bytes, offset),
-        message: message.into(),
-    };
-    let text = std::str::from_utf8(bytes)
-        .map_err(|e| syntax(e.valid_up_to(), "the text is not valid UTF-8"))?;
-    let mut tables = DeTable::parse(text)
-        .map_err(|e| syntax(e.span().unwrap_or_default().start, e.message()))?
-        .into_inner();
+    let (_, mut tables) = tables(path, bytes)?;
     let Some(value) = tables.remove(table) else {
         return Ok(None);
     };
@@ -184,6 +196,23 @@ pub(crate) fn parse<T: DeserializeOwned>(
             table: table.into(),
             message: e.message().into(),
         })
+}
+
+/// The file as text and as tables, or the line of the first mistake.
+pub(crate) fn tables<'a>(
+    path: &Path,
+    bytes: &'a [u8],
+) -> Result<(&'a str, DeTable<'a>), ConfigError> {
+    let syntax = |offset: usize, message: &str| ConfigError::Syntax {
+        path: path.to_path_buf(),
+        line: line_at(bytes, offset),
+        message: message.into(),
+    };
+    let text = std::str::from_utf8(bytes)
+        .map_err(|e| syntax(e.valid_up_to(), "the text is not valid UTF-8"))?;
+    let tables = DeTable::parse(text)
+        .map_err(|e| syntax(e.span().unwrap_or_default().start, e.message()))?;
+    Ok((text, tables.into_inner()))
 }
 
 /// The line, from 1, that holds the byte at `offset`.

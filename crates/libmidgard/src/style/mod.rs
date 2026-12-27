@@ -271,12 +271,14 @@ mod tests {
                 reusable(container::status_bar(&t, cx));
                 reusable(container::card(&t, cx));
                 reusable(container::translucent_panel(&t, cx));
+                reusable(container::top_scrim(&t, cx));
                 reusable(container::bar_pill(&t, cx));
                 reusable(container::popover(&t, cx));
                 reusable(container::tile(&t, cx));
                 reusable(container::icon_placeholder(&t, cx));
                 reusable(container::inset(&t, cx));
                 reusable(container::card_urgent(&t, cx));
+                reusable(container::banner(&t, cx, container::BannerStatus::Info));
                 reusable(container::keycap(&t, cx));
                 reusable(container::badge(&t, cx));
                 reusable(container::dash(&t, cx, DashState::Focused));
