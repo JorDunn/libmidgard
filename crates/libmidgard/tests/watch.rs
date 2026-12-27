@@ -571,6 +571,12 @@ fn a_theme_in_the_data_folder_is_followed() {
     expect_theme(&rt, &mut events, "Edited");
 }
 
+/// How long dropped watchers get to end. A dropped watcher ends by itself, so
+/// this only has to outlast a starved machine: with the test process held to
+/// 0.3% of one CPU, five have taken 170 s. A passing test does not wait this
+/// long, since it goes on as soon as nothing is left.
+const GONE: Duration = Duration::from_secs(300);
+
 /// Watcher threads and inotify descriptors of this process.
 fn in_use() -> (usize, usize) {
     let threads = std::fs::read_dir("/proc/self/task")
@@ -596,16 +602,25 @@ fn a_dropped_watcher_leaves_no_thread_or_descriptor() {
     let tmp = Tmp::new("dropped");
     // Watchers of earlier tests may still be ending.
     let none_left = || {
-        let end = Instant::now() + EXPECT;
+        let end = Instant::now() + GONE;
         while in_use() != (0, 0) && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(5));
         }
         in_use()
     };
     assert_eq!(none_left(), (0, 0));
-    let watchers: Vec<_> = (0..5)
-        .map(|_| watch(options_at(&tmp, "a/midgard")))
-        .collect();
+    let five = || -> Vec<_> {
+        (0..5)
+            .map(|_| watch(options_at(&tmp, "a/midgard")))
+            .collect()
+    };
+    // Idle watchers: nothing but the drop itself can end them.
+    let watchers = five();
+    assert_eq!(in_use().1, 5);
+    drop(watchers);
+    assert_eq!(none_left(), (0, 0));
+    // Watchers dropped while a change is on its way to them.
+    let watchers = five();
     assert_eq!(in_use().1, 5);
     make(&tmp, "a/midgard/theme.toml", CLASSIC);
     drop(watchers);
