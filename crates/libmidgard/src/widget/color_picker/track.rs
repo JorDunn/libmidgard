@@ -2,12 +2,14 @@
 //! and the swatch.
 //!
 //! The colors in the pictures are the content, not roles. They are painted as
-//! opaque cells with the color worked out here, because renderers blend in
-//! different color spaces: a point then has just the color that it chooses.
+//! opaque cells with the color worked out here, never as a gradient or with a
+//! translucent layer: a GPU eases between the stops of a gradient, and
+//! renderers blend in different color spaces. A point then has just the color
+//! that it chooses.
 
 use iced::advanced::widget::{tree, Tree};
 use iced::advanced::{layout, mouse, renderer, Clipboard, Layout, Renderer as _, Shell, Widget};
-use iced::{gradient, touch, Background, Border, Element, Event, Fill, Length, Radians};
+use iced::{touch, Background, Border, Element, Event, Fill, Length};
 use iced::{Point, Rectangle, Size};
 use midgard_theme::{Chrome, Color, Theme};
 
@@ -15,8 +17,12 @@ use super::{Act, Hsv, Part};
 use crate::convert::ColorExt;
 use crate::style::slider::HANDLE_SIZE;
 
-/// The width of a painted column.
+/// The width of a painted column of a strip.
 const COLUMN: f32 = 2.0;
+
+/// The most levels of 255 by which the value of one row of cells in the area
+/// differs from the next. A step this small does not show.
+const STEP: f32 = 3.0;
 
 /// The roles and shapes of the pictures.
 #[derive(Debug, Clone, Copy)]
@@ -126,6 +132,13 @@ fn place(share: f32, length: f32) -> f32 {
     size / 2.0 + share * (length - size).max(0.0)
 }
 
+/// The side of a cell of an area whose side is `length`: whole points, as large
+/// as [`STEP`] allows.
+fn cell(length: f32) -> f32 {
+    let travel = length - f32::from(HANDLE_SIZE);
+    (travel * STEP / 255.0).floor().max(1.0)
+}
+
 /// One part that chooses by eye: the saturation and value area, the hue strip
 /// or the alpha strip.
 pub(super) struct Track {
@@ -150,6 +163,32 @@ impl Track {
         )
     }
 
+    /// The saturation and value area: a grid of cells, each with the color
+    /// that its middle chooses.
+    fn area(&self, picture: Rectangle, renderer: &mut iced::Renderer) {
+        let side = cell(picture.width);
+        let mut y = 0.0;
+        while y < picture.height {
+            let v = 1.0 - share(y + side / 2.0, picture.height);
+            let mut x = 0.0;
+            while x < picture.width {
+                let s = share(x + side / 2.0, picture.width);
+                // One point into the next cells, which are drawn over it, or a
+                // gap could show between them at a fractional scale.
+                let bounds = Rectangle {
+                    x: picture.x + x,
+                    y: picture.y + y,
+                    width: (side + 1.0).min(picture.width - x),
+                    height: (side + 1.0).min(picture.height - y),
+                };
+                let color = Hsv { s, v, ..self.hsv }.color(255).into_iced();
+                fill(renderer, bounds, Border::default(), color);
+                x += side;
+            }
+            y += side;
+        }
+    }
+
     fn column(&self, picture: Rectangle, x: f32, renderer: &mut iced::Renderer) {
         let along = share(x + COLUMN / 2.0, picture.width);
         // One pixel more than the column, under the next one, or a gap could
@@ -160,25 +199,8 @@ impl Track {
             ..picture
         };
         match self.part {
-            Part::Shade => {
-                // The most stops that a gradient takes. Between two, the color
-                // changes too little for the color space to matter.
-                let mut down = gradient::Linear::new(Radians(std::f32::consts::PI));
-                for i in 0..8u8 {
-                    let share = f32::from(i) / 7.0;
-                    let color = Hsv {
-                        s: along,
-                        v: 1.0 - share,
-                        ..self.hsv
-                    };
-                    down = down.add_stop(
-                        place(share, picture.height) / picture.height,
-                        color.color(255).into_iced(),
-                    );
-                }
-                let down = iced::Gradient::Linear(down);
-                fill(renderer, column, Border::default(), down);
-            }
+            // Drawn by `area`.
+            Part::Shade => {}
             Part::Hue => {
                 let color = pure(along).into_iced();
                 fill(renderer, column, Border::default(), color);
@@ -303,10 +325,14 @@ impl Widget<Act, iced::Theme, iced::Renderer> for Track {
         _viewport: &Rectangle,
     ) {
         let picture = layout.bounds().shrink(self.pad);
-        let mut x = 0.0;
-        while x < picture.width {
-            self.column(picture, x, renderer);
-            x += COLUMN;
+        if self.part == Part::Shade {
+            self.area(picture, renderer);
+        } else {
+            let mut x = 0.0;
+            while x < picture.width {
+                self.column(picture, x, renderer);
+                x += COLUMN;
+            }
         }
         self.look.frame(picture, renderer);
 

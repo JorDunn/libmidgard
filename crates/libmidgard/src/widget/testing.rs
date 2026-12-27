@@ -262,6 +262,12 @@ impl<M> App<M> {
     }
 
     pub fn draw(&mut self, ground: iced::Color, at: Option<Point>) -> Shot {
+        self.draw_scaled(1.0, ground, at)
+    }
+
+    /// The picture in a window with this scale factor. [`Shot::at`] then takes
+    /// pixels, not points.
+    pub fn draw_scaled(&mut self, scale: f32, ground: iced::Color, at: Option<Point>) -> Shot {
         let now = std::time::Instant::now();
         self.send(Event::Window(window::Event::RedrawRequested(now)), at);
         // Drop what the last picture drew.
@@ -288,10 +294,11 @@ impl<M> App<M> {
                 at.map_or(mouse::Cursor::Unavailable, mouse::Cursor::Available),
             );
         });
-        let size = Size::new(self.room.width as u32, self.room.height as u32);
+        let pixels = |length: f32| (length * scale).round() as u32;
+        let size = Size::new(pixels(self.room.width), pixels(self.room.height));
         Shot {
             width: size.width as usize,
-            pixels: self.renderer.screenshot(size, 1.0, ground),
+            pixels: self.renderer.screenshot(size, scale, ground),
         }
     }
 }
