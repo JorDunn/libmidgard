@@ -36,9 +36,14 @@ pub(super) trait Choice: 'static {
 
     fn act(&mut self, act: Self::Act) -> Answer<Self::Value>;
 
-    /// A key pressed anywhere in the popover, without a modifier. With `None`
-    /// it goes on to the part that has the focus.
-    fn key(&mut self, key: Named, repeat: bool) -> Option<Answer<Self::Value>>;
+    /// A key pressed anywhere in the popover, without a modifier, while its
+    /// stop number `focus` has the focus. With `None` it goes on to that part.
+    fn key(
+        &mut self,
+        key: Named,
+        repeat: bool,
+        focus: Option<usize>,
+    ) -> Option<Answer<Self::Value>>;
 
     /// The height of the popover when it shows all that it can. The side of the
     /// button is chosen for this height, so that a popover that gets lower
@@ -601,7 +606,7 @@ impl<C: Choice, M> overlay::Overlay<M, iced::Theme, iced::Renderer> for Popover<
                 repeat,
                 ..
             }) if modifiers.is_empty() => {
-                if let Some(answer) = self.state.choice.key(*key, *repeat) {
+                if let Some(answer) = self.state.choice.key(*key, *repeat, open.focus) {
                     shell.capture_event();
                     if !self.follow(answer, renderer, shell) {
                         self.renew(shell);

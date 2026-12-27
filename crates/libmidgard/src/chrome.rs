@@ -46,7 +46,7 @@ use crate::convert::{self, ColorExt};
 use crate::icon::{self, Icon};
 use midgard_theme::TypeRole;
 
-use crate::{style, Chrome, Theme};
+use crate::{style, widget, Chrome, Theme};
 
 /// Thickness of the invisible resize strips along each window edge.
 ///
@@ -293,6 +293,13 @@ pub fn with_resize_grips<'a, M: Clone + 'a>(
 ///   maximise into).
 /// - The close pill sends `on_close`.
 ///
+/// **Keyboard.** The close pill is one stop in the order of the Tab key, and
+/// Enter or Space presses it, once for a key that is held down. It shows the
+/// ring of `interaction.focus`. Do not wrap the header in a
+/// [`widget::focus_stop`](crate::widget::focus_stop). iced leaves the Tab key
+/// to the app: answer it with `iced::widget::operation::focus_next()`, and
+/// Shift+Tab with `focus_previous()`.
+///
 /// **`mouse_area` wrapping a `button`, and why the Close click doesn't
 /// *also* start a drag** (saola-capture's press-capture note, kept here
 /// verbatim so nobody re-derives it): iced correctly skips the wrapping
@@ -328,7 +335,12 @@ pub fn window_header<'a, M: Clone + 'a>(
     // shipped; 12 px keeps the pill's hit zone comfortably wider than the
     // glyph.
     .padding([6.0, 12.0])
-    .on_press(on_close);
+    .on_press(on_close.clone());
+    // With the ring's space the stop is a bar target, and it stays inside the
+    // header.
+    let reserved = style::container::focus_frame_padding(t);
+    let height = t.sizes.hit_target_bar - 2.0 * reserved;
+    let close = widget::button_stop(t, cx, close, on_close, height, true);
 
     let header_row = row![
         text(title)
@@ -344,7 +356,12 @@ pub fn window_header<'a, M: Clone + 'a>(
     let bar = mouse_area(
         container(header_row)
             .height(t.sizes.window_header)
-            .padding([0.0, HEADER_INSET])
+            // The ring's space is part of the inset, so the pill stays put.
+            .padding(iced::Padding {
+                left: HEADER_INSET,
+                right: HEADER_INSET - reserved,
+                ..iced::Padding::ZERO
+            })
             .align_y(iced::Center),
     )
     .on_press(on_drag);
@@ -412,6 +429,9 @@ pub fn transparent_clear(theme: &iced::Theme) -> iced::theme::Style {
         ..iced::theme::default(theme)
     }
 }
+
+#[cfg(test)]
+mod header_tests;
 
 #[cfg(test)]
 mod tests {

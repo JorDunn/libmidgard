@@ -163,6 +163,7 @@ impl Page {
         let names: &[&str] = match total {
             3 => &["before", "button", "after"],
             4 => &["before", "button", "search", "after"],
+            5 => &["before", "button", "search", "clear", "after"],
             _ => panic!("{total} stops"),
         };
         focused.map_or("nowhere", |i| names[i])
@@ -399,6 +400,47 @@ fn tab_goes_past_the_search_field_and_closes() {
     let mut page = Page::new("Inter", Some(few())).open();
     page.app.shift_tab();
     assert_eq!(page.focus(), "button");
+}
+
+#[test]
+fn the_clear_button_clears_from_the_keyboard_and_chooses_no_font() {
+    for key in [Enter, Named::Space] {
+        let mut page = Page::new("Inter", Some(few())).open();
+        page.write("noto");
+        page.app.tab();
+        assert_eq!(page.focus(), "clear");
+        page.key(key);
+        assert_eq!(page.said, [""; 0], "{key:?}");
+        assert!(page.is_open());
+        assert_eq!(page.search().query, "");
+        assert_eq!(page.focus(), "search");
+        page.write("fira");
+        assert_eq!(page.search().query, "fira");
+    }
+}
+
+#[test]
+fn a_click_on_the_clear_button_keeps_the_list_and_the_search_field() {
+    let mut page = Page::new("Inter", Some(few())).open();
+    page.write("noto");
+    // Its stop, which the popover reports in the place of the button: find
+    // it from the field.
+    let [field, _] = page.parts();
+    let at = Point::new(field.x + field.width - 19.0, field.center_y());
+    page.click(at);
+    assert!(page.is_open());
+    assert_eq!(page.search().query, "");
+    assert_eq!(page.focus(), "search");
+}
+
+#[test]
+fn tab_past_the_clear_button_closes() {
+    let mut page = Page::new("Inter", Some(few())).open();
+    page.write("noto");
+    page.app.tab();
+    page.app.tab();
+    assert_eq!(page.focus(), "after");
+    assert!(!page.is_open());
 }
 
 #[test]

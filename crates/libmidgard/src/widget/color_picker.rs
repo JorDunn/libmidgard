@@ -234,7 +234,7 @@ impl Choice for Shades {
         }
     }
 
-    fn key(&mut self, key: Named, repeat: bool) -> Option<Answer<Color>> {
+    fn key(&mut self, key: Named, repeat: bool, _focus: Option<usize>) -> Option<Answer<Color>> {
         match key {
             Named::Escape => {
                 let (color, hsv) = self.before;

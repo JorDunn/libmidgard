@@ -375,7 +375,7 @@ enum Message {
     /// The search-field specimens share one query; the clear button also
     /// refocuses the surface's own field via its `Id`.
     SearchChanged(String),
-    SearchCleared(Chrome),
+    SearchCleared,
     /// The text-editor specimen: every edit arrives as a
     /// `text_editor::Action` the update loop replays onto the shared
     /// `Content` (the widget owns no text of its own).
@@ -588,10 +588,7 @@ impl Gallery {
             Message::DemoPressed => {}
             Message::TextInputChanged(value) => self.text_input_value = value,
             Message::SearchChanged(value) => self.search_value = value,
-            Message::SearchCleared(surface) => {
-                self.search_value.clear();
-                return iced::widget::operation::focus(search_id(surface));
-            }
+            Message::SearchCleared => self.search_value.clear(),
             Message::EditorAction(action) => self.editor_content.perform(action),
             Message::CheckboxToggled(checked) => self.checkbox_checked = checked,
             Message::TogglerToggled(toggled) => self.toggler_toggled = toggled,
@@ -1593,8 +1590,9 @@ impl Gallery {
         ]
         .spacing(12);
 
-        // `widget::search_field`: live (type to see the clear button appear,
-        // click it to clear and refocus; click in for the full-pill ring),
+        // `widget::search_field`: live (type to see the clear button appear;
+        // click it, or Tab to it and press Enter or Space, and the focus goes
+        // back to the field; click in for the full-pill ring),
         // a field with fixed text, and the disabled field.
         let search_states = column![
             widget::search_field(
@@ -1604,7 +1602,7 @@ impl Gallery {
                 "Search files",
                 &self.search_value,
                 Message::SearchChanged,
-                Message::SearchCleared(s),
+                Message::SearchCleared,
                 search_id(s),
             ),
             widget::search_field_disabled(t, s, Icon::Funnel, "Filter", ""),
@@ -1814,7 +1812,8 @@ impl Gallery {
     /// Both grounds already appear inside the one specimen.
     ///
     /// Each frame also carries a small control strip in the frame's own
-    /// chrome.
+    /// chrome. Tab reaches each header's close pill, which shows the focus
+    /// ring.
     fn window_chrome_row(&self) -> Element<'_, Message> {
         let t = &self.theme;
 
