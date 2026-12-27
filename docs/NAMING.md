@@ -111,6 +111,9 @@ Each one is searched first in the user data folder (`$XDG_DATA_HOME`, by default
 `/usr/local/share` and `/usr/share`). A page file is named by function, like a settings
 table: `files.toml`, not `skidbladnir.toml`.
 
+Apps get these folders from `midgard_theme::paths::data_search_dirs`, not from their own
+path rules.
+
 ## Old names
 
 An app does not read old names and does not move old files. The user moves them by hand,
