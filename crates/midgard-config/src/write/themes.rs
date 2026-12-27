@@ -207,7 +207,7 @@ impl ThemeEdit<'_> {
         let result = self.result(&file, Some(place.file()))?;
         if let Some(text) = &result.text {
             place
-                .replace(text.as_bytes())
+                .replace(text.as_bytes(), self.new.is_none())
                 .map_err(|e| write_error(&file, e))?;
         }
         Ok(result.saved)

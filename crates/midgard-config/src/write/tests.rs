@@ -381,3 +381,153 @@ fn a_running_app_sees_a_save_as_one_change() {
     let more = next(400);
     assert!(more.is_none(), "{more:?}");
 }
+
+/// Links that lead to `dots/c.toml` or to a new file next to it only when
+/// what the system refuses is ignored. The system opens none of them.
+const BROKEN: [&str; 16] = [
+    "dots/c.toml/",
+    "dots/c.toml//",
+    "dots/c.toml/.",
+    "dots/c.toml/./",
+    "dots/c.toml/../c.toml",
+    "dots/other.toml/../c.toml",
+    "dots/c.toml/x/../../c.toml",
+    "nope/../dots/c.toml",
+    "dots/nope/.././c.toml",
+    "dots/to-file/",
+    "dots/to-file/../c.toml",
+    "dots/to-nothing/../c.toml",
+    "dots/to-file-as-folder",
+    "dots/new.toml/",
+    "dots/new.toml/.",
+    "nope/../dots/new.toml",
+];
+
+/// The folder that the links in [`BROKEN`] lead through.
+fn write_dots(tmp: &Tmp) {
+    tmp.write("dots/c.toml", "[panel]\nx = 1\n\n[other]\ny = 1\n");
+    tmp.write("dots/other.toml", "");
+    symlink("c.toml", tmp.path("dots/to-file")).unwrap();
+    symlink("c.toml/", tmp.path("dots/to-file-as-folder")).unwrap();
+    symlink("nope", tmp.path("dots/to-nothing")).unwrap();
+}
+
+#[test]
+fn a_save_through_a_link_that_the_system_cannot_open_changes_nothing() {
+    for target in BROKEN {
+        let tmp = Tmp::new();
+        write_dots(&tmp);
+        // It must not be taken for the file to start from either.
+        tmp.write(SYSTEM, "[panel]\nheight = 40\n");
+        tmp.write("home/.config/midgard/theme.toml", "");
+        symlink(tmp.path(target), tmp.path(USER)).unwrap();
+        assert!(fs::metadata(tmp.path(USER)).is_err(), "{target}");
+        let before = (read(&tmp, "dots/c.toml"), names(&tmp, "dots/c.toml"));
+
+        let error = config(&tmp).edit("panel").set("z", 1).save();
+        assert!(
+            matches!(&error, Err(ConfigError::Write { path, .. }) if *path == tmp.path(USER)),
+            "{target}: {error:?}"
+        );
+        let after = (read(&tmp, "dots/c.toml"), names(&tmp, "dots/c.toml"));
+        assert_eq!(after, before, "{target}");
+        assert!(!tmp.path("nope").exists(), "{target}");
+    }
+}
+
+#[test]
+fn a_save_through_a_folder_link_that_the_system_cannot_open_changes_nothing() {
+    for target in [
+        "nope/../dots",
+        "dots/c.toml/..",
+        "dots/to-file/..",
+        "dots/to-nothing/../",
+        "dots/c.toml",
+    ] {
+        let tmp = Tmp::new();
+        write_dots(&tmp);
+        let text = "[other]\ny = 1\n";
+        tmp.write("dots/config.toml", text);
+        fs::create_dir_all(tmp.path("home/.config")).unwrap();
+        symlink(tmp.path(target), tmp.path("home/.config/midgard")).unwrap();
+        let before = names(&tmp, "dots/c.toml");
+
+        let error = config(&tmp).edit("panel").set("z", 1).save();
+        assert!(
+            matches!(error, Err(ConfigError::Write { .. })),
+            "{target}: {error:?}"
+        );
+        assert_eq!(read(&tmp, "dots/config.toml"), text, "{target}");
+        assert_eq!(names(&tmp, "dots/c.toml"), before, "{target}");
+        assert!(!tmp.path("nope").exists(), "{target}");
+    }
+}
+
+/// The other side of the two tests above: the first save makes the file, and
+/// the second one finds it.
+#[test]
+fn a_link_to_what_is_not_there_yet_is_followed() {
+    for (link, target, file) in [
+        ("config.toml", "dots/new.toml", "dots/new.toml"),
+        ("config.toml", "new/folder/new.toml", "new/folder/new.toml"),
+        ("config.toml", "dots/sub/../new.toml", "dots/new.toml"),
+        ("config.toml", "dots/to-sub/../new.toml", "dots/new.toml"),
+        ("config.toml", "dots//./new.toml", "dots/new.toml"),
+        ("", "dots", "dots/config.toml"),
+        ("", "dots/", "dots/config.toml"),
+        ("", "dots/sub/..", "dots/config.toml"),
+        ("", "new/folder", "new/folder/config.toml"),
+        ("", "new/folder/", "new/folder/config.toml"),
+        ("", "new/folder/.", "new/folder/config.toml"),
+    ] {
+        for relative in [false, true] {
+            let tmp = Tmp::new();
+            fs::create_dir_all(tmp.path("dots/sub")).unwrap();
+            symlink("sub", tmp.path("dots/to-sub")).unwrap();
+            let folder = tmp.path("home/.config/midgard");
+            let (link, up) = match link {
+                "" => (folder, "../.."),
+                name => (folder.join(name), "../../.."),
+            };
+            fs::create_dir_all(link.parent().unwrap()).unwrap();
+            let to = match relative {
+                true => Path::new(up).join(target),
+                false => tmp.path(target),
+            };
+            symlink(&to, &link).unwrap();
+            for height in [41, 42] {
+                let saved = config(&tmp).edit("panel").set("height", height).save();
+                assert!(saved.is_ok(), "{to:?}: {saved:?}");
+                let want = format!("[panel]\nheight = {height}\n");
+                assert_eq!(read(&tmp, file), want, "{to:?}");
+                assert_eq!(read(&tmp, USER), want, "{to:?}");
+            }
+            assert!(link.is_symlink(), "{to:?}");
+        }
+    }
+}
+
+/// `/proc` has links whose text is not where they lead.
+#[test]
+fn a_link_that_leads_to_another_file_than_it_says_stops_the_save() {
+    use std::os::fd::AsRawFd as _;
+
+    let tmp = Tmp::new();
+    tmp.write("a", "[panel]\nx = 1\n");
+    let open = fs::File::open(tmp.path("a")).unwrap();
+    fs::remove_file(tmp.path("a")).unwrap();
+    let link = format!("/proc/self/fd/{}", open.as_raw_fd());
+    // The system still opens the removed file, but the link has this name.
+    assert_eq!(fs::read_link(&link).unwrap(), tmp.path("a (deleted)"));
+    tmp.write("home/.config/midgard/theme.toml", "");
+    symlink(link, tmp.path(USER)).unwrap();
+    for there in [None, Some("[other]\ny = 1\n")] {
+        if let Some(text) = there {
+            tmp.write("a (deleted)", text);
+        }
+        let error = config(&tmp).edit("panel").set("z", 1).save();
+        assert!(matches!(error, Err(ConfigError::Write { .. })), "{error:?}");
+        let now = fs::read_to_string(tmp.path("a (deleted)")).ok();
+        assert_eq!(now.as_deref(), there);
+    }
+}

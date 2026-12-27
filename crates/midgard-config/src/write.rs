@@ -166,7 +166,9 @@ impl Edit<'_> {
     /// (or the system file to copy) cannot be read or is not valid TOML; when a
     /// key is not a valid one, is a table with a header of its own, or leads
     /// through something that is not a table; when a value cannot be written as
-    /// TOML; when the file is read-only; and when the disk refuses.
+    /// TOML; when the file is read-only; when a symbolic link on the way to it
+    /// is broken in a way that making the file would not mend, such as one to
+    /// `config.toml/`; and when the disk refuses.
     ///
     /// # Limits
     ///
@@ -227,7 +229,9 @@ impl Config {
         let Some(text) = edited.text else {
             return Ok(Saved { copied_from: None });
         };
-        place.replace(text.as_bytes()).map_err(write_error)?;
+        place
+            .replace(text.as_bytes(), edited.is_user_file)
+            .map_err(write_error)?;
         Ok(Saved {
             copied_from: edited.copied_from,
         })
@@ -239,7 +243,9 @@ impl Config {
         user: &Path,
         change: impl Fn(&Path, &str) -> Result<String, ConfigError>,
     ) -> Result<Edited, ConfigError> {
-        let (path, bytes) = match self.open()? {
+        let found = self.open()?;
+        let is_user_file = found.as_ref().is_some_and(|file| file.path == user);
+        let (path, bytes) = match found {
             Some(mut file) => {
                 let bytes = file.content()?;
                 (file.path, bytes)
@@ -251,6 +257,7 @@ impl Config {
         let new = change(&path, old)?;
         Ok(Edited {
             text: (new != old).then_some(new),
+            is_user_file,
             copied_from: (path != user).then_some(path),
         })
     }
@@ -259,6 +266,8 @@ impl Config {
 struct Edited {
     /// `None` if it would be the same.
     text: Option<String>,
+    /// Whether the text comes from the user's file. If not, there is none.
+    is_user_file: bool,
     /// The system file that the text comes from.
     copied_from: Option<PathBuf>,
 }

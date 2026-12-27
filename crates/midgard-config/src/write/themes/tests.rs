@@ -328,6 +328,62 @@ fn a_link_to_a_folder_of_dotfiles_is_followed() {
     assert!(tmp.path("dots/themes/new.toml").is_file());
 }
 
+/// The links lead to `dots/mine.toml` only when what the system refuses is
+/// ignored. The system opens none of them, so no app shows such a theme.
+#[test]
+fn a_save_through_a_link_that_the_system_cannot_open_changes_nothing() {
+    const THEMES: &str = "home/.config/midgard/themes";
+    for (link, target) in [
+        (MINE, "dots/mine.toml/"),
+        (MINE, "dots/mine.toml/."),
+        (MINE, "dots/mine.toml/../mine.toml"),
+        (MINE, "nope/../dots/mine.toml"),
+        (MINE, "dots/to-file/../mine.toml"),
+        (MINE, "nope/../dots/new.toml"),
+        (THEMES, "nope/../dots"),
+        (THEMES, "dots/mine.toml/.."),
+        (THEMES, "dots/to-file/.."),
+        (THEMES, "dots/mine.toml"),
+    ] {
+        let tmp = Tmp::new();
+        tmp.write("dots/mine.toml", child("mine", "index"));
+        symlink("mine.toml", tmp.path("dots/to-file")).unwrap();
+        let link = tmp.path(link);
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        symlink(tmp.path(target), link).unwrap();
+        assert!(fs::metadata(tmp.path(MINE)).is_err(), "{target}");
+        for edit in [
+            config(&tmp).edit_theme("mine").set("name", "B"),
+            config(&tmp).create_theme("mine", "B", "index"),
+        ] {
+            let error = edit.save();
+            assert!(
+                matches!(&error, Err(ConfigError::Write { path, .. }) if *path == tmp.path(MINE)),
+                "{target}: {error:?}"
+            );
+            assert_eq!(read(&tmp, "dots/mine.toml"), child("mine", "index"));
+            let count = fs::read_dir(tmp.path("dots")).unwrap().count();
+            assert_eq!(count, 2, "{target}");
+            assert!(!tmp.path("nope").exists(), "{target}");
+        }
+    }
+}
+
+#[test]
+fn a_link_to_a_themes_folder_that_is_not_there_yet_is_followed() {
+    for target in ["dots/new", "dots/new/", "dots/sub/../new"] {
+        let tmp = Tmp::new();
+        fs::create_dir_all(tmp.path("dots/sub")).unwrap();
+        fs::create_dir_all(tmp.path("home/.config/midgard")).unwrap();
+        symlink(tmp.path(target), tmp.path("home/.config/midgard/themes")).unwrap();
+        let config = config(&tmp);
+        config.create_theme("mine", "A", "index").save().unwrap();
+        config.edit_theme("mine").set("name", "B").save().unwrap();
+        assert!(tmp.path("dots/new/mine.toml").is_file(), "{target}");
+        assert_eq!(theme(&tmp, "mine").name, "B", "{target}");
+    }
+}
+
 #[test]
 fn links_in_a_circle_are_an_error() {
     let tmp = Tmp::new();
