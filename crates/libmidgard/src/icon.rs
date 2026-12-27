@@ -175,6 +175,8 @@ pub enum Icon {
     House,
     Download,
     Image,
+    /// A picture that cannot be shown.
+    ImageOff,
     Music,
     Film,
     HardDrive,
@@ -350,6 +352,7 @@ impl Icon {
             Icon::House => include_bytes!("../assets/icons/house.svg"),
             Icon::Download => include_bytes!("../assets/icons/download.svg"),
             Icon::Image => include_bytes!("../assets/icons/image.svg"),
+            Icon::ImageOff => include_bytes!("../assets/icons/image-off.svg"),
             Icon::Music => include_bytes!("../assets/icons/music.svg"),
             Icon::Film => include_bytes!("../assets/icons/film.svg"),
             Icon::HardDrive => include_bytes!("../assets/icons/hard-drive.svg"),
@@ -1104,7 +1107,7 @@ mod tests {
 
     /// Every embedded icon, so the tests below can walk the whole asset set
     /// without a second hand-maintained list of bytes.
-    const ALL: [Icon; 125] = [
+    const ALL: [Icon; 126] = [
         Icon::Volume2,
         Icon::Volume1,
         Icon::Volume,
@@ -1138,6 +1141,7 @@ mod tests {
         Icon::House,
         Icon::Download,
         Icon::Image,
+        Icon::ImageOff,
         Icon::Music,
         Icon::Film,
         Icon::HardDrive,

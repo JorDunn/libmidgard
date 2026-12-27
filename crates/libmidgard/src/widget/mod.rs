@@ -52,6 +52,7 @@ mod tab_bar;
 #[cfg(test)]
 mod testing;
 pub mod text;
+mod thumbnail;
 
 pub use agent::{agent_badge, agent_tile};
 pub use color_picker::color_picker;
@@ -64,6 +65,7 @@ pub use settings_row::{settings_group, settings_row, SettingsRow};
 pub use sidebar_list::{sidebar_list, SidebarEntry};
 pub use split_view::split_view;
 pub use tab_bar::{tab_bar, TabSpec};
+pub use thumbnail::{thumbnail, Thumbnail, ThumbnailError, ThumbnailImage};
 
 use std::borrow::Cow;
 

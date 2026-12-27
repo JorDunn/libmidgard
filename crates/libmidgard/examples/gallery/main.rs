@@ -36,6 +36,7 @@ use midgard::marquee::marquee;
 use midgard::style::container::{DashState, ScrimKind, SessionStatus};
 use midgard::widget::{
     Disclosure, DisclosureRow, Dock, Emphasis, PanelSpec, SettingsRow, SidebarEntry, TabSpec,
+    Thumbnail,
 };
 use midgard::{
     avatar, chrome, convert, icon, motion, style, widget, Chrome, ColorExt, Icon, Theme,
@@ -258,7 +259,19 @@ fn reduced_motion_theme() -> Theme {
 fn main() -> iced::Result {
     let start = || {
         let fonts = FontFamilies::installed().map(Message::FontsFound);
-        (Gallery::new(), fonts)
+        let thumbnails = PAINTINGS.iter().enumerate().map(|(i, (_, size, paint))| {
+            let (w, h) = *size;
+            // A fixed scale factor, sharp on most screens.
+            Thumbnail::load(THUMBNAIL, 2.0, move |_| {
+                let places = (0..h).flat_map(|y| (0..w).map(move |x| (x, y)));
+                let share = |at: u32, of: u32| at as f32 / of as f32;
+                let pixels = places.flat_map(|(x, y)| paint(share(x, w), share(y, h)));
+                Some((Size::new(w, h), pixels.collect()))
+            })
+            .map(move |thumbnail| Message::ThumbnailLoaded(i, thumbnail))
+        });
+        let tasks = std::iter::once(fonts).chain(thumbnails);
+        (Gallery::new(), Task::batch(tasks))
     };
     iced::application(start, Gallery::update, Gallery::view)
         .theme(Gallery::theme)
@@ -267,6 +280,43 @@ fn main() -> iced::Result {
         .window_size(Size::new(1360.0, 800.0))
         .subscription(Gallery::subscription)
         .run()
+}
+
+/// The box of the thumbnail specimens.
+const THUMBNAIL: Size = Size::new(160.0, 100.0);
+
+/// The color at a place in a painting, across and down from 0 to 1.
+type Paint = fn(f32, f32) -> [u8; 4];
+
+/// The images of the thumbnail specimens, which stand in for decoded files: a
+/// caption, the size in pixels and the painting.
+const PAINTINGS: [(&str, (u32, u32), Paint); 5] = [
+    ("Fills the box", (1600, 1000), sunset),
+    ("Wide", (1600, 400), sunset),
+    ("Tall", (400, 1000), sunset),
+    ("Small", (48, 48), sunset),
+    ("See-through", (400, 250), discs),
+];
+
+fn sunset(x: f32, y: f32) -> [u8; 4] {
+    let sun = (x - 0.5).powi(2) + (y - 0.5).powi(2) < 0.04;
+    if sun {
+        [250, 220, 120, 255]
+    } else {
+        [(230.0 - 120.0 * y) as u8, (110.0 * x) as u8, 150, 255]
+    }
+}
+
+/// A black and a white disc with nothing round them.
+fn discs(x: f32, y: f32) -> [u8; 4] {
+    let within = |center: f32| (1.6 * (x - center)).powi(2) + (y - 0.5).powi(2) < 0.12;
+    if within(0.27) {
+        [0, 0, 0, 255]
+    } else if within(0.73) {
+        [255; 4]
+    } else {
+        [0; 4]
+    }
 }
 
 /// The pages of the gallery.
@@ -313,6 +363,10 @@ enum Message {
     FontsFound(FontFamilies),
     /// A family of the font picker specimen, by its index.
     FontPicked(usize, String),
+    /// One of the [`PAINTINGS`], by its index.
+    ThumbnailLoaded(usize, Thumbnail),
+    /// Steps the thumbnail that can be pressed to its next state.
+    ThumbnailPressed,
     SliderChanged(f32),
     PickListSelected(&'static str),
     /// The combo box specimen — shares `PICK_LIST_OPTIONS` with
@@ -390,6 +444,10 @@ struct Gallery {
     fonts: Option<FontFamilies>,
     /// The families of the font picker specimen.
     picked_fonts: [String; 3],
+    /// The [`PAINTINGS`].
+    thumbnails: [Thumbnail; 5],
+    /// How often the thumbnail that can be pressed was pressed.
+    thumbnail_presses: usize,
     slider_value: f32,
     pick_list_selected: Option<&'static str>,
     kit_text_input_value: String,
@@ -460,6 +518,8 @@ impl Gallery {
             ],
             fonts: None,
             picked_fonts: ["IBM Plex Sans", "Nowhere Sans", "IBM Plex Mono"].map(String::from),
+            thumbnails: Default::default(),
+            thumbnail_presses: 0,
             slider_value: 40.0,
             pick_list_selected: Some(PICK_LIST_OPTIONS[0]),
             kit_text_input_value: String::new(),
@@ -504,6 +564,8 @@ impl Gallery {
             Message::ColorPicked(index, color) => self.picked[index] = color,
             Message::FontsFound(fonts) => self.fonts = Some(fonts),
             Message::FontPicked(index, family) => self.picked_fonts[index] = family,
+            Message::ThumbnailLoaded(index, thumbnail) => self.thumbnails[index] = thumbnail,
+            Message::ThumbnailPressed => self.thumbnail_presses += 1,
             Message::SliderChanged(value) => self.slider_value = value,
             Message::PickListSelected(selected) => self.pick_list_selected = Some(selected),
             Message::ComboBoxSelected(selected) => self.combo_box_selected = Some(selected),
@@ -798,6 +860,9 @@ impl Gallery {
                 text("Font picker").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.font_picker_specimen(primary)),
                 self.labeled_surface_row(secondary, self.font_picker_specimen(secondary)),
+                text("Thumbnail").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(primary, self.thumbnail_specimen(primary)),
+                self.labeled_surface_row(secondary, self.thumbnail_specimen(secondary)),
                 text("Split view").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.split_view_specimen(primary)),
                 self.labeled_surface_row(secondary, self.split_view_specimen(secondary)),
@@ -2774,6 +2839,39 @@ impl Gallery {
             widget::settings_row(t, s, words, picker)
         });
         widget::settings_group(t, s, "Fonts", rows)
+    }
+
+    /// `widget::thumbnail` (style guide §8): the loading and failed states, also
+    /// in a box that is too small for words, the painted images, and one that
+    /// can be pressed. A press takes it from loading to an image to failed.
+    fn thumbnail_specimen(&self, s: Chrome) -> Element<'_, Message> {
+        let t = &self.theme;
+        let captioned = |label: &'static str, thumbnail| {
+            column![thumbnail, widget::text::label(t, s, label)]
+                .spacing(t.sizes.gap_tight)
+                .align_x(iced::Center)
+                .into()
+        };
+        let show = |label, thumbnail: &Thumbnail, size: Size| {
+            captioned(label, widget::thumbnail(t, s, thumbnail, size, None))
+        };
+        let small = Size::new(t.sizes.hit_target_bar, t.sizes.hit_target_bar);
+        let (loading, failed) = (Thumbnail::Loading, Thumbnail::Failed);
+        let mut specimens = vec![
+            show("Loading", &loading, THUMBNAIL),
+            show("Failed", &failed, THUMBNAIL),
+            show("Loading", &loading, small),
+            show("Failed", &failed, small),
+        ];
+        let paintings = PAINTINGS.iter().zip(&self.thumbnails);
+        specimens.extend(paintings.map(|((label, ..), image)| show(label, image, THUMBNAIL)));
+        let pressed = [&loading, &self.thumbnails[0], &failed][self.thumbnail_presses % 3];
+        let press = Some(Message::ThumbnailPressed);
+        specimens.push(captioned(
+            "Press me",
+            widget::thumbnail(t, s, pressed, THUMBNAIL, press),
+        ));
+        row(specimens).spacing(t.sizes.grid_tile_gap).wrap().into()
     }
 
     /// `widget::split_view` (style guide §8): two file lists, each with its
