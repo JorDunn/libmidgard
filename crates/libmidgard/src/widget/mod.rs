@@ -982,6 +982,8 @@ fn bare_icon_caption(t: &Theme, label: &str) -> String {
 /// surface" means no pill, no fill, ever; the glyph and its label carry the
 /// whole hover signal. These menus live on the shell (style guide §7), so
 /// callers pass [`Chrome::Shell`].
+///
+/// Items at the top edge of a wallpaper need [`top_scrim`] behind them.
 pub fn bare_icon_item<'a, M: Clone + 'a>(
     t: &Theme,
     cx: Chrome,
@@ -1041,6 +1043,25 @@ pub fn bare_icon_item<'a, M: Clone + 'a>(
     } else {
         target.into()
     }
+}
+
+/// The band that keeps [`bare_icon_item`]s readable at the top edge of a
+/// wallpaper: the greeter's power cluster. The lock scrims are set for the
+/// clock, which is large and in `text.primary`; an icon in `text.tertiary`
+/// needs more behind it.
+///
+/// Lay it over the [`style::container::scrim`] and under the content, at the
+/// top of the stack, in every state. It fills the width. Its upper half is
+/// solid and holds one row of items, `sizes.popover_padding` from the screen
+/// edge. The lower half fades out, so the band has no hard edge. The style
+/// is [`style::container::top_scrim`].
+pub fn top_scrim<'a, M: 'a>(t: &Theme, cx: Chrome) -> Element<'a, M> {
+    let item = t.sizes.bare_icon_target + 2.0 * style::container::focus_frame_padding(t);
+    container(Space::new())
+        .width(Fill)
+        .height(2.0 * (t.sizes.popover_padding + item))
+        .style(style::container::top_scrim(t, cx))
+        .into()
 }
 
 // ---------------------------------------------------------------------------
@@ -2388,6 +2409,113 @@ mod tests {
             }
             assert_eq!(pixel(&t, false, middle, 0), GROUND);
             assert_eq!(pixel(&t, false, middle, frame), GROUND);
+        }
+    }
+
+    // -- icons over a wallpaper ---------------------------------------------
+
+    const WALLPAPER: iced::Size = iced::Size::new(800.0, 600.0);
+
+    /// Draws a wallpaper that is `left` on one half and `right` on the
+    /// other, under a lock scrim and, with `band`, under [`top_scrim`].
+    fn draw_wallpaper(
+        t: &Theme,
+        kind: style::container::ScrimKind,
+        (left, right): (iced::Color, iced::Color),
+        band: bool,
+    ) -> Vec<u8> {
+        let half = |color: iced::Color| {
+            container(Space::new())
+                .width(Fill)
+                .height(Fill)
+                .style(move |_| container::Style::from(color))
+        };
+        let mut layers = iced::widget::stack![
+            iced::widget::row![half(left), half(right)],
+            container(Space::new())
+                .width(Fill)
+                .height(Fill)
+                .style(style::container::scrim(t, Chrome::Shell, kind)),
+        ];
+        if band {
+            layers = layers.push(top_scrim(t, Chrome::Shell));
+        }
+        let mut screen: Element<'_, ()> = layers.into();
+        let mut renderer = headless();
+        let (tree, node) = lay_out(&mut screen, &renderer);
+        assert_eq!(node.size(), WALLPAPER);
+        screen.as_widget().draw(
+            &tree,
+            &mut renderer,
+            &iced::Theme::Dark,
+            &renderer::Style {
+                text_color: iced::Color::WHITE,
+            },
+            Layout::new(&node),
+            mouse::Cursor::Unavailable,
+            &iced::Rectangle::with_size(WALLPAPER),
+        );
+        renderer.screenshot(iced::Size::new(800, 600), 1.0, iced::Color::BLACK)
+    }
+
+    fn at(rgba: &[u8], x: usize, y: usize) -> midgard_theme::Color {
+        let i = (y * WALLPAPER.width as usize + x) * 4;
+        midgard_theme::Color::rgb(rgba[i], rgba[i + 1], rgba[i + 2])
+    }
+
+    fn contrast(fg: midgard_theme::Color, bg: midgard_theme::Color) -> f64 {
+        let (a, b) = (fg.over(bg).relative_luminance(), bg.relative_luminance());
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn bare_icons_on_the_top_scrim_clear_three_to_one_on_any_wallpaper() {
+        use iced::Color;
+        use style::container::ScrimKind::{LockAwake, LockRest};
+        for t in themes() {
+            let g = t.ground(Chrome::Shell);
+            let first = t.sizes.popover_padding as usize;
+            let item = t.sizes.bare_icon_target + 2.0 * style::container::focus_frame_padding(&t);
+            let last = first + item as usize - 1;
+            for kind in [LockRest, LockAwake] {
+                for wallpaper in [
+                    (Color::WHITE, Color::WHITE),
+                    (Color::BLACK, Color::BLACK),
+                    (Color::WHITE, Color::BLACK),
+                ] {
+                    let drawn = draw_wallpaper(&t, kind, wallpaper, true);
+                    for (x, y) in [(200, first), (200, last), (600, first), (600, last)] {
+                        let under = at(&drawn, x, y);
+                        for (role, tint) in [
+                            ("text.tertiary", g.text.tertiary),
+                            ("interaction.accent_text", g.interaction.accent_text),
+                        ] {
+                            let ratio = contrast(tint, under);
+                            assert!(
+                                ratio >= 3.0,
+                                "{role} is {ratio:.2}:1 on {under:?}, {kind:?}, {wallpaper:?}, \
+                                 at {x},{y}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_top_scrim_changes_nothing_below_its_band() {
+        use style::container::ScrimKind::{LockAwake, LockRest};
+        let wallpaper = (iced::Color::WHITE, iced::Color::BLACK);
+        for t in themes() {
+            let item = t.sizes.bare_icon_target + 2.0 * style::container::focus_frame_padding(&t);
+            let end = 2 * (t.sizes.popover_padding + item) as usize;
+            for kind in [LockRest, LockAwake] {
+                let with = draw_wallpaper(&t, kind, wallpaper, true);
+                let without = draw_wallpaper(&t, kind, wallpaper, false);
+                let below = end * WALLPAPER.width as usize * 4;
+                assert!(with[below..] == without[below..], "{kind:?}");
+            }
         }
     }
 }

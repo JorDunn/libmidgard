@@ -586,6 +586,29 @@ pub fn scrim(t: &Theme, cx: Chrome, kind: ScrimKind) -> impl Fn(&iced::Theme) ->
     }
 }
 
+/// The band behind bare icons at the top edge of a wallpaper, laid over
+/// [`ScrimKind::LockRest`] or [`ScrimKind::LockAwake`]: `scrim.boot` from the
+/// top to the middle, then a fade to nothing at the bottom.
+///
+/// `scrim.boot` is the lightest scrim role that gives `text.tertiary` 3:1
+/// over both, on any wallpaper, in the built-in themes.
+/// [`crate::widget::top_scrim`] gives the band its height.
+pub fn top_scrim(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
+    let g = t.ground(cx);
+    let text = g.text.primary.into_iced();
+    let solid = g.scrim.boot;
+    let fade = iced::gradient::Linear::new(iced::Degrees(180.0))
+        .add_stop(0.0, solid.into_iced())
+        .add_stop(0.5, solid.into_iced())
+        .add_stop(1.0, solid.with_alpha(0).into_iced());
+    move |_| Style {
+        text_color: Some(text),
+        background: Some(Background::Gradient(iced::Gradient::Linear(fade))),
+        border: super::border_none(0.0),
+        ..Style::default()
+    }
+}
+
 /// A disc: [`tile`]'s recess at `radius.avatar` — the avatar-initials disc
 /// on the lock screen and greeter. Size it square with `sizes.avatar_lock`.
 pub fn disc(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
