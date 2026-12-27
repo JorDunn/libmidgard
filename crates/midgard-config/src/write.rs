@@ -164,10 +164,12 @@ impl Edit<'_> {
     /// through a symbolic link. A save is refused when the user's file leads to
     /// a system file or into a system settings folder (`midgard` in each folder
     /// of `$XDG_CONFIG_DIRS`), through any link on the way, and when a file in
-    /// such a folder is a link to the user's file. A system folder with the
-    /// same path as the user's own does not count. A link to any other place,
-    /// such as a folder of dotfiles, works, in place of the file or of the
-    /// whole folder.
+    /// such a folder is a link to the user's file. In a system folder that can
+    /// be entered but not listed, only the file of the same name is found. A
+    /// system folder with the same path as the user's own does not count. A
+    /// link to any other place, such as a folder of dotfiles, works, in place
+    /// of the file or of the whole folder. A save that changes nothing returns
+    /// `Ok` also through a link to a system file, because it writes nothing.
     ///
     /// # Errors
     ///
@@ -261,7 +263,8 @@ impl Config {
     /// is a system folder too. It is still the user's own.
     fn settings_target(&self, user: &Path) -> io::Result<PathBuf> {
         let system = self.files.iter().skip(1).filter_map(|file| file.parent());
-        replace::resolve_outside(user, user.parent(), system, |folder| {
+        let name = user.file_name();
+        replace::resolve_outside(user, user.parent(), system, name, |folder| {
             format!(
                 "it shares a file with the system folder {}, where settings are not changed",
                 folder.display()

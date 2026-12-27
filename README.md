@@ -152,7 +152,8 @@ login_screen_path = "~/Pictures/lake.png"
 
 - `path` is the desktop image. It is unset by default. It must be absolute or start with
   `~/`; `~` is your home folder. A relative path is an error that names the key.
-- An app draws its usual plain background when `path` is unset or the image cannot be read.
+- On the desktop, an app draws its usual plain background when `path` is unset or the image
+  cannot be read.
 - `use_on_login_screen` says whether the login screen uses the same image as `path`. It
   is off by default, because turning it on lets a copy of the image leave your home
   folder.
@@ -162,6 +163,8 @@ login_screen_path = "~/Pictures/lake.png"
 - The login screen gets `login_screen_path` when it is set, whatever
   `use_on_login_screen` says. When it is unset, the login screen gets `path` if
   `use_on_login_screen` is on. Otherwise it draws its plain background.
+  A `login_screen_path` that cannot be read also gives the plain background of the login
+  screen, not the image in `path`.
   `Wallpaper::login_screen_image` gives this answer, so that every app follows one rule.
 - The greeter does not read `[wallpaper]`, none of its keys.
 
@@ -245,7 +248,8 @@ fn save() -> Result<(), ConfigError> {
   lost for that user. Later changes to the system file no longer reach the user;
   `copied_from` lets the app say so. A system file is never written.
 - The new file replaces the old one in one step. If `config.toml` is a symbolic link, its
-  target is updated and the link stays.
+  target is updated and the link stays. The exception is a system file: a save that would
+  change one through a link, such as a link into `/etc/xdg/midgard`, is refused.
 - Saves of several apps wait for each other, so none is lost. A text editor does not wait:
   if it has the file open, it can still overwrite a save.
 - A save waits for the disk, so keep it off the UI thread.

@@ -41,7 +41,7 @@
 //!
 //! The fault is below iced. cosmic-text 0.15 turns the height of a page into
 //! moves of one line each, and an editor with no limit has an infinite page,
-//! which makes billions of moves.
+//! which makes about 100 million moves.
 //!
 //! ```no_run
 //! use iced::widget::text_editor::{self, TextEditor};
@@ -67,8 +67,8 @@ use crate::convert::ColorExt;
 /// A multi-line text editor at rest — [`crate::style::text_input::rest`]'s
 /// look at `radius.inset`. See the module docs.
 ///
-/// Give the editor a `height` or a `max_height`: without one, Page Down can
-/// freeze the app.
+/// Give the editor a fixed `height` or a `max_height`: without one, Page Down
+/// can freeze the app.
 pub fn rest(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + Clone {
     let g = t.ground(cx);
     let radius = t.geometry.radius.inset;
@@ -157,8 +157,9 @@ mod tests {
         let short_lines = "line\n".repeat(40);
         let long_line = "word ".repeat(40);
 
-        for text in [short_lines, long_line] {
-            for fixed in [true, false] {
+        for (lines, text) in [("short lines", short_lines), ("a long line", long_line)] {
+            for (fixed, limit) in [(true, "height"), (false, "max_height")] {
+                let case = format!("{limit}, {lines}");
                 let mut content = Content::<iced::Renderer>::with_text(&text);
                 let editor = text_editor(&content).on_action(|_| ());
                 let editor = if fixed {
@@ -177,9 +178,9 @@ mod tests {
                 drop(element);
 
                 let start = content.cursor().position;
-                press_within_deadline(&mut content, Motion::PageDown);
+                press_within_deadline(&mut content, Motion::PageDown, &case);
                 assert_ne!(content.cursor().position, start, "Page Down moves");
-                press_within_deadline(&mut content, Motion::PageUp);
+                press_within_deadline(&mut content, Motion::PageUp, &case);
                 assert_eq!(content.cursor().position, start, "Page Up moves back");
             }
         }
@@ -189,13 +190,16 @@ mod tests {
     /// time. A page that freezes cannot be interrupted, and it holds the lock
     /// on the font system, so a plain failure would leave the other tests
     /// waiting for it.
-    fn press_within_deadline(content: &mut Content<iced::Renderer>, motion: Motion) {
+    fn press_within_deadline(content: &mut Content<iced::Renderer>, motion: Motion, case: &str) {
+        // The thread of a test has its name.
+        let test = std::thread::current().name().unwrap_or("?").to_string();
+        let message = format!("{test}: {motion:?} did not return in time ({case})");
         let (done, waiting) = mpsc::channel::<()>();
         let watchdog = std::thread::spawn(move || {
             if waiting.recv_timeout(PAGE_DEADLINE) == Err(mpsc::RecvTimeoutError::Timeout) {
                 // Written to the stream itself: the test harness would hold
                 // back an `eprintln!` until the test ends, which it will not.
-                let _ = writeln!(std::io::stderr(), "a page did not return in time");
+                let _ = writeln!(std::io::stderr(), "{message}");
                 std::process::abort();
             }
         });

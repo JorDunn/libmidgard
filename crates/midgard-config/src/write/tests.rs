@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::{symlink, MetadataExt as _, PermissionsExt as _};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use midgard_theme::paths::Env;
@@ -634,6 +635,77 @@ fn a_save_never_changes_a_system_file_through_a_link() {
             for (link, _) in links {
                 assert!(tmp.path(link).is_symlink(), "{case}");
             }
+        }
+    }
+}
+
+/// A folder that can be entered but not listed, until this is dropped.
+struct Unlisted(PathBuf);
+
+impl Unlisted {
+    /// `None` if the user can list it all the same, as root can.
+    fn new(path: PathBuf) -> Option<Unlisted> {
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o111)).unwrap();
+        let folder = Unlisted(path);
+        fs::read_dir(&folder.0).is_err().then_some(folder)
+    }
+}
+
+impl Drop for Unlisted {
+    fn drop(&mut self) {
+        let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+    }
+}
+
+/// The apps open a settings file by its name, so they also read one in a folder
+/// that cannot be listed.
+#[test]
+fn a_system_link_in_a_folder_that_cannot_be_listed_is_found() {
+    for (name, text) in SETTINGS {
+        let user: &str = &format!("home/.config/midgard/{name}");
+        let system: &str = &format!("etc/midgard/{name}");
+        let dots: &str = &format!("dots/{name}");
+        for (case, file, links) in [
+            ("the system file leads here", user, &[(system, user)][..]),
+            (
+                "to where the system file leads",
+                dots,
+                &[(user, dots), (system, dots)],
+            ),
+        ] {
+            let tmp = Tmp::new();
+            tmp.write(file, text);
+            link(&tmp, links);
+            let Some(_unlisted) = Unlisted::new(tmp.path("etc/midgard")) else {
+                eprintln!("skipped: this user can list every folder");
+                return;
+            };
+            check_kept(&tmp, &config(&tmp), name, "etc/midgard", file, case);
+        }
+    }
+}
+
+/// Nothing is written, so there is nothing to refuse.
+#[test]
+fn a_save_that_changes_nothing_is_no_error_through_a_link_to_a_system_file() {
+    let says_it = [
+        ("config.toml", "[panel]\nheight = 50\n"),
+        (
+            "theme.toml",
+            "schema = 2\ntheme = \"classic\"\nmode = \"dark\"\nreduce_motion = \"auto\"\n",
+        ),
+    ];
+    for (name, text) in says_it {
+        let user: &str = &format!("home/.config/midgard/{name}");
+        let system: &str = &format!("etc/midgard/{name}");
+        for (file, link_at) in [(system, user), (user, system)] {
+            let tmp = Tmp::new();
+            tmp.write(file, text);
+            link(&tmp, &[(link_at, file)]);
+            let saved = change(&config(&tmp), name);
+            assert!(saved.is_ok(), "{link_at}: {saved:?}");
+            assert_eq!(read(&tmp, file), text, "{link_at}");
+            assert!(tmp.path(link_at).is_symlink(), "{link_at}");
         }
     }
 }

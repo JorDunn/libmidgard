@@ -22,11 +22,12 @@ use serde::Deserialize;
 /// [`ConfigError`](crate::ConfigError), while a running `Config::watch` keeps
 /// the last good settings and reports the error.
 ///
-/// This crate does not open an image. An app draws its usual plain
-/// background when `path` is `None` or the image cannot be read. The image
-/// for the login screen comes from
-/// [`login_screen_image`](Wallpaper::login_screen_image). The greeter does
-/// not read this table.
+/// This crate does not open an image. On the desktop, an app draws its usual
+/// plain background when `path` is `None` or the image cannot be read. The
+/// image for the login screen comes from
+/// [`login_screen_image`](Wallpaper::login_screen_image). If that image
+/// cannot be read, the login screen draws its own plain background, not the
+/// image in `path`. The greeter does not read this table.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 #[non_exhaustive]

@@ -127,12 +127,14 @@ fn the_login_screen_path_is_saved_like_any_other_key() {
             .edit("wallpaper")
             .set("login_screen_path", "/login.png");
         if let Some(path) = desktop {
-            edit = edit.set("path", path);
+            // The switch too, so that one save covers all three keys.
+            edit = edit.set("path", path).set("use_on_login_screen", true);
         }
         edit.save().unwrap();
         let loaded = config.load::<Wallpaper>("wallpaper");
         assert!(loaded.error.is_none(), "{:?}", loaded.error);
         assert_eq!(loaded.settings.path.as_deref(), desktop.map(Path::new));
+        assert_eq!(loaded.settings.use_on_login_screen, desktop.is_some());
         assert_eq!(
             loaded.settings.login_screen_image(),
             Some(Path::new("/login.png"))
