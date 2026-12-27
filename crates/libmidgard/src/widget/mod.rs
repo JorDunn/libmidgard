@@ -40,6 +40,7 @@
 
 mod agent;
 mod banner;
+mod clearable;
 mod color_picker;
 mod disclosure_row;
 mod focus;
@@ -51,7 +52,7 @@ mod sidebar_list;
 mod split_view;
 mod tab_bar;
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 pub mod text;
 mod thumbnail;
 
@@ -61,6 +62,7 @@ pub use banner::{banner, Banner};
 pub use color_picker::color_picker;
 pub(crate) use disclosure_row::build as disclosure_row_with;
 pub use disclosure_row::{disclosure_row, Disclosure, DisclosureRow};
+pub(crate) use focus::button_stop;
 pub use focus::{focus_stop, keep_focus_in_view};
 pub use font_picker::font_picker;
 pub use panel::{panel, Dock, PanelSpec};
@@ -1256,12 +1258,16 @@ where
 ///
 /// **The clear button captures its own press.** It sits above the input in
 /// the stack, and `stack` offers events top-down and stops at the first
-/// widget that captures one; a pressed `button` captures, so the click never
-/// reaches the input underneath (and the input does not report hover or take
-/// focus while the pointer is on the clear button). `on_clear` fires; the
-/// consumer should empty `value` and, to keep typing, return
-/// `iced::widget::operation::focus(id)` as a `Task`. That is what `id` is
-/// for: it is set on the inner `text_input`.
+/// widget that captures one, so the click never reaches the input underneath.
+/// The button sends `on_clear`, and **the focus goes to the field**, with the
+/// pointer, a finger and the keyboard. The app only empties `value`.
+///
+/// **Keyboard.** While the clear button shows, it is a stop for the Tab key
+/// after the field, and Enter or Space presses it. It shows the ring of
+/// `interaction.focus` inside the field. A key held down clears once, and
+/// types nothing into the field. iced leaves the Tab key to the app: answer
+/// it with `iced::widget::operation::focus_next()`, and Shift+Tab with
+/// `focus_previous()`.
 ///
 /// `id` is `iced::widget::Id` — iced 0.14 has no `text_input::Id`. `on_input`
 /// carries a `'a` bound because the widget stores it.
@@ -1364,6 +1370,13 @@ fn search_field_inner<'a, M: Clone + 'a>(
     // The clear button is a circle inset by the ring so its hover fill
     // never paints over the focus ring.
     let clear_size = height - 2.0 * ring;
+    // Its own focus ring needs space round it where the theme draws rings
+    // outside, and that space must be in the field. It must also leave the
+    // button as large as its glyph, however far out the theme wants the ring.
+    let spare = ((height - icon_size) / 2.0).max(0.0);
+    let reserved = style::container::focus_frame_padding(t).min(spare);
+    let inset = (ring - reserved).max(0.0).min(spare - reserved);
+    let button_size = height - 2.0 * (inset + reserved);
     let clear = on_clear.filter(|_| enabled && !value.is_empty());
     let right = if clear.is_some() {
         ring + clear_size + t.sizes.pill_gap
@@ -1384,7 +1397,7 @@ fn search_field_inner<'a, M: Clone + 'a>(
         .width(Fill)
         .style(style::text_input::search(t, cx));
     if let Some(on_input) = on_input {
-        input = input.on_input(on_input);
+        input = input.on_input(move |value| Some(on_input(value)));
     }
     if let Some(id) = id {
         input = input.id(id);
@@ -1403,22 +1416,24 @@ fn search_field_inner<'a, M: Clone + 'a>(
         .align_y(Center);
 
     let mut layers = stack![input, glyph_layer].height(height);
-    if let Some(on_clear) = clear {
-        let button_padding = (clear_size - icon_size) / 2.0;
-        let clear_button = button(centered(icon(t, Icon::X, icon_size, tint)))
-            .height(Fill)
-            .padding([0.0, button_padding])
+    if clear.is_some() {
+        // In the layers, `None` is the press of the clear button.
+        let glyph = centered(icon(t, Icon::X, icon_size, tint)).width(Fill);
+        let clear_button = button(glyph.align_x(Center))
+            .width(button_size)
+            .height(button_size)
+            .padding(0)
             .style(style::button::bare(t, cx))
-            .on_press(on_clear);
+            .on_press(None);
         layers = layers.push(
-            container(clear_button)
-                .padding(ring)
+            container(button_stop(t, cx, clear_button, None, reserved, 0.0))
+                .padding(inset)
                 .width(Fill)
                 .height(Fill)
                 .align_x(iced::alignment::Horizontal::Right),
         );
     }
-    layers.into()
+    clearable::clearable(layers, clear)
 }
 
 // ---------------------------------------------------------------------------

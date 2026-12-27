@@ -917,11 +917,108 @@ fn the_picture_shows_the_color_that_it_chooses() {
         let shot = page.draw();
         for (x, y) in [(0.3, 0.3), (0.7, 0.4), (0.5, 0.8)] {
             let point = at(shade, x, y);
-            let seen = shot.at(Point::new(point.x.floor(), point.y.floor()));
-            page.click(point);
+            let pixel = Point::new(point.x.floor(), point.y.floor());
+            let seen = shot.at(pixel);
+            page.click(pixel + Vector::new(0.5, 0.5));
             let Color { r, g, b, .. } = page.colors[0];
             for (seen, chosen) in seen.into_iter().zip([r, g, b]) {
-                assert!(seen.abs_diff(chosen) <= 4, "{} {seen} {chosen}", t.name);
+                assert!(seen.abs_diff(chosen) <= 2, "{} {seen} {chosen}", t.name);
+            }
+        }
+    }
+}
+
+/// The area alone, `side` wide, with its picture `pad` in from the corner.
+/// The mark is at the lower left, away from where the tests look.
+fn area(t: &Theme, side: f32, pad: f32) -> (App<Act>, Hsv) {
+    let hsv = Hsv {
+        h: 0.6,
+        s: 0.1,
+        v: 0.1,
+    };
+    let track = Track {
+        part: Part::Shade,
+        look: Look::new(t, Chrome::Window),
+        hsv,
+        alpha: 255,
+        pad,
+    };
+    let room = side + 2.0 * pad;
+    (App::new(Size::new(room, room), track), hsv)
+}
+
+/// The color that the area of `side` chooses at a place in its picture.
+fn chosen(hsv: Hsv, side: f32, x: f32, y: f32) -> [u8; 3] {
+    let share = |at: f32| ((at - 8.0) / (side - 16.0)).clamp(0.0, 1.0);
+    let color = Hsv {
+        s: share(x),
+        v: 1.0 - share(y),
+        ..hsv
+    };
+    let Color { r, g, b, .. } = color.color(255);
+    [r, g, b]
+}
+
+fn most_apart(seen: [u8; 4], want: [u8; 3]) -> u8 {
+    (0..3).map(|i| seen[i].abs_diff(want[i])).max().unwrap_or(0)
+}
+
+/// A GPU eases between the stops of a gradient and the software renderer does
+/// not, so a picture here proves nothing about a gradient. Solid cells are the
+/// same in every renderer: the pixels of each cell are equal, across and down.
+#[test]
+fn the_area_is_solid_cells_that_change_evenly() {
+    let side = 202.0;
+    let (mut app, hsv) = area(&Theme::default(), side, 0.0);
+    let shot = app.draw(iced::Color::WHITE, None);
+    // Clear of the round corners and of the mark.
+    // Even, so that `x` and `x + 1` are in one cell.
+    for x in [60.0, 120.0, 180.0] {
+        let mut before: Option<[u8; 4]> = None;
+        for cell in 8..93u8 {
+            let y = f32::from(cell) * 2.0;
+            let seen = shot.at(Point::new(x, y));
+            assert_eq!(shot.at(Point::new(x, y + 1.0)), seen, "{x} {y}");
+            assert_eq!(shot.at(Point::new(x + 1.0, y)), seen, "{x} {y}");
+            let want = chosen(hsv, side, x + 0.5, y + 1.0);
+            assert!(most_apart(seen, want) <= 2, "{x} {y}: {seen:?} {want:?}");
+            if let Some(before) = before {
+                for i in 0..3 {
+                    let fall = i16::from(before[i]) - i16::from(seen[i]);
+                    assert!((0..=3).contains(&fall), "{x} {y}: {fall}");
+                }
+            }
+            before = Some(seen);
+        }
+    }
+}
+
+/// A cell that ends between two pixels must not let the ground through.
+#[test]
+fn the_area_has_no_gaps_at_a_fractional_scale() {
+    for (t, _) in every_theme_and_chrome() {
+        for (side, pad) in [(202.0, 0.0), (202.0, 4.3), (90.0, 4.0)] {
+            let (mut app, hsv) = area(&t, side, pad);
+            for scale in [1.0, 1.25, 1.5, 1.75] {
+                let shot = app.draw_scaled(scale, iced::Color::BLACK, None);
+                // Clear of the outline, the round corners and the mark.
+                let pixels = |at: f32| ((pad + at) * scale).ceil() as u16;
+                for py in pixels(20.0)..pixels(side - 30.0) {
+                    for px in pixels(40.0)..pixels(side - 20.0) {
+                        let (px, py) = (f32::from(px), f32::from(py));
+                        let seen = shot.at(Point::new(px, py));
+                        let x = (px + 0.5) / scale - pad;
+                        let y = (py + 0.5) / scale - pad;
+                        let want = chosen(hsv, side, x, y);
+                        let apart = most_apart(seen, want);
+                        let most = if side > 100.0 { 3 } else { 4 };
+                        assert!(
+                            apart <= most,
+                            "{} {side} {scale} at {px} {py}: {seen:?} {want:?}",
+                            t.name
+                        );
+                    }
+                }
             }
         }
     }

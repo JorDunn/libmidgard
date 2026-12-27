@@ -4,7 +4,7 @@
 //! logic can run against any set of values. [`Env::from_process`] reads the
 //! real environment; the free functions here use it.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 /// The reserved ids of the built-in themes.
@@ -78,15 +78,37 @@ impl Env {
         })
     }
 
+    /// The data folders called `name` (such as `pages`), in search order:
+    /// `$XDG_DATA_HOME/midgard/<name>`, default `~/.local/share`, then
+    /// `<dir>/midgard/<name>` for each `$XDG_DATA_DIRS` entry, default
+    /// `/usr/local/share` and `/usr/share`.
+    ///
+    /// Empty variables and entries count as unset. Relative and repeated
+    /// entries are kept. With no `$XDG_DATA_HOME` and no `HOME`, only the
+    /// system folders are listed. `name` must be one plain folder name; any
+    /// other (empty, `.`, `..`, or with a `/`) gives an empty list.
+    ///
+    /// This only builds paths: the folders may not exist.
+    pub fn data_search_dirs(&self, name: &str) -> Vec<PathBuf> {
+        // `file_name` drops separators and has no answer for `..`, so only a
+        // plain name comes back unchanged.
+        if Path::new(name).file_name() != Some(OsStr::new(name)) {
+            return Vec::new();
+        }
+        let mut dirs = Vec::new();
+        dirs.extend(self.data_dir().map(|d| d.join(name)));
+        let data_dirs = split_dirs(&self.xdg_data_dirs, "/usr/local/share:/usr/share");
+        dirs.extend(data_dirs.map(|d| d.join("midgard").join(name)));
+        dirs
+    }
+
     /// The directories theme files are searched in, first match wins:
-    /// `<config>/themes`, `$XDG_DATA_HOME/midgard/themes`, then
-    /// `<dir>/midgard/themes` for each `$XDG_DATA_DIRS` entry.
+    /// `<config>/themes`, then the `themes` data folders (see
+    /// [`Env::data_search_dirs`]).
     pub fn theme_dirs(&self) -> Vec<PathBuf> {
         let mut dirs = Vec::new();
         dirs.extend(self.config_dir().map(|d| d.join("themes")));
-        dirs.extend(self.data_dir().map(|d| d.join("themes")));
-        let data_dirs = split_dirs(&self.xdg_data_dirs, "/usr/local/share:/usr/share");
-        dirs.extend(data_dirs.map(|d| d.join("midgard/themes")));
+        dirs.extend(self.data_search_dirs("themes"));
         dirs
     }
 
@@ -113,6 +135,12 @@ fn split_dirs(value: &Option<OsString>, default: &str) -> impl Iterator<Item = P
 /// The Midgard config directory for this process (see [`Env::config_dir`]).
 pub fn config_dir() -> Option<PathBuf> {
     Env::from_process().config_dir()
+}
+
+/// The data folders called `name` for this process, in search order (see
+/// [`Env::data_search_dirs`]).
+pub fn data_search_dirs(name: &str) -> Vec<PathBuf> {
+    Env::from_process().data_search_dirs(name)
 }
 
 /// The Midgard state directory for this process, where apps keep their
@@ -213,6 +241,52 @@ mod tests {
         let none = Env::default();
         assert_eq!(none.expand_home(Path::new("~/a")), None);
         assert_eq!(none.expand_home(Path::new("/a")), Some("/a".into()));
+    }
+
+    fn paths(list: &[&str]) -> Vec<PathBuf> {
+        list.iter().map(PathBuf::from).collect()
+    }
+
+    #[test]
+    fn data_search_dirs_put_the_user_folder_first_then_the_defaults() {
+        let want = paths(&[
+            "/h/.local/share/midgard/pages",
+            "/usr/local/share/midgard/pages",
+            "/usr/share/midgard/pages",
+        ]);
+        assert_eq!(env(&[("HOME", "/h")]).data_search_dirs("pages"), want);
+        let empty = env(&[("HOME", "/h"), ("XDG_DATA_HOME", ""), ("XDG_DATA_DIRS", "")]);
+        assert_eq!(empty.data_search_dirs("pages"), want);
+    }
+
+    #[test]
+    fn data_search_dirs_keep_the_xdg_data_dirs_order() {
+        let e = env(&[("XDG_DATA_HOME", "/d"), ("XDG_DATA_DIRS", "/b::rel:/a:/b")]);
+        // As theme_dirs: empty entries go, relative and repeated ones stay.
+        let want = paths(&[
+            "/d/midgard/plugins",
+            "/b/midgard/plugins",
+            "rel/midgard/plugins",
+            "/a/midgard/plugins",
+            "/b/midgard/plugins",
+        ]);
+        assert_eq!(e.data_search_dirs("plugins"), want);
+    }
+
+    #[test]
+    fn data_search_dirs_without_a_home_hold_the_system_folders() {
+        assert_eq!(
+            Env::default().data_search_dirs("pages"),
+            paths(&["/usr/local/share/midgard/pages", "/usr/share/midgard/pages"])
+        );
+    }
+
+    #[test]
+    fn data_search_dirs_are_empty_for_a_name_that_is_not_one_folder() {
+        let e = env(&[("HOME", "/h")]);
+        for name in ["", ".", "..", "/pages", "a/b", "pages/", "../pages", "a/."] {
+            assert_eq!(e.data_search_dirs(name), paths(&[]), "{name:?}");
+        }
     }
 
     #[test]

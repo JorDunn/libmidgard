@@ -11,7 +11,7 @@ use iced::{touch, window, Element, Event, Point, Rectangle, Size, Vector};
 use midgard_theme::Theme;
 
 /// `t` with iced's embedded face, so widths do not depend on the machine.
-pub(super) fn embedded_face(t: &Theme) -> Theme {
+pub(crate) fn embedded_face(t: &Theme) -> Theme {
     let mut t = t.clone();
     t.typography.families.ui = "Fira Sans".to_owned();
     t.typography.families.display = "Fira Sans".to_owned();
@@ -20,7 +20,7 @@ pub(super) fn embedded_face(t: &Theme) -> Theme {
 
 type Over<'a, M> = overlay::Nested<'a, M, iced::Theme, iced::Renderer>;
 
-pub(super) struct App<M: 'static> {
+pub(crate) struct App<M: 'static> {
     pub element: Element<'static, M>,
     pub tree: Tree,
     pub node: layout::Node,
@@ -262,6 +262,12 @@ impl<M> App<M> {
     }
 
     pub fn draw(&mut self, ground: iced::Color, at: Option<Point>) -> Shot {
+        self.draw_scaled(1.0, ground, at)
+    }
+
+    /// The picture in a window with this scale factor. [`Shot::at`] then takes
+    /// pixels, not points.
+    pub fn draw_scaled(&mut self, scale: f32, ground: iced::Color, at: Option<Point>) -> Shot {
         let now = std::time::Instant::now();
         self.send(Event::Window(window::Event::RedrawRequested(now)), at);
         // Drop what the last picture drew.
@@ -288,16 +294,17 @@ impl<M> App<M> {
                 at.map_or(mouse::Cursor::Unavailable, mouse::Cursor::Available),
             );
         });
-        let size = Size::new(self.room.width as u32, self.room.height as u32);
+        let pixels = |length: f32| (length * scale).round() as u32;
+        let size = Size::new(pixels(self.room.width), pixels(self.room.height));
         Shot {
             width: size.width as usize,
-            pixels: self.renderer.screenshot(size, 1.0, ground),
+            pixels: self.renderer.screenshot(size, scale, ground),
         }
     }
 }
 
 /// A picture, four bytes a pixel.
-pub(super) struct Shot {
+pub(crate) struct Shot {
     pub width: usize,
     pub pixels: Vec<u8>,
 }
@@ -311,7 +318,7 @@ impl Shot {
 
 /// What a page holds, in layout order. The bounds do not count scrolling.
 #[derive(Debug, Clone, Default)]
-pub(super) struct Seen {
+pub(crate) struct Seen {
     pub stops: Vec<Rectangle>,
     pub texts: Vec<(String, Rectangle)>,
     /// The bounds of each scrolling part, and how far it is scrolled.

@@ -168,3 +168,21 @@ fn a_system_file_is_never_written() {
     assert_eq!(read(&tmp, SYSTEM), "theme = \"classic\"\n");
     assert!(!tmp.path("home").exists());
 }
+
+#[test]
+fn a_system_file_with_only_some_keys_is_copied_and_completed() {
+    let tmp = Tmp::new();
+    let system = "theme = \"classic\"\n";
+    tmp.write(SYSTEM, system);
+    let same = Selection {
+        theme: "classic".into(),
+        ..Selection::default()
+    };
+    let saved = config(&tmp).save_selection(&same).unwrap();
+    assert_eq!(saved.copied_from, Some(tmp.path(SYSTEM)));
+    assert_eq!(
+        read(&tmp, USER),
+        "theme = \"classic\"\nmode = \"auto\"\nreduce_motion = \"auto\"\n"
+    );
+    assert_eq!(read(&tmp, SYSTEM), system);
+}

@@ -42,9 +42,9 @@ use crate::style;
 /// before the picker opened, and `on_change` gets that color if it changed: the
 /// picker remembers it, so an app has nothing to restore. That holds also after
 /// the app itself has shown another color in the meantime: the picker cannot
-/// tell such a change from an app that adjusts the colors it gets. Both put the focus
-/// back on the button. Enter does nothing while the hex text is wrong. A press
-/// outside, a press on the button, and the Tab key past either end of the
+/// tell such a change from an app that adjusts the colors it gets. Both put the
+/// focus back on the button. Enter does nothing while the hex text is wrong. A
+/// press outside, a press on the button, and the Tab key past either end of the
 /// picker also close it and keep the color. So does the button when it goes out
 /// of view, because the page scrolls or the window becomes smaller: the color
 /// is then the last one that `on_change` got, and the focus is nowhere.
@@ -53,6 +53,10 @@ use crate::style;
 /// on the area. The button, the area, the two strips and the field are stops in
 /// iced's focus order, in the place of the button on the page. Do not wrap the
 /// picker in a [`focus_stop`]. The Tab key is up to the app, as there.
+///
+/// A page that scrolls needs [`keep_focus_in_view`]. Without it, Enter on a
+/// focused button that is already out of view opens a picker that is never
+/// drawn and closes at the next event, so the focus is lost. No color changes.
 ///
 /// | Key | Area | Strips |
 /// |---|---|---|
@@ -234,7 +238,7 @@ impl Choice for Shades {
         }
     }
 
-    fn key(&mut self, key: Named, repeat: bool) -> Option<Answer<Color>> {
+    fn key(&mut self, key: Named, repeat: bool, _focus: Option<usize>) -> Option<Answer<Color>> {
         match key {
             Named::Escape => {
                 let (color, hsv) = self.before;

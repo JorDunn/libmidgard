@@ -103,6 +103,16 @@ theme at that moment, usually the one the app already has. `live` also turns on 
 feature, so iced's default executor is the Tokio one. An app that sets its own executor
 has to use a Tokio one.
 
+## Data folders
+
+Files that other packages add, such as the settings app's page files and plugins, live in
+shared data folders. `midgard::theme::paths::data_search_dirs("pages")` lists them in
+search order: `~/.local/share/midgard/pages` (or under `$XDG_DATA_HOME`), then
+`midgard/pages` in each folder of `$XDG_DATA_DIRS`, by default `/usr/local/share` and
+`/usr/share`. It only builds paths, so a folder may not exist. The name is one folder
+name; anything else gives an empty list. Tests call the same method on a
+`paths::Env` of their own.
+
 ## Shared settings
 
 All Midgard apps read one settings file, `~/.config/midgard/config.toml`. Each app has its
@@ -130,7 +140,7 @@ The theme stays in its own file, `theme.toml`.
 
 ### Wallpaper
 
-One table is shared: every app reads `[wallpaper]` in the same way, into
+The `[wallpaper]` table is shared: every app reads it in the same way, into
 `midgard_config::Wallpaper`.
 
 ```toml
@@ -295,6 +305,79 @@ fn my_theme() -> Result<(), ConfigError> {
   save loads and checks the theme, waits for the disk and makes the running apps restyle.
 - The rest works as for settings: other keys and comments stay, and the file is replaced in
   one step.
+
+### niri settings
+
+Four shared tables hold the settings of the niri compositor that Midgard can change. The
+settings app saves them, and the session app writes them to two files that your niri
+config includes: the monitors to `midgard-outputs.kdl`, and the rest to `midgard.kdl`.
+The types are in `midgard_config::niri`.
+
+```toml
+[input.keyboard]
+repeat-delay = 300
+repeat-rate = 40
+numlock = true
+xkb.layout = "us,de"
+
+[input.touchpad]
+tap = true
+accel-speed = 0.2
+
+[displays."Dell Inc. U2720Q 1234"]
+mode = "3840x2160@59.997"
+scale = 1.5
+position = { x = 1707, y = 0 }
+
+[layout]
+gaps = 12
+preset-column-widths = [{ proportion = 0.5 }, { fixed = 1280 }]
+
+[key-bindings]
+"Mod+Q" = { action = "close-window" }
+"Mod+T" = { action = "spawn", args = ["alacritty", "--hold"] }
+```
+
+Keys and values have the names that niri 26.04 gives them, and
+[niri's documentation](https://niri-wm.github.io/niri/) explains them.
+
+| Table | Key | Value |
+|---|---|---|
+| `[input.keyboard]` | `repeat-delay` | Milliseconds, 0 to 65535 |
+| | `repeat-rate` | Repeats per second, 0 to 255. 0 turns repeating off |
+| | `numlock` | `true` or `false` |
+| `[input.keyboard.xkb]` | `layout`, `variant`, `options` | A text, with commas between several |
+| `[input.touchpad]` | `tap`, `dwt` (off while typing) | `true` or `false` |
+| `[input.touchpad]` and `[input.mouse]` | `natural-scroll` | `true` or `false` |
+| | `accel-speed` | -1 to 1 |
+| | `accel-profile` | `"adaptive"` or `"flat"` |
+| | `scroll-method` | `"no-scroll"`, `"two-finger"`, `"edge"` or `"on-button-down"` |
+| `[displays."<monitor>"]` | `off` | `true` or `false` |
+| | `mode` | `"<width>x<height>"` or `"<width>x<height>@<hertz>"`, as the monitor reports it |
+| | `scale` | 0 to 10 |
+| | `position` | `{ x = <number>, y = <number> }`, both whole and in logical pixels |
+| | `transform` | `"normal"`, `"90"`, `"180"`, `"270"`, `"flipped"`, `"flipped-90"`, `"flipped-180"` or `"flipped-270"` |
+| `[layout]` | `gaps` | Logical pixels, 0 to 65535 |
+| | `center-focused-column` | `"never"`, `"always"` or `"on-overflow"` |
+| | `preset-column-widths` | A list of `{ proportion = <number> }` (above 0, up to 10000) and `{ fixed = <pixels> }` (1 to 100000). An empty list gives niri's own widths |
+| | `default-column-width` | One such width, or `"window"` to let the window decide |
+| `[key-bindings]` | The keys, such as `"Mod+Shift+Slash"` | `{ action = "<niri action>", args = [...] }`. `args` can be left out for an action without arguments |
+
+- **Unset.** No key is set by default, and Midgard writes nothing for an unset key, so your
+  own niri config applies. niri takes some blocks whole, though. Once you set one key for a
+  monitor, in `[input.keyboard.xkb]`, in `[input.touchpad]` or in `[input.mouse]`, your own
+  block for it no longer counts, and the keys that you did not set get niri's defaults.
+- **A wrong value** is left out, with a warning that names the key, such as
+  `input.keyboard.repeat-rate`. All other values stay in force.
+- **Monitors** are named as in niri: by connector (`eDP-1`), or by make, model and serial.
+  Upper and lower case are the same. If two entries name one monitor, the one with make,
+  model and serial wins.
+- **Key bindings.** A binding replaces your own one for the same keys, but your
+  `Super+Q` wins over `Mod+Q` here. Remove an entry to get your own binding back: niri has
+  no way to turn one off from an included file. The options that niri has for a binding or
+  an action, such as `repeat` or `show-pointer`, cannot be set here.
+- Key names are not checked against the list of all keys, so `Mod+Foo` gives no warning.
+  niri then refuses the whole file that holds it.
 
 ## Saved state
 

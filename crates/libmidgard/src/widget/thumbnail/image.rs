@@ -137,26 +137,34 @@ fn fit(size: Size<u32>, within: Size<u32>) -> Size<u32> {
     }
 }
 
-/// Makes each new pixel the average of all the old ones that it covers. Colors
-/// count by their alpha, or a see-through pixel would tint the ones beside it.
+/// Makes each new pixel the average of the old ones that it covers, and each of
+/// those counts by how much of it is covered. Colors count by their alpha too,
+/// or a see-through pixel would tint the ones beside it.
 fn scale_down(from: Size<u32>, pixels: &[u8], to: Size<u32>) -> Vec<u8> {
+    // Along one side, measured in parts so small that an old pixel is `to` of
+    // them and a new one `from`. So every length is a whole number.
     let covered = |at: u32, from: u32, to: u32| {
-        let (at, from, to) = (at as usize, from as usize, to as usize);
-        at * from / to..((at + 1) * from).div_ceil(to)
+        let (at, from, to) = (u64::from(at), u64::from(from), u64::from(to));
+        let (start, end) = (at * from, (at + 1) * from);
+        (start / to..end.div_ceil(to)).map(move |old| {
+            (
+                old as usize,
+                ((old + 1) * to).min(end) - (old * to).max(start),
+            )
+        })
     };
     let row = from.width as usize * 4;
+    // The weights of one new pixel add up to this.
+    let whole = u64::from(from.width) * u64::from(from.height);
     let mut out = Vec::with_capacity(to.width as usize * to.height as usize * 4);
     for y in 0..to.height {
-        let rows = covered(y, from.height, to.height);
         for x in 0..to.width {
-            let columns = covered(x, from.width, to.width);
-            let count = (rows.len() * columns.len()) as u64;
             let mut color = [0_u64; 3];
             let mut alpha = 0_u64;
-            for y in rows.clone() {
-                let line = &pixels[y * row + columns.start * 4..y * row + columns.end * 4];
-                for pixel in line.as_chunks::<4>().0 {
-                    let a = u64::from(pixel[3]);
+            for (old_y, high) in covered(y, from.height, to.height) {
+                for (old_x, wide) in covered(x, from.width, to.width) {
+                    let pixel = &pixels[old_y * row + old_x * 4..][..4];
+                    let a = u64::from(pixel[3]) * wide * high;
                     alpha += a;
                     for (sum, channel) in color.iter_mut().zip(pixel) {
                         *sum += u64::from(*channel) * a;
@@ -165,7 +173,7 @@ fn scale_down(from: Size<u32>, pixels: &[u8], to: Size<u32>) -> Vec<u8> {
             }
             let average = |sum: u64, count: u64| ((sum + count / 2) / count.max(1)) as u8;
             out.extend(color.map(|sum| average(sum, alpha)));
-            out.push(average(alpha, count));
+            out.push(average(alpha, whole));
         }
     }
     out

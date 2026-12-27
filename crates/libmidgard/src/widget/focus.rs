@@ -90,6 +90,34 @@ pub(super) fn focus_stop_at<'a, M: 'a>(
         min_height: t.sizes.hit_target_bar,
         gap: t.sizes.gap_tight,
         ring: style::focus_border(t, cx, radius + reserved),
+        takes_press: true,
+    })
+}
+
+/// A [`focus_stop`] for a `button` that has a fixed place, such as the close
+/// button of a window header. Enter or Space sends `on_press`. The target is
+/// the button and `reserved` space for the ring on each side, at least
+/// `min_height` tall, with no other space round it. A press with the pointer
+/// takes the focus from the button and does not give it: the ring of a press
+/// that was let go elsewhere would let the next Enter press it.
+pub(crate) fn button_stop<'a, M: Clone + 'a>(
+    t: &Theme,
+    cx: Chrome,
+    button: impl Into<Element<'a, M>>,
+    on_press: M,
+    reserved: f32,
+    min_height: f32,
+) -> Element<'a, M> {
+    Element::new(Stop {
+        control: button.into(),
+        on_key: Box::new(move |key| {
+            matches!(key, Named::Enter | Named::Space).then(|| on_press.clone())
+        }),
+        reserved,
+        min_height,
+        gap: 0.0,
+        ring: style::focus_border(t, cx, t.geometry.radius.control + reserved),
+        takes_press: false,
     })
 }
 
@@ -104,6 +132,8 @@ struct Stop<'a, M> {
     /// The space at each end of a control that is lower than the target.
     gap: f32,
     ring: Border,
+    /// A press on the control moves the focus to it.
+    takes_press: bool,
 }
 
 #[derive(Default)]
@@ -254,7 +284,7 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Stop<'_, M> {
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
             | Event::Touch(touch::Event::FingerPressed { .. }) => {
-                let pressed = cursor.is_over(layout.bounds());
+                let pressed = self.takes_press && cursor.is_over(layout.bounds());
                 if focus.0 != pressed {
                     focus.0 = pressed;
                     shell.request_redraw();
@@ -362,7 +392,12 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Stop<'_, M> {
 ///
 /// It works for every widget that takes part in iced's focus order. The Tab
 /// key is up to the app: see [`focus_stop`]. As there, no control in the page
-/// gets a key because the pointer is over it.
+/// gets a key because the pointer is over it, so **a slider without
+/// [`focus_stop`] answers no key in here**.
+///
+/// For that, the page sees no pointer while it handles a keyboard event. An
+/// iced `mouse_area` in the page under the pointer therefore sends `on_exit`
+/// for a key, also one that nothing uses, and `on_enter` at the next event.
 ///
 /// ```no_run
 /// use iced::widget::{column, scrollable};

@@ -80,7 +80,7 @@ impl Change {
     }
 }
 
-/// What [`Edit::save`] did.
+/// What [`Edit::save`] or [`Config::save_selection`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Saved {

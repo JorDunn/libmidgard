@@ -5,11 +5,12 @@ use iced::advanced::widget::{tree, Tree};
 use iced::advanced::{layout, mouse, Layout};
 use iced::keyboard::key::{Code, Physical};
 use iced::keyboard::{self, Key, Modifiers};
-use iced::widget::{column, text_input};
+use iced::widget::{column, scrollable, text_input};
 use iced::{touch, Event, Point, Rectangle, Size, Vector};
 use Named::{ArrowDown, ArrowUp, Backspace, Enter, Escape, PageDown, PageUp};
 
 use crate::style::every_theme_and_chrome;
+use crate::widget::keep_focus_in_view;
 use crate::widget::picker::State;
 use crate::widget::testing::{embedded_face, App, Shot};
 
@@ -163,6 +164,7 @@ impl Page {
         let names: &[&str] = match total {
             3 => &["before", "button", "after"],
             4 => &["before", "button", "search", "after"],
+            5 => &["before", "button", "search", "clear", "after"],
             _ => panic!("{total} stops"),
         };
         focused.map_or("nowhere", |i| names[i])
@@ -399,6 +401,47 @@ fn tab_goes_past_the_search_field_and_closes() {
     let mut page = Page::new("Inter", Some(few())).open();
     page.app.shift_tab();
     assert_eq!(page.focus(), "button");
+}
+
+#[test]
+fn the_clear_button_clears_from_the_keyboard_and_chooses_no_font() {
+    for key in [Enter, Named::Space] {
+        let mut page = Page::new("Inter", Some(few())).open();
+        page.write("noto");
+        page.app.tab();
+        assert_eq!(page.focus(), "clear");
+        page.key(key);
+        assert_eq!(page.said, [""; 0], "{key:?}");
+        assert!(page.is_open());
+        assert_eq!(page.search().query, "");
+        assert_eq!(page.focus(), "search");
+        page.write("fira");
+        assert_eq!(page.search().query, "fira");
+    }
+}
+
+#[test]
+fn a_click_on_the_clear_button_keeps_the_list_and_the_search_field() {
+    let mut page = Page::new("Inter", Some(few())).open();
+    page.write("noto");
+    // Its stop, which the popover reports in the place of the button: find
+    // it from the field.
+    let [field, _] = page.parts();
+    let at = Point::new(field.x + field.width - 19.0, field.center_y());
+    page.click(at);
+    assert!(page.is_open());
+    assert_eq!(page.search().query, "");
+    assert_eq!(page.focus(), "search");
+}
+
+#[test]
+fn tab_past_the_clear_button_closes() {
+    let mut page = Page::new("Inter", Some(few())).open();
+    page.write("noto");
+    page.app.tab();
+    page.app.tab();
+    assert_eq!(page.focus(), "after");
+    assert!(!page.is_open());
 }
 
 #[test]
@@ -819,4 +862,50 @@ fn the_focus_and_the_highlight_show_in_every_theme() {
         assert!(marked(chosen.y, rest), "{label}");
         assert!(!marked(other.y, selection), "{label}");
     }
+}
+
+/// Turns the wheel beside the popover, until the button is at `top`.
+fn scroll_button_to(app: &mut App<Msg>, top: f32) {
+    let (stop, offset) = {
+        let seen = app.seen();
+        (seen.stops[0], seen.scrolls[0].1)
+    };
+    let at = Point::new(app.room.width - 20.0, 150.0);
+    app.wheel(at, top - (stop.y - offset));
+    app.draw(iced::Color::WHITE, None);
+    app.redraw();
+}
+
+#[test]
+fn a_page_that_scrolls_under_the_open_picker_changes_the_side_or_closes_it() {
+    let t = embedded_face(&Theme::default());
+    let picker = font_picker(&t, Chrome::Window, "Inter", Some(&few()), Msg::Font);
+    let page = scrollable(column![
+        Space::new().height(900),
+        picker,
+        Space::new().height(900),
+    ])
+    .width(Fill)
+    .height(Fill);
+    let mut app = App::new(Size::new(640.0, 640.0), keep_focus_in_view(page));
+    app.tab();
+    scroll_button_to(&mut app, 100.0);
+    app.press(Enter);
+    app.draw(iced::Color::WHITE, None);
+    let over = |app: &mut App<Msg>| {
+        let state = state(&mut app.tree).expect("a picker");
+        let node = state.open.as_ref().expect("open").node.clone();
+        let popover = node.expect("a layout").bounds();
+        let offset = app.seen().scrolls[0].1;
+        popover.y < app.seen().stops[0].y - offset
+    };
+    assert!(!over(&mut app), "under");
+    for (top, above) in [(540.0, true), (100.0, false)] {
+        scroll_button_to(&mut app, top);
+        assert!(app.has_overlay(), "{top}");
+        assert_eq!(over(&mut app), above, "{top}");
+    }
+    scroll_button_to(&mut app, -200.0);
+    app.press(ArrowDown);
+    assert!(!app.has_overlay());
 }

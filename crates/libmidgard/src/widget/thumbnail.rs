@@ -52,7 +52,12 @@ impl Thumbnail {
     /// then scaled down here. Give it
     /// [`ThumbnailImage::MAX_DECODED_BYTES`] as its limit. Pixels that are
     /// wrong, an image over that limit and a `decode` that panics all give
-    /// `Failed`.
+    /// `Failed`. An app that wants to tell an image over the limit from one that
+    /// cannot be read calls [`ThumbnailImage::new`] itself and reads the
+    /// [`ThumbnailError`].
+    ///
+    /// There is no time limit. A `decode` that never returns leaves the
+    /// thumbnail on [`Loading`](Self::Loading) and keeps its thread.
     ///
     /// Show [`Loading`](Self::Loading) until the answer comes. When the user can
     /// choose another image in the meantime, put the path in the message, as
@@ -125,7 +130,8 @@ async fn decoded(
 /// [zoom step](midgard_theme::Sizes::zoom_step). Decode the image for the box
 /// and the scale factor of the window, with [`Thumbnail::load`] or
 /// [`ThumbnailImage::pixels_for`]. One that was decoded for a smaller box stays
-/// at that size in a larger box.
+/// at that size in a larger box. A side that is negative, infinite or
+/// not a number counts as zero.
 ///
 /// **Corners** are `radius.tile`. The GPU renderer (`wgpu`) also rounds an image
 /// that reaches the corners of the box. The software renderer (`tiny-skia`)
@@ -167,8 +173,16 @@ pub fn thumbnail<'a, M: Clone + 'a>(
     on_press: Option<M>,
 ) -> Element<'a, M> {
     let Size { width, height } = size.into();
-    // This also takes care of a side that is not a number.
-    let size = Size::new(width.max(0.0), height.max(0.0));
+    // A side that is negative, infinite or not a number counts as zero. The
+    // software renderer panics on an infinite box.
+    let side = |length: f32| {
+        if length.is_finite() {
+            length.max(0.0)
+        } else {
+            0.0
+        }
+    };
+    let size = Size::new(side(width), side(height));
     let picture = picture(t, cx, thumbnail, size);
     let Some(message) = on_press else {
         return picture;
