@@ -1166,6 +1166,34 @@ or first brings it back when the wheel or a low window has put it out of view. E
 Names are in the type of the theme, not each in its own font: a font of symbols would not
 be readable, and each preview would have to load a font.
 
+#### Thumbnail
+
+An image in a box of a given size (`widget::thumbnail`), such as a file's preview or the
+chosen wallpaper. The app decodes the image, off the thread that draws, for the box and the
+scale factor of the window.
+
+| Part | Recipe |
+|---|---|
+| Box | `surface.sunken` at `radius.tile`. The same size in every state |
+| Image | All of it, in its own proportions, in the middle. A larger one is made smaller; a smaller one is not enlarged |
+| See-through image | Over a checker of `fill.strong` on the box, in squares of `pill_gap` or larger, with none in the corners of the box |
+| Loading | An `Image` icon over the words "Loading…" |
+| Cannot be read | An `ImageOff` icon over the words "Can't read image" |
+
+The icons are `icon_menu` and the words `Secondary` type, both in `text.secondary` and
+`gap_tight` apart. The words wrap. A box with a side shorter than the smallest `grid_tile`
+of the [zoom steps](#zoom-steps) has the icon only; the two differ in shape. Nothing moves
+while the image loads.
+
+A tile in a file grid takes the `grid_tile` of its zoom step. A large preview has no size
+token yet.
+
+A thumbnail that can be pressed is a stop for the Tab key in every state, and Enter or Space
+presses it. It has a frame of `gap_tight` round the box: `fill.subtle` on hover and
+`fill.default` on press, because the image covers the box. The [ring](#focus) is outside the
+frame, or inside it, as the theme says, and never touches the image. A thumbnail that cannot
+be pressed takes no focus. There is no selected look.
+
 #### Segmented controls, sliders and progress
 
 A segmented control is a `fill.track` track; the chosen segment is `selection` and the

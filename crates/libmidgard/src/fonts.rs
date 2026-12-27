@@ -153,7 +153,8 @@ impl<S: Into<String>> FromIterator<S> for FontFamilies {
     }
 }
 
-fn read_on_a_thread<T: Send + 'static>(
+/// Runs `read` on a thread of its own. The receiver gets nothing if it panics.
+pub(crate) fn read_on_a_thread<T: Send + 'static>(
     read: impl FnOnce() -> T + Send + 'static,
 ) -> oneshot::Receiver<T> {
     let (sender, receiver) = oneshot::channel();
