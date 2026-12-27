@@ -574,11 +574,25 @@ mapping checks (every mode names existing grounds and a terminal), required-role
 checks, then the accessibility rules in section 4.4 for every ground in use.
 
 - **Errors refuse a theme.** A schema or parse error (a bad value, a missing required
-  role, an unresolved reference, a mode that names a missing ground, a type size or
-  line height that is not a finite number above 0, a type size above 200 px, `schema`
-  too new) is refused: the loader returns the error, the app keeps its current theme (or
-  Index, at start-up), and the error is reported through the live channel (section
-  5.4).
+  role, an unresolved reference, a mode that names a missing ground, a number outside
+  the ranges below, `schema` too new) is refused: the loader returns the error, the app
+  keeps its current theme (or Index, at start-up), and the error is reported through the
+  live channel (section 5.4).
+- **Numbers that would crash an app, or use all its memory, are out of range:**
+
+  | Value | Accepted |
+  |---|---|
+  | type `size` | a finite number above 0, at most 200 |
+  | `type.metrics.line_height` | a finite number above 0 |
+  | `geometry.radius.*` | a finite number of 0 or more (no upper limit: a renderer cuts a radius to half of the widget) |
+  | `geometry.stroke.*` except `icon` | -1000 to 1000 |
+  | shadow `y` | -1000 to 1000 |
+  | shadow `blur` | -200 to 200 |
+  | transition `travel` | -1000 to 1000 |
+  | transition `scale` | -10 to 10 |
+  | scrim alphas | 0 to 1 |
+
+  `stroke.icon` is not checked: the library clamps it where it draws the icon.
 - **Contrast rules never refuse a theme.** The rules A1 to A14 (section 4.4) are
   advisory. A failure is a warning that names the rule and the measured contrast, and
   the theme loads. Contrast is the theme author's call (decided 2026-12-19). This

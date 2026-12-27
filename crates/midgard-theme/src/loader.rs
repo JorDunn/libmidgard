@@ -215,6 +215,32 @@ mod tests {
     }
 
     #[test]
+    fn an_unusable_radius_in_a_theme_file_falls_back_to_index() {
+        for value in ["-1", "nan", "inf", "-inf"] {
+            let tmp = Tmp::new("radius");
+            tmp.write(
+                "config/themes/broken.toml",
+                &(child("broken", "Broken") + &format!("[geometry.radius]\navatar = {value}\n")),
+            );
+            let loaded = load_with(
+                &Catalog::discover_in(&env(&tmp)),
+                &sel("broken"),
+                &SystemAppearance::default(),
+            );
+            assert_eq!(loaded.theme.id, "index", "{value}");
+            assert!(
+                matches!(
+                    loaded.error,
+                    Some(ThemeError::InvalidValue { ref path, .. })
+                        if path == "geometry.radius.avatar"
+                ),
+                "{value}: {:?}",
+                loaded.error
+            );
+        }
+    }
+
+    #[test]
     fn reserved_ids_on_disk_are_ignored_with_a_warning() {
         let tmp = Tmp::new("reserved");
         tmp.write("config/themes/index.toml", &child("index", "Fake"));

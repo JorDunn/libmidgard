@@ -1,6 +1,7 @@
 //! A resolved ground: every color role filled, derived roles computed
 //! (spec sections 3.1 and 3.4).
 
+use super::{within_limit, MAX_LENGTH, MAX_SHADOW_BLUR};
 use crate::schema;
 use crate::{Color, GradientStop, ScrimGradient, ThemeError};
 
@@ -226,7 +227,18 @@ impl Reader<'_> {
         })?;
         let shadow = match self.req(level.shadow, &format!("{path}.shadow"))? {
             schema::Shadow::None => None,
-            schema::Shadow::Drop { color, y, blur } => Some(Shadow { color, y, blur }),
+            schema::Shadow::Drop { color, y, blur } => {
+                let limited = |value, limit, part: &str| {
+                    within_limit(value, limit, || {
+                        format!("{}.{path}.shadow.{part}", self.prefix)
+                    })
+                };
+                Some(Shadow {
+                    color,
+                    y: limited(y, MAX_LENGTH, "y")?,
+                    blur: limited(blur, MAX_SHADOW_BLUR, "blur")?,
+                })
+            }
         };
         Ok(ElevationLevel {
             shadow,

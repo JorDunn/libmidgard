@@ -633,4 +633,69 @@ mod tests {
             assert!(lit > 1000, "{}: {lit} px lit", t.id);
         }
     }
+
+    /// The largest and smallest numbers that theme resolution lets through
+    /// (issue #238) draw with the software renderer, which panics on a
+    /// length it cannot use.
+    #[test]
+    fn the_extreme_accepted_geometry_draws() {
+        use iced::advanced::renderer::Headless;
+        use iced::advanced::{layout, renderer, widget::Tree, Layout};
+        use iced::widget::{column, container, text};
+        use iced::{mouse, Pixels, Rectangle, Size};
+
+        use crate::{style, widget, Chrome};
+
+        const SIDE: u32 = 200;
+        for (stroke, y, blur) in [(1000.0, 1000.0, 200.0), (-1000.0, -1000.0, -200.0)] {
+            let mut t = Theme::classic(Mode::Dark);
+            t.geometry.radius.control = f32::MAX;
+            t.geometry.radius.card = f32::MAX;
+            t.geometry.stroke.hairline = stroke;
+            t.geometry.stroke.ring = stroke;
+            t.geometry.stroke.ring_offset = stroke;
+            t.geometry.stroke.control_border = stroke;
+            let mut shadow = t.shell.elevation.popover.shadow.expect("Classic casts one");
+            (shadow.y, shadow.blur) = (y, blur);
+            t.shell.elevation.popover.shadow = Some(shadow);
+
+            let cx = Chrome::Shell;
+            let mut element: iced::Element<'_, ()> = column![
+                container(text("card")).style(style::container::card(&t, cx)),
+                container(text("popover")).style(style::container::popover(&t, cx)),
+                iced::widget::button("b").style(style::button::rest(&t, cx)),
+                widget::hairline(&t, cx),
+                widget::focus_frame(&t, cx, true, text("focus")),
+            ]
+            .into();
+            let mut renderer =
+                iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
+                    iced::Font::DEFAULT,
+                    Pixels(16.0),
+                    Some("tiny-skia"),
+                ))
+                .expect("the software renderer needs no display");
+            let room = Size::new(SIDE as f32, SIDE as f32);
+            let mut tree = Tree::new(&element);
+            let node = element.as_widget_mut().layout(
+                &mut tree,
+                &renderer,
+                &layout::Limits::new(Size::ZERO, room),
+            );
+            iced::advanced::Renderer::reset(&mut renderer, Rectangle::with_size(room));
+            element.as_widget().draw(
+                &tree,
+                &mut renderer,
+                &iced::Theme::Dark,
+                &renderer::Style {
+                    text_color: iced::Color::WHITE,
+                },
+                Layout::new(&node),
+                mouse::Cursor::Unavailable,
+                &Rectangle::with_size(room),
+            );
+            let rgba = renderer.screenshot(Size::new(SIDE, SIDE), 1.0, iced::Color::BLACK);
+            assert_eq!(rgba.len(), (SIDE * SIDE * 4) as usize);
+        }
+    }
 }

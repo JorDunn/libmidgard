@@ -69,11 +69,20 @@ impl Theme {
     /// Resolve a loaded theme file for one mode.
     ///
     /// Refuses the theme with [`ThemeError::MissingKey`] when a required
-    /// value is absent and with [`ThemeError::InvalidValue`] when a scrim
-    /// alpha is outside 0 to 1, a text size or the line height is not a
-    /// finite number above 0, or a text size is above [`MAX_TEXT_SIZE`].
-    /// Contrast is not checked here: the advisory
-    /// rules run separately and never refuse a theme.
+    /// value is absent and with [`ThemeError::InvalidValue`] when a number
+    /// would crash an app or make it use all its memory:
+    ///
+    /// - a scrim alpha outside 0 to 1;
+    /// - a text size or the line height that is not a finite number above 0,
+    ///   or a text size above [`MAX_TEXT_SIZE`];
+    /// - a radius that is not a finite number of 0 or more;
+    /// - a stroke (`icon` apart), a shadow `y` or a `travel` outside -1000
+    ///   to 1000;
+    /// - a shadow `blur` outside -200 to 200;
+    /// - a `scale` outside -10 to 10.
+    ///
+    /// Contrast is not checked here: the advisory rules run separately and
+    /// never refuse a theme.
     pub fn resolve(file: &ThemeFile, opts: ResolveOptions) -> Result<Theme, ThemeError> {
         let map = file.modes.get(opts.mode);
         // `ThemeFile` loading already checked that every mode names an
@@ -186,6 +195,32 @@ fn usable(value: Option<f32>, path: impl Fn() -> String) -> Result<f32, ThemeErr
         Err(ThemeError::InvalidValue {
             path: path(),
             reason: format!("{value} is not a finite number above 0"),
+        })
+    }
+}
+
+/// The largest stroke, shadow offset or travel, in logical px, in either
+/// direction. A renderer panics on a length that is not finite, and sums of
+/// huge lengths are not finite.
+const MAX_LENGTH: f32 = 1000.0;
+
+/// The largest shadow blur, in either direction. The software renderer makes
+/// a picture of the shadow as large as the widget plus twice the blur, so a
+/// large one can use all the memory of an app.
+const MAX_SHADOW_BLUR: f32 = 200.0;
+
+/// The largest start scale, in either direction. Text drawn at a huge scale
+/// panics the text engine.
+const MAX_SCALE: f32 = 10.0;
+
+/// A number from `-limit` to `limit`; `nan` and the infinities are outside.
+fn within_limit(value: f32, limit: f32, path: impl FnOnce() -> String) -> Result<f32, ThemeError> {
+    if value.abs() <= limit {
+        Ok(value)
+    } else {
+        Err(ThemeError::InvalidValue {
+            path: path(),
+            reason: format!("{value} is not a number from -{limit} to {limit}"),
         })
     }
 }
@@ -452,8 +487,23 @@ pub struct Stroke {
 }
 
 fn resolve_geometry(g: &schema::Geometry) -> Result<Geometry, ThemeError> {
-    let radius = |v: Option<f32>, key: &str| required(v, || format!("geometry.radius.{key}"));
-    let stroke = |v: Option<f32>, key: &str| required(v, || format!("geometry.stroke.{key}"));
+    // No largest radius: a renderer cuts one to half of the widget.
+    let radius = |v: Option<f32>, key: &str| {
+        let path = || format!("geometry.radius.{key}");
+        let value = required(v, path)?;
+        if value.is_finite() && value >= 0.0 {
+            Ok(value)
+        } else {
+            Err(ThemeError::InvalidValue {
+                path: path(),
+                reason: format!("{value} is not a finite number of 0 or more"),
+            })
+        }
+    };
+    let stroke = |v: Option<f32>, key: &str| {
+        let path = || format!("geometry.stroke.{key}");
+        within_limit(required(v, path)?, MAX_LENGTH, path)
+    };
     let (r, s) = (&g.radius, &g.stroke);
     Ok(Geometry {
         radius: Radius {
@@ -479,7 +529,8 @@ fn resolve_geometry(g: &schema::Geometry) -> Result<Geometry, ThemeError> {
             window_border: stroke(s.window_border, "window_border")?,
             control_border: stroke(s.control_border, "control_border")?,
             checkbox_border: stroke(s.checkbox_border, "checkbox_border")?,
-            icon: stroke(s.icon, "icon")?,
+            // Not a length in px, and the library clamps it where it draws.
+            icon: required(s.icon, || "geometry.stroke.icon".into())?,
         },
     })
 }
@@ -492,8 +543,14 @@ fn resolve_motion(m: &schema::Motion, reduce: bool) -> Result<Motion, ThemeError
             let t = required(t, || format!("motion.{key}"))?;
             let duration = required(t.duration, || format!("motion.{key}.duration"))?;
             let easing: Easing = required(t.easing, || format!("motion.{key}.easing"))?;
-            let travel = t.travel.unwrap_or(0.0);
-            let scale = t.scale.unwrap_or(1.0);
+            // Checked before reduced motion drops them, so that the setting
+            // does not decide whether a theme loads.
+            let travel = within_limit(t.travel.unwrap_or(0.0), MAX_LENGTH, || {
+                format!("motion.{key}.travel")
+            })?;
+            let scale = within_limit(t.scale.unwrap_or(1.0), MAX_SCALE, || {
+                format!("motion.{key}.scale")
+            })?;
             Ok(if reduce {
                 Transition {
                     duration: 0,
