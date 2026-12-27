@@ -1,8 +1,9 @@
-//! Saving values to `config.toml`.
+//! Saving values to `config.toml`, and the selection to `theme.toml`.
 //!
-//! This file knows the settings file. The two modules below do not, so that
-//! other files of Midgard can be saved in the same way: [`text`] changes one
-//! key in a TOML text, and [`replace`] puts a new text in a file's place.
+//! This file and [`selection`] know the files. The two other modules do not,
+//! so that more files of Midgard can be saved in the same way: [`text`]
+//! changes one key in a TOML text, and [`replace`] puts a new text in a
+//! file's place.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -15,6 +16,7 @@ use crate::config::tables;
 use crate::{Config, ConfigError};
 
 mod replace;
+mod selection;
 mod text;
 
 /// Changes to one table of `config.toml`; made by [`Config::edit`]. Nothing
@@ -146,39 +148,11 @@ impl Edit<'_> {
     ///   it belongs to the user of this process, and hard links to the old file
     ///   and its extended attributes are not carried over.
     pub fn save(self) -> Result<Saved, ConfigError> {
-        let user = self.config.user_file().ok_or(ConfigError::NoUserFile)?;
-        // First without the lock: a mistake, or changes that make no
-        // difference, must not leave an empty folder behind.
-        if self.apply(user)?.text.is_none() {
-            return Ok(Saved { copied_from: None });
-        }
-        let write_error = |source: io::Error| ConfigError::Write {
-            path: user.to_path_buf(),
-            source: Arc::new(source),
-        };
-        let place = replace::Place::lock(user).map_err(write_error)?;
-        // Again: another save may have changed the file since.
-        let edited = self.apply(user)?;
-        let Some(text) = edited.text else {
-            return Ok(Saved { copied_from: None });
-        };
-        place.replace(text.as_bytes()).map_err(write_error)?;
-        Ok(Saved {
-            copied_from: edited.copied_from,
-        })
+        self.config.rewrite(|path, old| self.apply(path, old))
     }
 
-    /// Read the file that is in force and make the changes in its text.
-    fn apply(&self, user: &Path) -> Result<Edited, ConfigError> {
-        let (path, bytes) = match self.config.open()? {
-            Some(mut file) => {
-                let bytes = file.content()?;
-                (file.path, bytes)
-            }
-            None => (user.to_path_buf(), Vec::new()),
-        };
-        // The same check, with the same message, as when the file is loaded.
-        let (old, _) = tables(&path, &bytes)?;
+    /// Make the changes in `old`, which is the text of the file at `path`.
+    fn apply(&self, path: &Path, old: &str) -> Result<String, ConfigError> {
         let mut new = old.to_string();
         for change in &self.changes {
             new = self
@@ -186,16 +160,13 @@ impl Edit<'_> {
                 .map_err(|message| ConfigError::Change {
                     // Not the user's file while there is none: the mistake
                     // is in the file that the text comes from.
-                    path: path.clone(),
+                    path: path.to_path_buf(),
                     table: self.table.clone(),
                     key: change.key.clone(),
                     message,
                 })?;
         }
-        Ok(Edited {
-            text: (new != old).then_some(new),
-            copied_from: (path != user).then_some(path),
-        })
+        Ok(new)
     }
 
     fn change(&self, text: &str, change: &Change) -> Result<String, String> {
@@ -206,6 +177,59 @@ impl Edit<'_> {
             Some(value) => text::set(text, &names, value.as_ref().map_err(String::clone)?),
             None => text::remove(text, &names),
         }
+    }
+}
+
+impl Config {
+    /// Change the file that is in force with `change`, and put the result in
+    /// the user's file, as [`Edit::save`] documents it. `change` gets the path
+    /// and the text of that file, and may run twice.
+    fn rewrite(
+        &self,
+        change: impl Fn(&Path, &str) -> Result<String, ConfigError>,
+    ) -> Result<Saved, ConfigError> {
+        let user = self.user_file().ok_or(ConfigError::NoUserFile)?;
+        // First without the lock: a mistake, or changes that make no
+        // difference, must not leave an empty folder behind.
+        if self.changed(user, &change)?.text.is_none() {
+            return Ok(Saved { copied_from: None });
+        }
+        let write_error = |source: io::Error| ConfigError::Write {
+            path: user.to_path_buf(),
+            source: Arc::new(source),
+        };
+        let place = replace::Place::lock(user).map_err(write_error)?;
+        // Again: another save may have changed the file since.
+        let edited = self.changed(user, &change)?;
+        let Some(text) = edited.text else {
+            return Ok(Saved { copied_from: None });
+        };
+        place.replace(text.as_bytes()).map_err(write_error)?;
+        Ok(Saved {
+            copied_from: edited.copied_from,
+        })
+    }
+
+    /// Read the file that is in force and change its text.
+    fn changed(
+        &self,
+        user: &Path,
+        change: impl Fn(&Path, &str) -> Result<String, ConfigError>,
+    ) -> Result<Edited, ConfigError> {
+        let (path, bytes) = match self.open()? {
+            Some(mut file) => {
+                let bytes = file.content()?;
+                (file.path, bytes)
+            }
+            None => (user.to_path_buf(), Vec::new()),
+        };
+        // The same check, with the same message, as when the file is loaded.
+        let (old, _) = tables(&path, &bytes)?;
+        let new = change(&path, old)?;
+        Ok(Edited {
+            text: (new != old).then_some(new),
+            copied_from: (path != user).then_some(path),
+        })
     }
 }
 

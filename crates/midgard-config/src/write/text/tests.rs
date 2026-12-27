@@ -64,6 +64,25 @@ fn a_new_key_after_a_last_line_without_an_end() {
 }
 
 #[test]
+fn a_new_key_at_the_top_of_the_file_stays_above_the_tables() {
+    let mode = ["mode"];
+    let new = "\"dark\"";
+    for (before, after) in [
+        ("", "mode = \"dark\"\n"),
+        ("# mine", "# mine\nmode = \"dark\"\n"),
+        ("a = 1\n\n[x]\n", "a = 1\nmode = \"dark\"\n\n[x]\n"),
+        ("[x]\na = 1\n", "mode = \"dark\"\n\n[x]\na = 1\n"),
+        (
+            "# mine\n\n# about x\n[[x]]\n",
+            "# mine\n\nmode = \"dark\"\n\n# about x\n[[x]]\n",
+        ),
+        ("\u{feff}[x]\r\n", "\u{feff}mode = \"dark\"\r\n\r\n[x]\r\n"),
+    ] {
+        check_set(before, &mode, new, after);
+    }
+}
+
+#[test]
 fn a_new_table_goes_to_the_end() {
     check_set("", &POSITION, "1", "[panel]\nposition = 1\n");
     check_set(
