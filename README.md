@@ -69,7 +69,8 @@ the system color scheme. The gallery restyles when the file or the system settin
   system appearance, hands out resolved themes, and writes the system color scheme.
 - **`midgard-config`**: reads the [shared settings file](#shared-settings) of the Midgard
   apps. No GUI dependencies. Its `watch` feature tells a running app when its settings
-  change. Its `state` feature gives an app a [database of its own](#saved-state).
+  change. Its `write` feature [saves settings](#saving-settings). Its `state` feature gives
+  an app a [database of its own](#saved-state).
 
 ## Use it
 
@@ -193,6 +194,41 @@ async fn follow_settings() {
 `Config::in_dir` serves an app's `--config-dir` option. `Config::system` skips the user's
 file, for the greeter, which runs as another user. The API docs show how to connect the
 watcher to iced.
+
+### Saving settings
+
+An app can also change values in the file, with the `write` feature of `midgard-config`:
+
+```rust
+use midgard_config::{Config, ConfigError};
+
+fn save() -> Result<(), ConfigError> {
+    let saved = Config::new()
+        .edit("panel")
+        .set("position", "bottom")
+        .set("window-title.max-chars", 40) // in the nested table [panel.window-title]
+        .remove("clock") // the app uses its default again
+        .save()?;
+    if let Some(system) = saved.copied_from {
+        println!("Your settings started as a copy of {}", system.display());
+    }
+    Ok(())
+}
+```
+
+- Only the given keys change. Comments, order, spacing and the other tables stay as they
+  are. All the changes are saved, or none.
+- A missing file, folder or table is made. A file with a mistake in it is not touched, and
+  the error names the line.
+- **The first save of a user who has only a system file** copies that file and then makes
+  the change. Files are not merged, so without the copy all other system settings would be
+  lost for that user. Later changes to the system file no longer reach the user;
+  `copied_from` lets the app say so. A system file is never written.
+- The new file replaces the old one in one step. If `config.toml` is a symbolic link, its
+  target is updated and the link stays.
+- Saves of several apps wait for each other, so none is lost. A text editor does not wait:
+  if it has the file open, it can still overwrite a save.
+- A save waits for the disk, so keep it off the UI thread.
 
 ## Saved state
 

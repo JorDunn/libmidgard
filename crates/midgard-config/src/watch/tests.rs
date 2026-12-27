@@ -483,7 +483,10 @@ fn a_change_between_load_and_watch_is_seen() {
 #[test]
 fn a_watcher_that_cannot_start_says_so_and_ends() {
     // No file to look for, so no folder to watch.
-    let config = Config { files: Vec::new() };
+    let config = Config {
+        files: Vec::new(),
+        ..Config::system()
+    };
     let mut app = App::start_from(&config, &config.load("panel"));
     let event = app.wait(EXPECT);
     assert!(
