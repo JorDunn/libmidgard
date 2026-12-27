@@ -281,11 +281,13 @@ fn my_theme() -> Result<(), ConfigError> {
 ```
 
 - A key is the whole path in the theme file. A key that no theme has is an error, so a
-  typing mistake does not end up in the file.
+  typing mistake does not end up in the file. So is a new ground or terminal palette that
+  nothing uses: set it and the mode that uses it in one save.
 - A change with which the theme would not load is refused, and the error names the key.
   Contrast warnings do not stop a save.
 - A new theme cannot take the id of another theme. Only files of the user are changed, never
-  a built-in theme or one in a data folder, also not through a symbolic link.
+  a built-in theme or one in a data folder. A save that would change one through a symbolic
+  link, in either direction, is refused.
 - The base must be a theme that does not extend another one.
 - Only the saved theme is checked. A change to a theme that others extend can stop those from
   loading.

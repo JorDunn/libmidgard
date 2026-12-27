@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind, Write as _};
 use std::os::unix::fs::DirBuilderExt as _;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// Linux itself gives up after 40 links.
@@ -21,7 +21,7 @@ const RETRY: Duration = Duration::from_millis(5);
 /// settings.
 #[derive(Debug)]
 pub(super) struct Place {
-    /// Not a symbolic link. It may not exist.
+    /// Without any symbolic link in its path. It may not exist.
     file: PathBuf,
     folder: File,
 }
@@ -30,7 +30,7 @@ impl Place {
     /// Lock the place that `file` leads to. Its folder is made if it is
     /// missing. Read the old content only after this.
     pub(super) fn lock(file: &Path) -> io::Result<Place> {
-        let file = follow_links(file)?;
+        let file = resolve(file)?.file;
         let folder = file
             .parent()
             .ok_or_else(|| io::Error::new(ErrorKind::InvalidInput, "the path has no folder"))?;
@@ -119,23 +119,58 @@ impl Place {
     }
 }
 
-/// Where the symbolic links at `path` lead. Unlike `fs::canonicalize`, this
-/// also works when nothing is there yet.
-fn follow_links(path: &Path) -> io::Result<PathBuf> {
-    let mut path = path.to_path_buf();
-    for _ in 0..=MAX_LINKS {
-        match fs::read_link(&path) {
-            // Relative to the folder of the link.
-            Ok(target) => path = path.parent().unwrap_or(Path::new("")).join(target),
+/// Where a path leads.
+pub(super) struct Resolved {
+    /// The file without any symbolic link in its path. It may not exist.
+    pub(super) file: PathBuf,
+    /// Every link on the way, those in place of a folder too. The path of each
+    /// one has no other link in it.
+    pub(super) links: Vec<PathBuf>,
+}
+
+/// Follow all symbolic links in `path`, which is absolute. Unlike
+/// `fs::canonicalize`, this also works when nothing is there yet, and it says
+/// what is on the way.
+pub(super) fn resolve(path: &Path) -> io::Result<Resolved> {
+    let mut file = PathBuf::new();
+    let mut links = Vec::new();
+    let mut rest = path.to_path_buf();
+    loop {
+        let mut parts = rest.components();
+        let Some(part) = parts.next() else {
+            return Ok(Resolved { file, links });
+        };
+        let after = parts.as_path().to_path_buf();
+        match part {
+            Component::CurDir => {}
+            // `file` has no links, so its parent is the real one.
+            Component::ParentDir => {
+                file.pop();
+            }
+            // The root takes the place of all before it.
+            _ => file.push(part),
+        }
+        let is_name = matches!(part, Component::Normal(_));
+        rest = after;
+        if !is_name {
+            continue;
+        }
+        match fs::read_link(&file) {
+            Ok(target) => {
+                links.push(file.clone());
+                if links.len() > MAX_LINKS {
+                    let message = "too many symbolic links";
+                    return Err(io::Error::new(ErrorKind::InvalidInput, message));
+                }
+                // Relative to the folder of the link.
+                file.pop();
+                rest = target.join(rest);
+            }
             Err(e) => match e.kind() {
                 // Not a link, or not there.
-                ErrorKind::InvalidInput | ErrorKind::NotFound | ErrorKind::NotADirectory => {
-                    return Ok(path);
-                }
+                ErrorKind::InvalidInput | ErrorKind::NotFound | ErrorKind::NotADirectory => {}
                 _ => return Err(e),
             },
         }
     }
-    let message = "too many symbolic links";
-    Err(io::Error::new(ErrorKind::InvalidInput, message))
 }

@@ -12,7 +12,7 @@ use midgard_theme::{
 };
 use serde::Serialize;
 
-use super::replace::Place;
+use super::replace::{resolve, Place};
 use super::Change;
 use crate::config::tables;
 use crate::{Config, ConfigError};
@@ -20,6 +20,30 @@ use crate::{Config, ConfigError};
 /// Changes to one of the user's own themes, or a new one; made by
 /// [`Config::edit_theme`] and [`Config::create_theme`]. Nothing happens until
 /// [`save`](ThemeEdit::save).
+///
+/// # Keys
+///
+/// A key is the whole path in the theme file, with dots:
+/// `"grounds.light.text.primary"`. A key that no theme file has is an error, so
+/// that a typing mistake does not end up in the file.
+///
+/// The names of grounds and terminal palettes are free. A name that is neither
+/// in the file yet nor in the base theme counts as a mistake, unless the
+/// changed theme uses it: a mode names it, or another ground of the file
+/// extends it. So make a new ground and its use in one save:
+///
+/// ```no_run
+/// # use midgard_config::{Config, ConfigError};
+/// # fn main() -> Result<(), ConfigError> {
+/// Config::new()
+///     .edit_theme("my-index")
+///     .set("grounds.dusk.extends", "light")
+///     .set("grounds.dusk.surface.base", "#F4EFE6")
+///     .set("modes.light.shell", "dusk")
+///     .save()?;
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug, Clone)]
 #[must_use = "nothing is saved until `save`"]
 pub struct ThemeEdit<'a> {
@@ -65,7 +89,7 @@ impl Config {
     /// the new theme would hide the other one. `name` is what the user sees.
     ///
     /// `extends` is the id of any theme that does not itself extend another
-    /// one.
+    /// one. [`ThemeEdit`] says which keys there are to set.
     pub fn create_theme(&self, id: &str, name: &str, extends: &str) -> ThemeEdit<'_> {
         let string = |value: &str| toml::Value::from(value).to_string();
         let (id_value, name, extends) = (string(id), string(name), string(extends));
@@ -105,17 +129,22 @@ impl Config {
 impl ThemeEdit<'_> {
     /// Give `key` this value, whether it is in the file or not.
     ///
-    /// The key is the whole path in the theme file, with dots:
-    /// `"grounds.light.text.primary"`. A color is a
-    /// [`Color`](midgard_theme::Color), or a string as in a theme file, such as
-    /// `"@black/0.5"`. A struct or a map is written as an inline table.
+    /// A color is a [`Color`](midgard_theme::Color), or a string as in a theme
+    /// file, such as `"@black/0.5"`. A struct or a map is written as an inline
+    /// table. [`ThemeEdit`] says which keys there are.
     pub fn set(mut self, key: &str, value: impl Serialize) -> Self {
         self.changes.push(Change::set(key, value));
         self
     }
 
     /// Take `key` out of the file, so that the value of the base theme applies
-    /// again. A key that is not there is no error.
+    /// again.
+    ///
+    /// A key that is not in the file is no error if a theme could have it. If
+    /// not, it is a typing mistake and an error, as in [`set`](ThemeEdit::set).
+    /// That includes a key of a ground or terminal palette that is nowhere (see
+    /// [`ThemeEdit`]). A key in the file that this version does not know can be
+    /// removed.
     ///
     /// The comments around it stay, and so does its table, even when empty.
     pub fn remove(mut self, key: &str) -> Self {
@@ -146,14 +175,16 @@ impl ThemeEdit<'_> {
     /// - [`InvalidThemeId`](ConfigError::InvalidThemeId),
     ///   [`ThemeExists`](ConfigError::ThemeExists) for a new theme, and
     ///   [`NoUserTheme`](ConfigError::NoUserTheme) for a change.
-    /// - [`Change`](ConfigError::Change) when a key is not one of a theme file,
-    ///   and when the theme would not load, for example because a color is no
+    /// - [`Change`](ConfigError::Change) when a key is not one of a theme file
+    ///   or belongs to a ground or terminal palette that nothing uses (see
+    ///   [`ThemeEdit`]), and when the theme would not load, for example because a color is no
     ///   color or the base theme is missing. A theme that already does not load
     ///   can be saved with the changes that repair it.
     /// - [`Syntax`](ConfigError::Syntax) when the file is not valid TOML.
     /// - [`NoUserFile`](ConfigError::NoUserFile), [`Read`](ConfigError::Read)
-    ///   and [`Write`](ConfigError::Write), also when the file is a link to a
-    ///   theme in a data folder, which is never written.
+    ///   and [`Write`](ConfigError::Write), also when the save would change what
+    ///   a data folder shows: when the file is a link that leads to or through
+    ///   one, or when a theme there is a link to this file.
     ///
     /// Only this theme is checked. A change to a theme that others extend can
     /// stop those from loading, for example when a palette color that they use
@@ -167,13 +198,13 @@ impl ThemeEdit<'_> {
         let file = folder.join(format!("{}.toml", self.id));
         // First without the lock, so that a mistake leaves no empty folder
         // behind.
-        let result = self.result(&file, &file)?;
+        let result = self.result(&file, None)?;
         if result.text.is_none() {
             return Ok(result.saved);
         }
         let place = Place::lock(&file).map_err(|e| write_error(&file, e))?;
         // Again: another save may have changed the themes since.
-        let result = self.result(&file, place.file())?;
+        let result = self.result(&file, Some(place.file()))?;
         if let Some(text) = &result.text {
             place
                 .replace(text.as_bytes())
@@ -182,21 +213,22 @@ impl ThemeEdit<'_> {
         Ok(result.saved)
     }
 
-    /// Make the changes and check the theme. `target` is what `file` leads to.
-    fn result(&self, file: &Path, target: &Path) -> Result<Outcome, ConfigError> {
+    /// Make the changes and check the theme. `locked` is the path that will be
+    /// written, once it is known.
+    fn result(&self, file: &Path, locked: Option<&Path>) -> Result<Outcome, ConfigError> {
+        let target = self.config.target(file).map_err(|e| write_error(file, e))?;
+        if locked.is_some_and(|locked| locked != target) {
+            let message = "a symbolic link on the way to it changed during the save";
+            return Err(write_error(file, io::Error::other(message)));
+        }
         let catalog = Catalog::from_dirs(&self.config.theme_dirs);
         let old = match &self.new {
             Some(new) => {
                 self.check_free(file, &catalog)?;
                 new.clone()
             }
-            None => self.read(file, target)?,
+            None => self.read(file, &target)?,
         };
-        if self.config.is_in_data_folder(target) {
-            let message = "it is in a data folder, where themes are not changed";
-            let source = io::Error::new(ErrorKind::PermissionDenied, message);
-            return Err(write_error(file, source));
-        }
         let error = |(key, message)| ConfigError::Change {
             path: file.to_path_buf(),
             table: String::new(),
@@ -285,15 +317,20 @@ impl ThemeEdit<'_> {
                 return self.changes[skipped].key.clone();
             }
         }
-        // Several are wrong, or the theme did not load before either.
-        let new = table(new);
-        let base = new.get("extends").and_then(toml::Value::as_str);
-        if base.is_some_and(|id| catalog.load(id).is_err()) {
-            return "extends".into();
-        }
+        // Several are wrong, or the theme did not load before either. So name
+        // what the loader refuses.
+        let source = ThemeSource::from_toml_str(new);
+        let in_base = source.is_ok_and(|source| source.id() == self.id);
+        let own = |key: &str| if in_base { "extends" } else { key }.to_string();
         match error {
-            ThemeError::V1File | ThemeError::SchemaTooNew { .. } => "schema".into(),
-            ThemeError::IdMismatch { .. } => "id".into(),
+            ThemeError::V1File | ThemeError::SchemaTooNew { .. } => own("schema"),
+            ThemeError::IdMismatch { .. } => own("id"),
+            // These are read from each file before the two are put together.
+            ThemeError::MissingKey { path } | ThemeError::InvalidValue { path, .. }
+                if matches!(path.as_str(), "schema" | "id" | "extends") =>
+            {
+                own(path)
+            }
             ThemeError::MissingKey { path }
             | ThemeError::InvalidValue { path, .. }
             | ThemeError::UnresolvedReference { path, .. }
@@ -302,11 +339,8 @@ impl ThemeEdit<'_> {
             ThemeError::GroundExtendsNotFound { ground, .. }
             | ThemeError::GroundExtendsSelf { ground }
             | ThemeError::GroundExtendsChain { ground, .. } => format!("grounds.{ground}.extends"),
-            // A value of the wrong type. The message says which one.
-            ThemeError::Parse(_) if !self.changes.is_empty() => {
-                let keys: Vec<_> = self.changes.iter().map(|c| c.key.as_str()).collect();
-                keys.join(", ")
-            }
+            // A value of the wrong type, or a base that is not valid TOML.
+            ThemeError::Parse(e) => wrong_type(e).unwrap_or_else(|| "extends".into()),
             _ => "extends".into(),
         }
     }
@@ -365,16 +399,26 @@ impl Config {
         self.has_user_file.then_some(first)
     }
 
-    /// Whether `file`, which may not exist yet, is in a folder of themes that
-    /// is not the user's.
-    fn is_in_data_folder(&self, file: &Path) -> bool {
-        let real = fs::canonicalize(file)
-            .or_else(|_| fs::canonicalize(file.parent().unwrap_or(Path::new("/"))));
-        let Ok(real) = real else {
-            return false;
-        };
-        let mut data = self.theme_dirs.iter().skip(1).map(fs::canonicalize);
-        data.any(|folder| folder.is_ok_and(|folder| real.starts_with(folder)))
+    /// The file that `file` leads to, which may not exist yet. An error if
+    /// replacing it could change a theme in a data folder: when it is in one,
+    /// or is reached through one, or when a theme there is a link to it.
+    fn target(&self, file: &Path) -> io::Result<PathBuf> {
+        let way = resolve(file)?;
+        // What cannot be read is no theme that an app shows.
+        let data = self.theme_dirs.iter().skip(1);
+        for folder in data.filter_map(|folder| resolve(folder).ok()) {
+            let is_in_folder = |path: &PathBuf| path.starts_with(&folder.file);
+            let themes = fs::read_dir(&folder.file).into_iter().flatten().flatten();
+            let mut themes = themes.filter_map(|theme| resolve(&theme.path()).ok());
+            if way.links.iter().any(is_in_folder)
+                || is_in_folder(&way.file)
+                || themes.any(|theme| theme.file == way.file)
+            {
+                let message = "it shares a file with a data folder, where themes are not changed";
+                return Err(io::Error::new(ErrorKind::PermissionDenied, message));
+            }
+        }
+        Ok(way.file)
     }
 }
 
@@ -417,6 +461,14 @@ fn load(id: &str, text: &str, catalog: &Catalog) -> Result<(ThemeFile, Vec<Warni
         warnings.extend(rules::check(&Theme::resolve(&file, options)?));
     }
     Ok((file, warnings))
+}
+
+/// The key that has a value of the wrong type. Only the text of the error says
+/// it, in its last line.
+fn wrong_type(error: &toml::de::Error) -> Option<String> {
+    let text = error.to_string();
+    let key = text.trim_end().lines().last()?.strip_prefix("in `")?;
+    Some(key.strip_suffix('`')?.into())
 }
 
 /// The first name in `change` that no theme file has. The loader only warns

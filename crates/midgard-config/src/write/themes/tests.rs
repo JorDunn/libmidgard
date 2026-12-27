@@ -237,6 +237,159 @@ fn a_link_into_a_data_folder_is_not_followed() {
     assert_eq!(read(&tmp, DATA), child("mine", "index"));
 }
 
+/// Every way for the user's file and a theme in a data folder to be one file.
+#[test]
+fn a_save_never_changes_what_a_data_folder_shows() {
+    const THEMES: &str = "home/.config/midgard/themes";
+    const DATA_THEMES: &str = "home/.local/share/midgard/themes";
+    let real = "dots/real.toml";
+    for (name, links) in [
+        ("through a data theme", &[(MINE, DATA), (DATA, real)][..]),
+        (
+            "through a data theme, by relative links",
+            &[
+                (MINE, "../../../.local/share/midgard/themes/mine.toml"),
+                (DATA, "../../../../../dots/real.toml"),
+            ],
+        ),
+        (
+            "through a folder that leads into the data folder",
+            &[("way", DATA_THEMES), (MINE, "way/mine.toml"), (DATA, real)],
+        ),
+        (
+            "through a folder link inside the data folder",
+            &[
+                ("home/.local/share/midgard/themes/way", "dots"),
+                (MINE, "home/.local/share/midgard/themes/way/real.toml"),
+            ],
+        ),
+        ("the whole folder", &[(THEMES, DATA_THEMES), (DATA, real)]),
+        (
+            "the data folder leads here",
+            &[(DATA_THEMES, "dots"), (MINE, real)],
+        ),
+        (
+            "the data theme leads to the same file",
+            &[(MINE, real), (DATA, real)],
+        ),
+        ("the data theme leads here", &[(DATA, MINE), (MINE, real)]),
+    ] {
+        let tmp = Tmp::new();
+        tmp.write(real, child("mine", "index"));
+        for (link, target) in links {
+            let link = tmp.path(link);
+            fs::create_dir_all(link.parent().unwrap()).unwrap();
+            let target = match target.strip_prefix("../") {
+                Some(_) => target.into(),
+                None => tmp.path(target),
+            };
+            symlink(target, link).unwrap();
+        }
+        let error = config(&tmp).edit_theme("mine").set("name", "B").save();
+        assert!(
+            matches!(&error, Err(ConfigError::Write { path, .. }) if *path == tmp.path(MINE)),
+            "{name}: {error:?}"
+        );
+        assert_eq!(read(&tmp, real), child("mine", "index"), "{name}");
+    }
+}
+
+#[test]
+fn a_new_theme_does_not_appear_in_a_data_folder() {
+    let tmp = Tmp::new();
+    let link = tmp.path(&DATA.replace("mine", "other"));
+    fs::create_dir_all(link.parent().unwrap()).unwrap();
+    symlink(tmp.path(MINE), link).unwrap();
+    let error = config(&tmp).create_theme("mine", "Mine", "index").save();
+    assert!(matches!(error, Err(ConfigError::Write { .. })), "{error:?}");
+    assert!(!tmp.path("home/.config").exists());
+}
+
+#[test]
+fn a_link_to_a_folder_of_dotfiles_is_followed() {
+    let tmp = Tmp::new();
+    tmp.write("dots/themes/mine.toml", child("mine", "index"));
+    // Other data themes, one of them a link, are not in the way.
+    tmp.write(&DATA.replace("mine", "a"), child("a", "index"));
+    symlink("a.toml", tmp.path(&DATA.replace("mine", "b"))).unwrap();
+    symlink("loop.toml", tmp.path(&DATA.replace("mine", "loop"))).unwrap();
+    fs::create_dir_all(tmp.path("home/.config/midgard")).unwrap();
+    symlink(
+        "../../../dots/themes",
+        tmp.path("home/.config/midgard/themes"),
+    )
+    .unwrap();
+    let config = config(&tmp);
+    config.edit_theme("mine").set("name", "B").save().unwrap();
+    config.create_theme("new", "New", "index").save().unwrap();
+    assert!(tmp.path("home/.config/midgard/themes").is_symlink());
+    assert_eq!(theme(&tmp, "mine").name, "B");
+    assert_eq!(theme(&tmp, "new").name, "New");
+    assert!(tmp.path("dots/themes/new.toml").is_file());
+}
+
+#[test]
+fn links_in_a_circle_are_an_error() {
+    let tmp = Tmp::new();
+    tmp.write(&MINE.replace("mine", "a"), "");
+    symlink("b.toml", tmp.path(MINE)).unwrap();
+    symlink("mine.toml", tmp.path(&MINE.replace("mine", "b"))).unwrap();
+    let error = config(&tmp).edit_theme("mine").set("name", "B").save();
+    assert!(error.is_err());
+    assert!(tmp.path(MINE).is_symlink());
+
+    let tmp = Tmp::new();
+    fs::create_dir_all(tmp.path("home/.config/midgard")).unwrap();
+    symlink("themes", tmp.path("home/.config/midgard/themes")).unwrap();
+    let error = config(&tmp).create_theme("mine", "Mine", "index").save();
+    assert!(matches!(error, Err(ConfigError::Write { .. })), "{error:?}");
+}
+
+/// The file was already wrong, so the changes are not the cause.
+#[test]
+fn an_old_mistake_is_named_and_not_the_change() {
+    for (old, key) in [
+        ("[type.body]\nsize = \"big\"\n", "type.body.size"),
+        ("[type.body]\nsize = 0\n", "type.body.size"),
+        ("[motion]\nhover = 3\n", "motion.hover"),
+        (
+            "[grounds.light.elevation.overlay]\nshadow = 3\n",
+            "grounds.light.elevation.overlay.shadow",
+        ),
+        ("[families]\nui = 3\n", "families.ui"),
+    ] {
+        let tmp = Tmp::new();
+        tmp.write(MINE, child("mine", "index") + old);
+        let config = config(&tmp);
+        let edit = || config.edit_theme("mine");
+        let radius = "geometry.radius.control";
+        check_refused(&tmp, edit(), key);
+        check_refused(&tmp, edit().set("name", "B"), key);
+        check_refused(&tmp, edit().set("name", "B").set(radius, 2), key);
+    }
+}
+
+/// The base does not load either, but the mistake to name is in this file.
+#[test]
+fn a_mistake_in_the_file_is_named_before_one_in_its_base() {
+    let tmp = Tmp::new();
+    tmp.write(&DATA.replace("mine", "v1"), "name = \"x\"\n");
+    let config = config(&tmp);
+    let good = child("mine", "v1");
+    for (text, key) in [
+        (good.replace("schema = 2\n", ""), "schema"),
+        (good.replace("\"mine\"", "\"other\""), "id"),
+        (good, "extends"),
+    ] {
+        tmp.write(MINE, text);
+        check_refused(&tmp, config.edit_theme("mine").set("name", "B"), key);
+    }
+    // The base has the mistake in its `id`; this file has a good one.
+    tmp.write(&DATA.replace("mine", "bad"), "schema = 2\nid = 3\n");
+    tmp.write(MINE, child("mine", "bad"));
+    check_refused(&tmp, config.edit_theme("mine").set("name", "B"), "extends");
+}
+
 #[test]
 fn a_change_that_the_theme_would_not_load_with_is_refused() {
     let tmp = Tmp::new();
@@ -448,4 +601,22 @@ fn saves_at_the_same_time_all_stay() {
         text["geometry"]["radius"].as_table().unwrap().len(),
         keys.len()
     );
+}
+
+/// What is checked under the lock is the path that is then written.
+#[test]
+fn a_link_that_changes_during_a_save_stops_it() {
+    let tmp = Tmp::new();
+    tmp.write("dots/a.toml", child("mine", "index"));
+    tmp.write("dots/b.toml", child("mine", "index"));
+    tmp.write(&MINE.replace("mine", "other"), "");
+    symlink(tmp.path("dots/a.toml"), tmp.path(MINE)).unwrap();
+    let place = Place::lock(&tmp.path(MINE)).unwrap();
+    let config = config(&tmp);
+    let edit = config.edit_theme("mine").set("name", "B");
+    let result = || edit.result(&tmp.path(MINE), Some(place.file()));
+    assert!(result().is_ok());
+    fs::remove_file(tmp.path(MINE)).unwrap();
+    symlink(tmp.path("dots/b.toml"), tmp.path(MINE)).unwrap();
+    assert!(matches!(result(), Err(ConfigError::Write { .. })));
 }
