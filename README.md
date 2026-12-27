@@ -102,6 +102,16 @@ theme at that moment, usually the one the app already has. `live` also turns on 
 feature, so iced's default executor is the Tokio one. An app that sets its own executor
 has to use a Tokio one.
 
+## Data folders
+
+Files that other packages add, such as the settings app's page files and plugins, live in
+shared data folders. `midgard::theme::paths::data_search_dirs("pages")` lists them in
+search order: `~/.local/share/midgard/pages` (or under `$XDG_DATA_HOME`), then
+`midgard/pages` in each folder of `$XDG_DATA_DIRS`, by default `/usr/local/share` and
+`/usr/share`. It only builds paths, so a folder may not exist. The name is one folder
+name; anything else gives an empty list. Tests call the same method on a
+`paths::Env` of their own.
+
 ## Shared settings
 
 All Midgard apps read one settings file, `~/.config/midgard/config.toml`. Each app has its
