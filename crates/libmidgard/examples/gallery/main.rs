@@ -41,7 +41,7 @@ use midgard::widget::{
 use midgard::{
     avatar, chrome, convert, icon, motion, style, widget, Chrome, ColorExt, Icon, Theme,
 };
-use midgard_theme::paths::Env;
+use midgard_config::Config;
 use midgard_theme::{Catalog, Mode, Selection};
 use midgard_theme::{TypeRole, BEHAVIOUR, PADDINGS};
 
@@ -697,13 +697,13 @@ impl Gallery {
     /// once; the watcher then confirms. Returns whether the save worked.
     fn save_and_preview(&mut self) -> bool {
         self.theme = appearance::preview(&self.selection, self.theme.mode).theme;
-        match appearance::save_selection(&Env::from_process(), &self.selection) {
-            Ok(path) => {
-                self.status = format!("Saved {}", path.display());
+        match appearance::save_selection(&Config::new(), &self.selection) {
+            Ok(status) => {
+                self.status = status;
                 true
             }
-            Err(e) => {
-                self.status = format!("Could not save theme.toml: {e}");
+            Err(status) => {
+                self.status = status;
                 false
             }
         }
