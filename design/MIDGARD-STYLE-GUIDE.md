@@ -198,7 +198,7 @@ Geometry is themeable. Use the token that names your element, and never a fixed 
 | `radius.indicator` | Status and category dots |
 | `radius.avatar` | Avatars: initials, placeholder and photo (both renderers cut a non-square photo to its slot; the software renderer draws it square) |
 | `stroke.hairline`, `stroke.rule_strong` | Divider and heavy rule widths |
-| `stroke.ring`, `stroke.ring_offset` | Focus ring width and offset. A negative offset draws inside, except in the [sidebar list](#sidebar-list) |
+| `stroke.ring`, `stroke.ring_offset` | Focus ring width and offset. A negative offset draws inside, except in a [focus stop](#focus) and the [sidebar list](#sidebar-list) |
 | `stroke.window_border` | The niri focus border |
 | `stroke.control_border` | Outline of a control at rest; 0 means none |
 | `stroke.checkbox_border` | Checkbox and radio ring |
@@ -344,10 +344,18 @@ control or button takes no focus in iced: `widget::focus_stop` gives it one, wit
 and its ring. The ring that a pick list draws itself only marks its open menu. For other
 widgets, track focus yourself and use `style::focus_border` (inside the widget) or
 `widget::focus_frame`. The frame draws an outside ring when `stroke.ring_offset` is
-above zero, and reserves its space whether or not the control has focus. The sidebar list
-is the one exception: its ring is outside in every theme. The close pill of a
-[window header](#window-header) and the clear button of the
-[search field](#text-fields) have their stop and ring built in.
+above zero, and reserves its space whether or not the control has focus. The close pill
+of a [window header](#window-header) and the clear button of the
+[search field](#text-fields) have their stop and ring built in, with the ring
+outside or inside as the offset says.
+
+Two exceptions draw the ring outside in every theme: the sidebar list, and
+`widget::focus_stop` with the components built on it. In Classic, `focus`, `active` and
+`selection` are the same color, so a ring inside a filled button or a selected row would
+not show. The space between the ring and the target is `stroke.ring_offset`, or
+`stroke.ring` where the offset is not above zero, and it shows the ground. That space and
+the ring's own are always reserved, so focus moves nothing. The maintainer approved the
+exception for the sidebar list on 2026-12-26 and the one for `focus_stop` on 2026-12-27.
 
 #### Touch
 
@@ -874,8 +882,8 @@ the arrow keys, Home and End move it, and Enter or Space opens the page. The lis
 stop for the Tab key.
 
 The [ring](#focus) goes round the outside of the entry, in every theme. This is an
-exception to the rule that a negative `stroke.ring_offset` draws the ring inside, for this
-component only. The maintainer approved it on 2026-12-26. In Classic, `focus` and
+exception to the rule that a negative `stroke.ring_offset` draws the ring inside, as a
+[focus stop](#focus) is. The maintainer approved it on 2026-12-26. In Classic, `focus` and
 `selection` are the same color, so a ring inside the selected entry would not show. The
 space between the ring and the entry's fill is `stroke.ring_offset`, or `stroke.ring` where
 the offset is not above zero. That space and the ring's own are always reserved, and one
@@ -914,9 +922,8 @@ The row is no stop for the Tab key; its control is. A text field takes the focus
 and the other controls take it from `widget::focus_stop`. Such a target is at least
 `hit_target_bar` tall. A lower control, such as a toggle or a slider, sits in the middle
 of its target with `gap_tight` at each end, and a press anywhere in the target counts.
-The [ring](#focus) is outside the target or inside it, as the theme says. Use a button at
-rest in a row: where the ring is inside and `focus` is the color of `active`, as in
-Classic, the ring does not show on an active button.
+The [ring](#focus) is outside the target in every theme, so it also shows on an active
+button.
 
 A page of settings scrolls inside `widget::keep_focus_in_view`, which brings the row of
 the focused control into view.
@@ -1127,11 +1134,11 @@ A hex text that does not parse changes nothing. The field is rejected, and an `I
 in `status.danger` stands at its end, because a theme can have one color for the focus and
 for danger. While such a field has the focus, the [ring](#focus) goes round its danger ring.
 
-The button and each part are stops for the Tab key. Every part has clear space for the
-ring between its picture and the edge of its target. The arrow keys move by 1 %, Page Up
-and Page Down by 10 %, and Home and End go to the ends. Enter accepts. Escape closes and
-goes back to the color from before. Both return the focus to the button. A press outside
-and the Tab key past either end close the picker and keep the color.
+The button and each part are stops for the Tab key. Every part has clear space between
+its picture and its ring. The arrow keys move by 1 %, Page Up and Page Down by 10 %, and
+Home and End go to the ends. Enter accepts. Escape closes and goes back to the color from
+before. Both return the focus to the button. A press outside and the Tab key past either
+end close the picker and keep the color.
 
 The popover moves with its button when the page scrolls. When no part of the button is in
 view any more, because the page scrolled or the window became smaller, the picker closes
@@ -1202,8 +1209,8 @@ token yet.
 A thumbnail that can be pressed is a stop for the Tab key in every state, and Enter or Space
 presses it. It has a frame of `gap_tight` round the box: `fill.subtle` on hover and
 `fill.default` on press, because the image covers the box. The [ring](#focus) is outside the
-frame, or inside it, as the theme says, and never touches the image. A thumbnail that cannot
-be pressed takes no focus. There is no selected look.
+frame in every theme, and never touches the image. A thumbnail that cannot be pressed
+takes no focus. There is no selected look.
 
 #### Banner
 
@@ -1715,8 +1722,9 @@ behind text and not a label fill.
 - Icons are drawn at `stroke.icon` 2.75, at every icon size except
   [the mark](#the-mark) in the bar. The unit is that of the icon's 24 by 24 view box, not
   px: see [Icons](#icons).
-- Keyboard focus is a 2 px terracotta ring inside the control's target. In the
-  [sidebar list](#sidebar-list) only, the ring is outside the entry.
+- Keyboard focus is a 2 px terracotta ring inside the control's target. In a
+  [focus stop](#focus) and in the [sidebar list](#sidebar-list), the ring is outside, 2 px
+  from the control.
 - Section labels are upper case (`label_case = "upper"`) and there is no section mark.
 - Notification popups live 6.35 s in all: 350 ms in, 5 s at rest, 1 s out.
 
@@ -1936,3 +1944,4 @@ black draws only its dividers.
 | 2026-12-25 | No text size in a theme is above 200 px, the clock included. A theme with a larger one is refused when it loads. The maintainer chose the limit |
 | 2026-12-26 | The [sidebar list](#sidebar-list) draws its focus ring outside the entry in every theme, Classic included, where a negative `stroke.ring_offset` otherwise draws it inside. `focus` and `selection` are the same color there, so a ring inside the selected entry would not show. The maintainer approved the exception, for this component only |
 | 2026-12-26 | The greeter's power icons sit on a [top scrim](#scrims-over-the-wallpaper), at the existing `Boot` alpha, so they clear 3:1 on any wallpaper. The lock scrims and the icon colors do not change. Set from measured contrast |
+| 2026-12-27 | `widget::focus_stop`, and the components built on it, draw the [focus ring](#focus) outside the control in every theme, with a gap: the second exception to the rule for a negative `stroke.ring_offset`, after the sidebar list. In Classic, a ring inside a filled button or a selected row would not show. No color changes. The maintainer approved the exception |

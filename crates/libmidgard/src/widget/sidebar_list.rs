@@ -18,6 +18,7 @@ use iced::{touch, window, Border, Center, Element, Event, Fill, Length, Rectangl
 use midgard_theme::{Chrome, Theme, TypeRole, PADDINGS};
 
 use super::centered;
+use super::focus::{ring_gap, ring_reach};
 use super::tab_bar::{one_line, Title};
 use crate::convert::{font, ColorExt};
 use crate::icon::{icon, Icon};
@@ -106,7 +107,7 @@ pub fn sidebar_list<'a, M: 'a>(
     let count = rows.len();
     let gap = ring_gap(t);
     let ring = t.geometry.stroke.ring;
-    let reach = gap + ring;
+    let reach = ring_reach(t);
     let entries = Element::new(Entries {
         id: id.into(),
         count,
@@ -138,19 +139,6 @@ pub fn sidebar_list<'a, M: 'a>(
     Element::new(KeepInView {
         sidebar: sidebar.into(),
     })
-}
-
-/// The clear space between an entry and its focus ring: `stroke.ring_offset`,
-/// or the width of the ring where the theme draws rings inside. Both built-in
-/// themes have one color for `focus` and `selection`, so a ring that touched
-/// the fill of the selected entry would not show.
-fn ring_gap(t: &Theme) -> f32 {
-    let stroke = t.geometry.stroke;
-    if stroke.ring_offset > 0.0 {
-        stroke.ring_offset
-    } else {
-        stroke.ring
-    }
 }
 
 /// One entry, which sends its index when it is pressed.

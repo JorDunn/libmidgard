@@ -34,12 +34,15 @@ use crate::style;
 /// such as a toggler, sits in the middle of it with `sizes.gap_tight` at each
 /// end, and a press anywhere in the target is a press on the control.
 ///
-/// **The focus ring** is `interaction.focus`, at `radius.control`. With
-/// `stroke.ring_offset` above zero it goes round the target and its space is
-/// always reserved, as in [`focus_frame`](super::focus_frame). Otherwise
-/// (Classic) it is inside the target. A control that fills its target with
-/// `interaction.active`, such as [`style::button::active`], then hides the
-/// ring where `focus` is that same color, so use [`style::button::rest`].
+/// **The focus ring** is `interaction.focus`. It goes round the outside of the
+/// target in every theme, with clear space between them, because a theme such
+/// as Classic has one color for `focus` and for a filled control
+/// ([`style::button::active`], a selected [`style::button::list_row`]). The
+/// space is `stroke.ring_offset`, or `stroke.ring` where the offset is not above
+/// zero. This is an approved exception to the rule that a negative offset draws
+/// the ring inside. The room for the space and the ring is always reserved, so
+/// nothing moves, and the whole is that much larger than the target. The
+/// corners are for a target with `radius.control`.
 ///
 /// iced leaves the Tab key to the app: answer it with
 /// `iced::widget::operation::focus_next()`, and Shift+Tab with
@@ -82,7 +85,7 @@ pub(super) fn focus_stop_at<'a, M: 'a>(
     on_key: impl Fn(Named) -> Option<M> + 'a,
     radius: f32,
 ) -> Element<'a, M> {
-    let reserved = style::container::focus_frame_padding(t);
+    let reserved = ring_reach(t);
     Element::new(Stop {
         control: control.into(),
         on_key: Box::new(on_key),
@@ -92,6 +95,24 @@ pub(super) fn focus_stop_at<'a, M: 'a>(
         ring: style::focus_border(t, cx, radius + reserved),
         takes_press: true,
     })
+}
+
+/// The clear space between a control and a focus ring that is outside it in
+/// every theme: `stroke.ring_offset`, or the width of the ring where the theme
+/// draws rings inside. A theme can have one color for `focus` and for the fill
+/// of the control, so a ring that touched the fill would not show.
+pub(super) fn ring_gap(t: &Theme) -> f32 {
+    let stroke = t.geometry.stroke;
+    if stroke.ring_offset > 0.0 {
+        stroke.ring_offset
+    } else {
+        stroke.ring
+    }
+}
+
+/// How far the outer edge of such a ring is from its control.
+pub(super) fn ring_reach(t: &Theme) -> f32 {
+    ring_gap(t) + t.geometry.stroke.ring
 }
 
 /// A [`focus_stop`] for a `button` that has a fixed place, such as the close
@@ -125,7 +146,8 @@ pub(crate) fn button_stop<'a, M: Clone + 'a>(
 struct Stop<'a, M> {
     control: Element<'a, M>,
     on_key: Box<dyn Fn(Named) -> Option<M> + 'a>,
-    /// The space round the target for a ring outside it; zero for one inside.
+    /// The space round the target for a ring outside it. Zero, in a
+    /// [`button_stop`] only, puts the ring inside.
     reserved: f32,
     /// The least height of the target.
     min_height: f32,
@@ -781,7 +803,7 @@ mod tests {
 
     use iced::advanced::widget::operation::focusable;
     use iced::keyboard::Modifiers;
-    use iced::widget::{column, scrollable, slider, text_input, toggler, Space};
+    use iced::widget::{button, column, scrollable, slider, text_input, toggler, Space};
     use iced::Fill;
     use Named::{ArrowDown, ArrowRight, ArrowUp, Enter};
 
@@ -1000,6 +1022,79 @@ mod tests {
                 (0..stop).for_each(|_| app.tab());
                 assert_eq!(sides(&mut app), [[focus; 4], [bare; 4]], "{}", t.name);
                 assert_eq!(app.seen().stops, before);
+            }
+        }
+    }
+
+    /// In Classic, the focus, active and selection colors are the same.
+    #[test]
+    fn the_ring_is_outside_a_filled_control_with_the_ground_between_them() {
+        for (t, cx) in every_theme_and_chrome() {
+            let g = t.ground(cx);
+            let pixel = |color: midgard_theme::Color| color.into_iced().into_rgba8();
+            let base = g.surface.base;
+            let (ring, gap) = (t.geometry.stroke.ring, ring_gap(&t));
+            assert!(ring >= 2.0 && gap >= 2.0);
+            // Whole pixels, and no text over the places that the test looks at.
+            let size = Size::new(120.0, 40.0);
+            let filled = || {
+                button(Space::new())
+                    .width(size.width)
+                    .height(size.height)
+                    .on_press(Msg::Toggle(true))
+            };
+            let controls: [(&str, Element<'static, Msg>, _); 2] = [
+                (
+                    "active button",
+                    filled().style(style::button::active(&t, cx)).into(),
+                    g.interaction.active,
+                ),
+                (
+                    "selected row",
+                    filled()
+                        .style(style::button::list_row(&t, cx, true, false))
+                        .into(),
+                    g.interaction.selection,
+                ),
+            ];
+            for (name, control, fill) in controls {
+                let label = format!("{name}, {} {:?} {cx:?}", t.name, t.mode);
+                let mut app = App::new(ROOM, column![keyed(&t, cx, control)].padding(10));
+                let stop = app.seen().stops[0];
+                assert_eq!(stop.size(), size.expand([2.0 * (gap + ring); 2]), "{label}");
+
+                // From the outer edge of the stop inward, on each side.
+                let side = |app: &mut App<Msg>, depth: f32| {
+                    let shot = app.draw(base.into_iced(), None);
+                    let (c, d) = (stop.center(), depth + 0.5);
+                    [
+                        Point::new(c.x, stop.y + d),
+                        Point::new(c.x, stop.y + stop.height - d),
+                        Point::new(stop.x + d, c.y),
+                        Point::new(stop.x + stop.width - d, c.y),
+                    ]
+                    .map(|p| shot.at(p))
+                };
+                for (focused, color) in [(false, base), (true, g.interaction.focus)] {
+                    if focused {
+                        app.tab();
+                    }
+                    for (depth, want) in [
+                        (0.0, color),
+                        (ring - 1.0, color),
+                        (ring, base),
+                        (ring + gap - 1.0, base),
+                        (ring + gap, fill),
+                    ] {
+                        let got = side(&mut app, depth);
+                        assert_eq!(got, [pixel(want); 4], "{label}, {depth} deep");
+                    }
+                    assert_eq!(
+                        app.seen().stops[0],
+                        stop,
+                        "{label}: the focus moves nothing"
+                    );
+                }
             }
         }
     }
