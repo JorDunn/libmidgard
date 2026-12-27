@@ -806,6 +806,28 @@ fn a_shadow_outside_its_limits_is_refused_with_its_key() {
     }
 }
 
+/// A renderer multiplies the text size by the line height. A product that
+/// rounds to zero panics or hangs the text engine, and a huge one panics the
+/// renderer.
+#[test]
+fn a_text_size_or_line_height_outside_its_limits_is_refused() {
+    for tiny in [1e-45, 1e-30, 0.000_9] {
+        let size = refused(|f| f.typography.body.as_mut().unwrap().size = Some(tiny));
+        assert_eq!(size, "type.body.size", "{tiny}");
+    }
+    for value in [1e-45, 1e-30, 0.000_9, 1000.5, 1e30, 3e38] {
+        let line_height =
+            refused(|f| f.typography.metrics.as_mut().unwrap().line_height = Some(value));
+        assert_eq!(line_height, "type.metrics.line_height", "{value}");
+    }
+    for (size, line_height) in [(0.001, 0.001), (200.0, 1000.0)] {
+        let mut f = file(MINIMAL);
+        f.typography.body.as_mut().unwrap().size = Some(size);
+        f.typography.metrics.as_mut().unwrap().line_height = Some(line_height);
+        Theme::resolve(&f, light()).expect("the text is usable");
+    }
+}
+
 /// `travel` and `scale` of the popover transition.
 fn with_popover(travel: f32, scale: f32) -> ThemeFile {
     let mut f = file(MINIMAL);

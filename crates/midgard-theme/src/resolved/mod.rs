@@ -73,8 +73,8 @@ impl Theme {
     /// would crash an app or make it use all its memory:
     ///
     /// - a scrim alpha outside 0 to 1;
-    /// - a text size or the line height that is not a finite number above 0,
-    ///   or a text size above [`MAX_TEXT_SIZE`];
+    /// - a text size outside 0.001 to [`MAX_TEXT_SIZE`], or a line height
+    ///   outside 0.001 to 1000;
     /// - a radius that is not a finite number of 0 or more;
     /// - a stroke (`icon` apart), a shadow `y` or a `travel` outside -1000
     ///   to 1000;
@@ -184,17 +184,27 @@ fn required<T>(value: Option<T>, path: impl FnOnce() -> String) -> Result<T, The
     value.ok_or_else(|| ThemeError::MissingKey { path: path() })
 }
 
-/// A required length or ratio that text can be drawn with: finite and above
-/// 0. Zero panics the text engine and a negative value never returns from it.
-/// A small value is usable, and rule A10 warns about it.
-fn usable(value: Option<f32>, path: impl Fn() -> String) -> Result<f32, ThemeError> {
+/// The smallest text size and line height. A renderer multiplies the two, and
+/// an app may scale the result: a product that rounds to zero panics or hangs
+/// the text engine. A small value above this is usable, and rule A10 warns
+/// about a small size.
+const MIN_TEXT_METRIC: f32 = 0.001;
+
+/// The largest line height, as a ratio of the text size. Lines millions of
+/// pixels high panic a renderer.
+const MAX_LINE_HEIGHT: f32 = 1000.0;
+
+/// A required length or ratio that text can be drawn with: at least
+/// [`MIN_TEXT_METRIC`] and at most `max`.
+fn usable(value: Option<f32>, max: f32, path: impl Fn() -> String) -> Result<f32, ThemeError> {
     let value = required(value, &path)?;
-    if value.is_finite() && value > 0.0 {
+    // `nan` is in no range.
+    if (MIN_TEXT_METRIC..=max).contains(&value) {
         Ok(value)
     } else {
         Err(ThemeError::InvalidValue {
             path: path(),
-            reason: format!("{value} is not a finite number above 0"),
+            reason: format!("{value} is not a number from {MIN_TEXT_METRIC} to {max}"),
         })
     }
 }
@@ -234,7 +244,7 @@ pub const MAX_TEXT_SIZE: f32 = 200.0;
 
 /// A [`usable`] text size of at most [`MAX_TEXT_SIZE`].
 fn text_size(value: Option<f32>, path: impl Fn() -> String) -> Result<f32, ThemeError> {
-    let size = usable(value, &path)?;
+    let size = usable(value, f32::MAX, &path)?;
     if size <= MAX_TEXT_SIZE {
         Ok(size)
     } else {
@@ -434,9 +444,11 @@ fn resolve_typography(file: &ThemeFile) -> Result<Typography, ThemeError> {
         code: style(TypeRole::Code)?,
         date: style(TypeRole::Date)?,
     };
-    let line_height = usable(t.metrics.as_ref().and_then(|m| m.line_height), || {
-        "type.metrics.line_height".into()
-    })?;
+    let line_height = usable(
+        t.metrics.as_ref().and_then(|m| m.line_height),
+        MAX_LINE_HEIGHT,
+        || "type.metrics.line_height".into(),
+    )?;
     Ok(Typography {
         families: file.families.clone(),
         roles,
