@@ -14,7 +14,7 @@ hold the terminal palettes, the v1 glossary and the decision log.
 
 **Link, do not copy.** An app repository links to this file and to [TOUCH.md](TOUCH.md)
 at the release tag it builds against
-(`https://github.com/JorDunn/libmidgard/blob/<tag>/design/MIDGARD-STYLE-GUIDE.md`). Move
+(`https://github.com/MidgardDesktop/libmidgard/blob/<tag>/design/MIDGARD-STYLE-GUIDE.md`). Move
 the link when you move the pin. The v1 text stays readable at tag
 `saola-theme-v0.20.0`.
 

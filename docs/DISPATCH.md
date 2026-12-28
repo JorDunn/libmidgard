@@ -9,12 +9,13 @@ holds only the facts that differ per repo.
 
 -   Owner: JorDunn
 -   Project: 2
--   Repo: JorDunn/libmidgard
+-   Repo: MidgardDesktop/libmidgard
 
 The "Saola" user Project (<https://github.com/users/JorDunn/projects/2>)
-spans several Midgard repos. Never create a second project. The owner is a
-personal account in legacy mode: epics and bugs are the `epic` and `bug`
-labels, not issue types.
+spans several Midgard repos. Never create a second project. The board belongs
+to a personal account and the repos to the `MidgardDesktop` organization. Both
+are in legacy mode: epics and bugs are the `epic` and `bug` labels, not issue
+types.
 
 ## Branches
 
@@ -107,7 +108,7 @@ it.
 
 | Repo                  | Path                      | Worked by     |
 | --------------------- | ------------------------- | ------------- |
-| `JorDunn/saola-files` | `~/Developer/saola-files` | `saola-files` |
+| `MidgardDesktop/skidbladnir` | `~/Developer/saola-files` | `saola-files` |
 
 ## Release notes
 

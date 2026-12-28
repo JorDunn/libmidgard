@@ -80,7 +80,7 @@ Pin a release tag:
 ```toml
 [dependencies]
 iced = "0.14"
-libmidgard = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["live"] }
+libmidgard = { git = "https://github.com/MidgardDesktop/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["live"] }
 ```
 
 ```rust
@@ -173,8 +173,8 @@ as `libmidgard`; with two different tags, Cargo builds `midgard-theme` twice:
 
 ```toml
 [dependencies]
-libmidgard = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["live"] }
-midgard-config = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["watch"] }
+libmidgard = { git = "https://github.com/MidgardDesktop/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["live"] }
+midgard-config = { git = "https://github.com/MidgardDesktop/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["watch"] }
 serde = { version = "1", features = ["derive"] }
 ```
 
@@ -402,7 +402,7 @@ of `midgard-config`:
 
 ```toml
 [dependencies]
-midgard-config = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["state"] }
+midgard-config = { git = "https://github.com/MidgardDesktop/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["state"] }
 ```
 
 The app lists the steps that make its tables. Each step runs once, and a new version of the
