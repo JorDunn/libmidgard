@@ -1345,8 +1345,10 @@ pub fn search_field<'a, M: Clone + 'a>(
 /// kept ([`style::text_input::search`]'s no-jump rule), and **no clear
 /// button** — a field you cannot edit has nothing to clear.
 ///
-/// It takes no pointer, key or focus, so the Tab key passes it, and its text
-/// cannot be selected or copied. A value that does not fit shows its start.
+/// It takes no key or focus, so the Tab key passes it, and the pointer does
+/// nothing in it: its text cannot be selected or copied. A value that does not
+/// fit shows its start. In a `stack!`, a click on it does not reach the layer
+/// under it.
 pub fn search_field_disabled<'a, M: Clone + 'a>(
     t: &Theme,
     cx: Chrome,
