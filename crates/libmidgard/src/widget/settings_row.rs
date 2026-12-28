@@ -51,6 +51,11 @@ pub struct SettingsRow<'a> {
 /// Where that is less than a third of the row, the control goes under the text
 /// instead, so it never leaves the window.
 ///
+/// **Form fields.** A text field, a pick list and a field with a unit or step
+/// buttons are all `sizes.field_height` tall and `width(Fill)`, so each is as
+/// wide as the others. Put [`stop_room`](super::stop_room) round a text field,
+/// which has no focus stop, so that its edges line up with theirs.
+///
 /// **Disabled.** With a reason in [`SettingsRow::disabled`], the label and the
 /// help are `text.disabled`, and the reason stands under them in
 /// `text.secondary`. The control then gets no pointer, key or focus. The row
@@ -353,11 +358,11 @@ mod tests {
 
     use iced::advanced::widget::Id;
     use iced::keyboard::{key::Named, Modifiers};
-    use iced::widget::{container, pick_list, scrollable, slider, text_input, toggler, Space};
+    use iced::widget::{container, pick_list, row, scrollable, slider, text_input, toggler, Space};
 
     use crate::style::every_theme_and_chrome;
     use crate::widget::testing::{embedded_face, App};
-    use crate::widget::{focus_stop, keep_focus_in_view, pill_button, segmented_row};
+    use crate::widget::{focus_stop, keep_focus_in_view, pill_button, segmented_row, stop_room};
 
     #[derive(Debug, Clone, PartialEq)]
     enum Msg {
@@ -423,23 +428,28 @@ mod tests {
 
     /// Where the control of the only row on screen is.
     fn control_bounds(app: &mut App<Msg>) -> Rectangle {
-        struct Find(Option<Rectangle>);
+        bounds_of(app, "control")
+    }
+
+    /// Where the container with `id` is.
+    fn bounds_of(app: &mut App<Msg>, id: &'static str) -> Rectangle {
+        struct Find(&'static str, Option<Rectangle>);
         impl Operation<Rectangle> for Find {
             fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<Rectangle>)) {
                 operate(self);
             }
             fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
-                if id == Some(&"control".into()) {
-                    self.0 = Some(bounds);
+                if id == Some(&self.0.into()) {
+                    self.1 = Some(bounds);
                 }
             }
             fn finish(&self) -> operation::Outcome<Rectangle> {
-                self.0
+                self.1
                     .map_or(operation::Outcome::None, operation::Outcome::Some)
             }
         }
         use iced::advanced::widget::operation;
-        app.operate(Find(None)).expect("the control")
+        app.operate(Find(id, None)).expect("the container")
     }
 
     fn one(label: &'static str, control: impl Into<Length>) -> Element<'static, Msg> {
@@ -525,6 +535,55 @@ mod tests {
         let control = control_bounds(&mut app);
         assert!(control.width > 140.0 && control.width <= 150.0);
         assert_eq!(control.x + control.width, 300.0);
+    }
+
+    /// The style guide's "Text fields": fields at the end of rows line up,
+    /// and a field with a unit and step buttons is as wide as a plain one.
+    #[test]
+    fn form_fields_at_the_end_of_rows_line_up() {
+        for (t, cx) in every_theme_and_chrome() {
+            let t = embedded_face(&t);
+            // Each visible part of a control is in a container that says
+            // which edge of the control it is.
+            let part = |id: &'static str, part: Element<'static, Msg>| container(part).id(id);
+            // Text of iced's default size and line height, in a field of the
+            // height that the theme gives.
+            let pad = [(t.sizes.field_height - 16.0 * 1.3) / 2.0, 10.0];
+            let field = || text_input("", "").padding(pad).on_input(Msg::Type);
+            let controls = || -> [Element<'static, Msg>; 3] {
+                let menu = pick_list(["One"], Some("One"), Msg::Pick)
+                    .padding(pad)
+                    .width(Fill);
+                let menu = part("end", part("start", menu.into()).width(Fill).into());
+                let button = pill_button(&t, cx, "+", Some(Msg::Press), false);
+                let unit = row![
+                    stop_room(&t, part("start", field().into()).width(Fill)),
+                    iced::widget::text("px"),
+                    stop(&t, 0, part("end", button)),
+                ]
+                .spacing(t.sizes.gap_tight)
+                .align_y(iced::Center);
+                [
+                    stop_room(&t, part("end", part("start", field().into()).into())),
+                    stop(&t, 0, menu.width(Fill)),
+                    unit.into(),
+                ]
+            };
+            for width in [320.0, 600.0] {
+                let edges = controls().map(|control| {
+                    let row = settings_row(&t, cx, words("Name", false), control);
+                    let mut app = App::new(Size::new(width, 400.0), row);
+                    let start = bounds_of(&mut app, "start");
+                    let end = bounds_of(&mut app, "end");
+                    (start.x, end.x + end.width)
+                });
+                for (left, right) in &edges[1..] {
+                    assert!((left - edges[0].0).abs() < 0.01, "{width}: {edges:?}");
+                    assert!((right - edges[0].1).abs() < 0.01, "{width}: {edges:?}");
+                }
+                assert!(edges[0].1 - edges[0].0 > width / 3.0);
+            }
+        }
     }
 
     #[test]

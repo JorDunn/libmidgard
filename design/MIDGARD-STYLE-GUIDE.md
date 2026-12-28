@@ -438,6 +438,9 @@ numbers into an app. All values are logical pixels.
 | Launcher | `launcher_tile_icon` | 48 | Icon in a cell |
 | Launcher | `launcher_tile_label` | 32 | Label band in a cell |
 | Launcher | `launcher_tile_gap` | 16 | Between cells |
+| Controls | `toggle_height` | 28 | [Toggle](#toggle-checkbox-and-radio) track height |
+| Controls | `toggle_knob` | 22 | Toggle knob |
+| Controls | `field_height` | 38 | [Text field or pick list](#text-fields) |
 | Targets | `hit_target_bar` | 40 | Bar controls, header bands, buttons |
 | Targets | `hit_target_touch` | 44 | Touch, lock and greeter |
 | Targets | `bare_icon_target` | 84 | Item in a bare-icon menu |
@@ -801,11 +804,16 @@ Helpers: `toggles::toggler`, `toggles::checkbox`, `radio::radio`.
 A toggle's boundary is `control.border`, drawn `stroke.control_border` wide. Where a theme
 sets that to 0, as Classic does, the track has no boundary.
 
-No size token exists for these yet. A toggle track is 48 by 28 with a 22 knob. A checkbox
-or radio is 20.
+A toggle track is 48 by 28 with a 22 knob: `sizes.toggle_height` and `sizes.toggle_knob`.
+Give iced's toggler the height as its size, `.size(t.sizes.toggle_height)`;
+`toggles::toggler` then draws the 22 knob. No size token exists for a checkbox or radio,
+which is 20.
 
-`libmidgard` cannot do this for the toggle knob: iced's `toggler::Style` has one
-`border_radius` for the track and the knob, so both take `radius.control`.
+`libmidgard` cannot do two things with iced's toggler:
+
+- The track is 56 wide, not 48: iced draws it twice as wide as it is tall.
+- The knob takes `radius.control`, not `radius.knob`: `toggler::Style` has one
+  `border_radius` for the track and the knob.
 
 A slider handle is 16 across and takes `radius.knob`. A radius of 8 or more draws a
 circle. A smaller one draws a handle that is as tall as a slider, or as wide as a
@@ -815,9 +823,11 @@ vertical slider. It is square at 16, iced's default for both. Helper: `slider::r
 
 Height 38, `radius.control`. A form field is a control at rest: it is filled
 `control.rest`, and its value is `control.rest_text`. A field on a scrim, such as the
-password prompt, and the search field have a subtle fill (`fill.subtle`). No token holds
-the 38 of a form field; the search field uses `list_row`, and the password field on the
-lock screen and greeter `field_lock`. The boundary of a form field or a prompt is
+password prompt, and the search field have a subtle fill (`fill.subtle`). The height of a
+form field, a pick list included, is `sizes.field_height`; the search field uses `list_row`,
+and the password field on the lock screen and greeter `field_lock`. iced's `text_input` and
+`pick_list` have no height: give them vertical padding of half of `field_height` less the
+line height of their text. The boundary of a form field or a prompt is
 `control.border`, drawn `stroke.control_border` wide, so a theme with 0, as Classic, shows
 none at rest. The search field has no boundary. Focus is the ring, and never a
 platform default ring. A form field is `text_input::rest`; a field on a scrim is
@@ -829,6 +839,15 @@ The clear button of the search field is a bare `Icon::X` at the end, shown only 
 is text. It is a stop for the Tab key after the field, and its [ring](#focus) is inside the
 field, outside or inside the button as the theme says. Where the ring is outside, the button
 is smaller by the ring and its offset. After a press the focus goes to the field.
+
+At the end of a [settings row](#settings-row), a form field has no width of its own: it
+fills the width, so it gets half of the row, and all the fields of a page line up. This
+covers a text field, a pick list and a field with a unit or step buttons. In the last one,
+the unit and the buttons are inside that half: they keep their own width, the text field
+takes the rest, and the parts are `gap_tight` apart. Set `.width(Fill)` on a pick list. A
+pick list and a button get their focus stop from `widget::focus_stop`, which keeps room
+round them for its ring. A text field has no stop, so put `widget::stop_room` round it to
+give it the same room.
 
 #### Lists, menus and grids
 

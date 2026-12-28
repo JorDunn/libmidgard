@@ -63,7 +63,7 @@ pub use color_picker::color_picker;
 pub(crate) use disclosure_row::build as disclosure_row_with;
 pub use disclosure_row::{disclosure_row, Disclosure, DisclosureRow};
 pub(crate) use focus::button_stop;
-pub use focus::{focus_stop, keep_focus_in_view};
+pub use focus::{focus_stop, keep_focus_in_view, stop_room};
 pub use font_picker::font_picker;
 pub use panel::{panel, Dock, PanelSpec};
 pub use settings_row::{settings_group, settings_row, SettingsRow};

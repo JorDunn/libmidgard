@@ -1449,6 +1449,7 @@ impl Gallery {
                     .style(style::toggles::checkbox(t, s))
                     .on_toggle(Message::CheckboxToggled),
                 toggler(self.toggler_toggled)
+                    .size(t.sizes.toggle_height)
                     .label("Toggler")
                     .style(style::toggles::toggler(t, s))
                     .on_toggle(Message::TogglerToggled),
@@ -2754,7 +2755,88 @@ impl Gallery {
                     .height(360),
             )
         };
-        row![page(Fill), page(260.into())].spacing(24).into()
+        column![
+            row![page(Fill), page(260.into())].spacing(24),
+            container(self.form_fields(s)).width(520),
+        ]
+        .spacing(24)
+        .into()
+    }
+
+    /// The padding that makes a text field or a pick list
+    /// `sizes.field_height` tall, with text in the `body` role.
+    fn field_padding(&self) -> iced::Padding {
+        let t = &self.theme;
+        let size = t.typography.role(TypeRole::Body).size;
+        let line = iced::widget::text::LineHeight::default().to_absolute(size.into());
+        [
+            (t.sizes.field_height - line.0) / 2.0,
+            PADDINGS.pill_button[1],
+        ]
+        .into()
+    }
+
+    /// Form fields at the end of rows (style guide §8, "Text fields"): a
+    /// text field, a pick list and a field with a unit and step buttons line
+    /// up. Too wide for the narrow page of the specimen above.
+    fn form_fields(&self, s: Chrome) -> Element<'_, Message> {
+        let t = &self.theme;
+        let size = t.typography.role(TypeRole::Body).size;
+        let field = |value: &str| {
+            text_input("Name", value)
+                .size(size)
+                .padding(self.field_padding())
+                .style(style::text_input::rest(t, s))
+        };
+        let row = |label: &'static str, control| {
+            let words = SettingsRow {
+                label: label.into(),
+                ..SettingsRow::default()
+            };
+            widget::settings_row(t, s, words, control)
+        };
+
+        let name = field(&self.kit_text_input_value).on_input(Message::KitTextInputChanged);
+
+        let mode = self.pick_list_selected;
+        let modes = pick_list(PICK_LIST_OPTIONS, mode, Message::PickListSelected)
+            .text_size(size)
+            .padding(self.field_padding())
+            .width(Fill)
+            .style(style::pick_list::field(t, s))
+            .menu_style(style::pick_list::menu(t, s));
+        let modes = widget::focus_stop(t, s, modes, move |key| {
+            let now = PICK_LIST_OPTIONS.iter().position(|o| Some(*o) == mode);
+            choice_key(key, now.unwrap_or(0), PICK_LIST_OPTIONS.len())
+                .map(|i| Message::PickListSelected(PICK_LIST_OPTIONS[i]))
+        });
+
+        let value = self.slider_value;
+        let step = |label: &'static str, to: f32| {
+            let change = Message::SliderChanged(to.clamp(0.0, 100.0));
+            let button = widget::pill_button(t, s, label, Some(change.clone()), false);
+            widget::focus_stop(t, s, button, move |key| {
+                press_key(key).then_some(change.clone())
+            })
+        };
+        let amount = field(&format!("{value:.0}")).on_input(move |typed| {
+            Message::SliderChanged(typed.parse().unwrap_or(value).clamp(0.0, 100.0))
+        });
+        let amount = row![
+            widget::stop_room(t, amount),
+            text("%"),
+            step("−", value - 5.0),
+            step("+", value + 5.0),
+        ]
+        .spacing(t.sizes.gap_tight)
+        .align_y(iced::Center);
+
+        let rows = [
+            row("Name", widget::stop_room(t, name)),
+            row("Mode", modes),
+            row("Brightness", amount.into()),
+        ];
+        widget::settings_group(t, s, "Form fields", rows)
     }
 
     /// One group of the settings specimen, disabled when there is a `reason`.
@@ -2777,8 +2859,7 @@ impl Gallery {
 
         let on = self.toggler_toggled;
         let toggle = toggler(on)
-            // The 28 tall track of the style guide.
-            .size(28)
+            .size(t.sizes.toggle_height)
             .style(style::toggles::toggler(t, s))
             .on_toggle_maybe(live.then_some(Message::TogglerToggled));
         let toggle = widget::focus_stop(t, s, toggle, move |key| {
@@ -2800,7 +2881,11 @@ impl Gallery {
         });
 
         let mode = self.pick_list_selected;
+        let size = t.typography.role(TypeRole::Body).size;
         let modes = pick_list(PICK_LIST_OPTIONS, mode, Message::PickListSelected)
+            .text_size(size)
+            .padding(self.field_padding())
+            .width(Fill)
             .style(style::pick_list::field(t, s))
             .menu_style(style::pick_list::menu(t, s));
         let modes = widget::focus_stop(t, s, modes, move |key| {
@@ -2810,9 +2895,11 @@ impl Gallery {
         });
 
         let name = text_input("Name", &self.kit_text_input_value)
+            .size(size)
             .style(style::text_input::rest(t, s))
-            .padding([10, 14])
+            .padding(self.field_padding())
             .on_input_maybe(live.then_some(Message::KitTextInputChanged));
+        let name = widget::stop_room(t, name);
 
         let segment = self.segment_selected;
         let segments =
@@ -2835,7 +2922,7 @@ impl Gallery {
             ),
             row("Brightness", None, volume),
             row("Follow the system", Some("Which look the apps take"), modes),
-            row("Name of this device", Some("Other devices see it"), name.into()),
+            row("Name of this device", Some("Other devices see it"), name),
             row("Appearance", None, segments),
             row(
                 "Put every setting on this page back to the value that it had when it was new",
