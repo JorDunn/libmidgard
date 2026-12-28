@@ -239,7 +239,7 @@ where
         // The first read, before any event, finds a change made between
         // `load` and `watch`.
         let read = follower.read();
-        let wait = doubt.wait(read.half_saved, read.age, Instant::now());
+        let wait = doubt.wait(read.half_saved, read.age, follower.now());
         if wait.is_zero() {
             if let Some(event) = follower.news(read.found) {
                 if out.send(event).await.is_err() {
@@ -386,6 +386,16 @@ where
             #[cfg(test)]
             hook: None,
         }
+    }
+
+    /// The time that [`Doubt`] counts in. A test can give its own, so that a
+    /// slow machine does not end a wait that the test is about.
+    fn now(&self) -> Instant {
+        #[cfg(test)]
+        if let Some(now) = self.paced_now() {
+            return now;
+        }
+        Instant::now()
     }
 
     /// Read the file again.
