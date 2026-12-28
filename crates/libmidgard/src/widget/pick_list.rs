@@ -56,13 +56,15 @@ use crate::style;
 /// partly or wholly out of view, the first press only brings it back. Escape
 /// closes the menu and changes nothing. Both put the focus back on the field.
 /// No other key without a modifier reaches the page while the menu is open,
-/// Tab apart. While the menu is closed, the arrow keys change nothing and are
-/// left to the app.
+/// Tab apart; a letter or sign typed with Shift does not either. While the menu
+/// is closed, the arrow keys change nothing and are left to the app.
+///
+/// **New choices** in an open menu leave the highlight on the choice with the
+/// same label. When that one is gone, it goes to the current choice.
 ///
 /// **Closing.** A press outside, a press on the field and the Tab key also
 /// close the menu and change nothing. So does the field when it goes out of
-/// view. Shift+Tab goes back to the field, and closes the menu when the focus
-/// leaves the field.
+/// view. Shift+Tab leaves the focus on the field.
 ///
 /// The field is a stop in iced's focus order. Do not wrap it in a
 /// [`focus_stop`](super::focus_stop). The Tab key is up to the app, as there.
@@ -254,9 +256,31 @@ impl Choice for Menu {
         }
     }
 
+    /// The highlight stays on its choice, which is known by its label and, for
+    /// equal labels, by how many of them are before it.
     fn show(&mut self, given: &Given) {
+        let old = &self.given.labels;
+        let kept = self.cursor.and_then(|row| {
+            let label = old.get(row)?;
+            let before = old[..row].iter().filter(|l| *l == label).count();
+            let same = given.labels.iter().enumerate();
+            let mut same = same.filter(|(_, l)| *l == label);
+            same.nth(before).map(|(row, _)| row)
+        });
+        let now = kept.or(given.selected);
+        let moved = now != self.cursor;
         self.given = given.clone();
-        self.cursor = self.cursor.filter(|row| *row < given.labels.len());
+        self.cursor = now;
+        // After a row that was in view, not after one that the user left.
+        if moved && self.seen.get() {
+            self.follow();
+        } else if moved {
+            self.tried = false;
+        }
+    }
+
+    fn holds_characters(&self) -> bool {
+        true
     }
 
     fn open(&mut self) {

@@ -45,6 +45,12 @@ pub(super) trait Choice: 'static {
         focus: Option<usize>,
     ) -> Option<Answer<Self::Value>>;
 
+    /// Whether a key that types a character, without Ctrl, Alt or Super, goes
+    /// no further. For a popover with no part to type in.
+    fn holds_characters(&self) -> bool {
+        false
+    }
+
     /// The height of the popover when it shows all that it can. The side of the
     /// button is chosen for this height, so that a popover that gets lower
     /// while the user works stays where it is. Zero for one that does not.
@@ -88,7 +94,8 @@ impl<V> Answer<V> {
 ///
 /// **Closing.** Apart from the answers of the [`Choice`], a press outside, a
 /// press on the button, and the Tab key past either end of the popover close
-/// it. So does the button when it goes out of view.
+/// it; past the first part, the focus is then on the button. So does the button
+/// when it goes out of view.
 pub(super) fn picker<'a, C: Choice, M: 'a>(
     t: &Theme,
     cx: Chrome,
@@ -365,13 +372,18 @@ impl<C: Choice, M> Widget<M, iced::Theme, iced::Renderer> for Picker<'_, C, M> {
         );
         // The operation may have moved the focus, also to another control.
         let now = stop(content, tree, parts, renderer, None);
+        // From a part to anywhere outside, the button included.
+        let left = focus.is_some() && now.is_none();
         let moved = *focus != now;
         *focus = now;
         *last = now.unwrap_or(*last);
         if moved {
             self.content = None;
         }
-        if now.is_none() && stop(&mut self.button, button, layout, renderer, None).is_none() {
+        // The button may have the focus while the popover is open, but only
+        // when no part had it before.
+        if left || now.is_none() && stop(&mut self.button, button, layout, renderer, None).is_none()
+        {
             state.open = None;
         }
     }
@@ -623,6 +635,17 @@ impl<C: Choice, M> overlay::Overlay<M, iced::Theme, iced::Renderer> for Popover<
                     }
                     return;
                 }
+            }
+            // Or the app would take it for a shortcut of its own.
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: Key::Character(_),
+                modifiers,
+                ..
+            }) if self.state.choice.holds_characters()
+                && modifiers.difference(keyboard::Modifiers::SHIFT).is_empty() =>
+            {
+                shell.capture_event();
+                return;
             }
             // The app's. iced's text field would let go of the focus.
             Event::Keyboard(keyboard::Event::KeyPressed {

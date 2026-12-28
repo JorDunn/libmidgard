@@ -45,9 +45,10 @@ use crate::style;
 /// tell such a change from an app that adjusts the colors it gets. Both put the
 /// focus back on the button. Enter does nothing while the hex text is wrong. A
 /// press outside, a press on the button, and the Tab key past either end of the
-/// picker also close it and keep the color. So does the button when it goes out
-/// of view, because the page scrolls or the window becomes smaller: the color
-/// is then the last one that `on_change` got, and the focus is nowhere.
+/// picker also close it and keep the color; Shift+Tab on the area leaves the
+/// focus on the button. So does the button when it goes out of view, because
+/// the page scrolls or the window becomes smaller: the color is then the last
+/// one that `on_change` got, and the focus is nowhere.
 ///
 /// **Keyboard.** Enter or Space on the button opens the picker, with the focus
 /// on the area. The button, the area, the two strips and the field are stops in

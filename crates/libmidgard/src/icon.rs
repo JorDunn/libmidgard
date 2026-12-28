@@ -1311,7 +1311,6 @@ mod tests {
         }
     }
 
-    /// Classic draws the assets as they are.
     #[test]
     fn minus_is_plus_without_its_upright_line() {
         let source = |icon: Icon| std::str::from_utf8(icon.bytes()).unwrap();
@@ -1321,6 +1320,7 @@ mod tests {
         assert_eq!(source(Icon::Minus), expected);
     }
 
+    /// Classic draws the assets as they are.
     #[test]
     fn classic_draws_the_untouched_assets() {
         let stroke = classic().geometry.stroke.icon;

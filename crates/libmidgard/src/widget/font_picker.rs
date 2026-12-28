@@ -63,7 +63,8 @@ use crate::style;
 ///
 /// **Closing.** A press outside, a press on the button, and the Tab key past
 /// either end of the popover also close the list and change nothing. So does
-/// the button when it goes out of view.
+/// the button when it goes out of view. Shift+Tab on the search field leaves
+/// the focus on the button.
 ///
 /// The button, the search field and its clear button are stops in iced's focus
 /// order. Do not wrap
