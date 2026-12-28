@@ -68,7 +68,9 @@ pub use focus::{focus_stop, keep_focus_in_view, stop_room};
 pub use font_picker::font_picker;
 pub use panel::{panel, Dock, PanelSpec};
 pub use pick_list::pick_list;
-pub use settings_row::{settings_group, settings_row, SettingsRow};
+pub use settings_row::{
+    settings_group, settings_group_with, settings_row, SettingsGroup, SettingsRow,
+};
 pub use sidebar_list::{sidebar_list, SidebarEntry};
 pub use split_view::split_view;
 pub use tab_bar::{tab_bar, TabSpec};
@@ -338,14 +340,27 @@ fn section_label_text<'a>(t: &Theme, label: &'a str) -> Cow<'a, str> {
 /// `text.tertiary` when there is one (spec section 3.6). With `Some(2)` and
 /// the title "Display", Index (mark `"§"`) renders "§2 Display" and Classic
 /// (no mark) renders "Display". Without a number the mark stands alone
-/// before the title ("§ Display"). The title is shown as written.
+/// before the title ("§ Display"). The title is shown as written. A title that
+/// is wider than its room wraps, also inside a long word, and the mark stays
+/// with its first line.
 pub fn section_heading<'a, M: 'a>(
     t: &Theme,
     cx: Chrome,
     number: Option<u32>,
     title: &'a str,
 ) -> Element<'a, M> {
-    let title = text::role(t, cx, TypeRole::Section, text::TextTier::Primary, title);
+    heading(t, cx, number, title.into())
+}
+
+/// [`section_heading`] with a title that it may own.
+fn heading<'a, M: 'a>(
+    t: &Theme,
+    cx: Chrome,
+    number: Option<u32>,
+    title: Cow<'a, str>,
+) -> Element<'a, M> {
+    let title = text::role(t, cx, TypeRole::Section, text::TextTier::Primary, title)
+        .wrapping(Wrapping::WordOrGlyph);
     match section_mark_text(t, number) {
         None => title.into(),
         Some(mark) => row![
@@ -353,7 +368,6 @@ pub fn section_heading<'a, M: 'a>(
             title
         ]
         .spacing(t.sizes.pill_gap)
-        .align_y(Center)
         .into(),
     }
 }

@@ -935,8 +935,20 @@ The text wraps and the row grows. A control that fills the width, such as a slid
 text field, gets half of the row. Any other control keeps its width. Where that leaves
 the text less than a third of the row, the control goes under the text.
 
-Rows stack into a group (`widget::settings_group`): a section heading, `pill_gap`, then
-the rows with a `rule.hairline` divider between them.
+Rows stack into a group: a section heading and an optional help text, `pill_gap`, then
+the rows with a `rule.hairline` divider between them. `widget::settings_group` takes a
+title. `widget::settings_group_with` takes a `SettingsGroup`, where the title and the help
+are both optional.
+
+| Part of a group | Recipe |
+|---|---|
+| Title | `widget::section_heading` without a number |
+| Help text | `Secondary`, `text.secondary`, `gap_tight` under the title |
+
+With no title, the help text is the first thing in the group. With neither, the group is
+its rows alone, with no space above them. An empty string is the same as no text. The title
+and the help wrap, also inside a long word, and the section mark stays with the first line
+of the title.
 
 The row is no stop for the Tab key; its control is. A text field takes the focus itself,
 and the other controls take it from `widget::focus_stop`. Such a target is at least
