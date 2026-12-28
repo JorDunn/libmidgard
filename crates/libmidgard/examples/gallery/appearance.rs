@@ -1,15 +1,13 @@
-//! The gallery's theme and mode selection: what the pickers write to
+//! The gallery's theme and mode selection: how the pickers save to
 //! `theme.toml`, how a pick is previewed before the watcher reports back,
 //! and which watcher events change the theme. Plain functions, so the unit
 //! tests below need neither a window nor the real config directory.
 
-use std::io;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use midgard::live::{self, AppearanceEvent};
 use midgard::Theme;
-use midgard_theme::paths::Env;
+use midgard_config::Config;
 use midgard_theme::{Loaded, Mode, Preference, Selection, SystemAppearance};
 
 /// What the mode picker offers. `FollowSystem` is `mode = "auto"`.
@@ -62,34 +60,22 @@ pub fn with_mode(sel: &Selection, choice: ModeChoice) -> Selection {
     }
 }
 
-/// The `theme.toml` text for `sel` (spec section 2.4 keys).
-pub fn selection_to_toml(sel: &Selection) -> String {
-    let mode = match sel.mode {
-        Preference::Auto => "auto",
-        Preference::Fixed(Mode::Light) => "light",
-        Preference::Fixed(Mode::Dark) => "dark",
-    };
-    let motion = match sel.reduce_motion {
-        Preference::Auto => "auto",
-        Preference::Fixed(true) => "on",
-        Preference::Fixed(false) => "off",
-    };
-    format!(
-        "schema = 2\ntheme = \"{}\"\nmode = \"{mode}\"\nreduce_motion = \"{motion}\"\n",
-        sel.theme
-    )
-}
-
-/// Write `sel` as the user's `theme.toml` under `env`'s config directory,
-/// creating the directory if needed. Returns the file written.
-pub fn save_selection(env: &Env, sel: &Selection) -> io::Result<PathBuf> {
-    let dir = env
-        .config_dir()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no config directory (no HOME)"))?;
-    std::fs::create_dir_all(&dir)?;
-    let path = dir.join("theme.toml");
-    std::fs::write(&path, selection_to_toml(sel))?;
-    Ok(path)
+/// Save `sel` to the user's `theme.toml` with [`Config::save_selection`],
+/// which keeps the comments and other keys in the file. Returns the text for
+/// the status line: `Ok` after a save, `Err` when the file stays as it was.
+///
+/// The save waits for the disk. The gallery calls it on the UI thread, so
+/// that quick picks are saved in order; an app that must not stall should run
+/// it off that thread.
+pub fn save_selection(config: &Config, sel: &Selection) -> Result<String, String> {
+    match config.save_selection(sel) {
+        Ok(saved) => Ok(match saved.copied_from {
+            // The user followed this system file until now.
+            Some(system) => format!("Saved theme.toml, as a copy of {}", system.display()),
+            None => "Saved theme.toml".into(),
+        }),
+        Err(e) => Err(format!("Could not save theme.toml: {e}")),
+    }
 }
 
 /// Preview a pick at once, without waiting for the watcher. For `auto`,
@@ -135,8 +121,11 @@ pub fn subscription() -> iced::Subscription<AppearanceEvent> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use midgard_theme::paths::Env;
     use midgard_theme::ThemeError;
+    use std::path::PathBuf;
 
+    /// A temporary config folder, with the `Env` that reads from it.
     fn temp_env(name: &str) -> (Env, PathBuf) {
         let dir =
             std::env::temp_dir().join(format!("midgard-gallery-{name}-{}", std::process::id()));
@@ -173,40 +162,54 @@ mod tests {
     }
 
     #[test]
-    fn selection_text_round_trips_through_the_parser() {
-        for theme in ["index", "classic", "my-theme"] {
-            for (choice, _) in ModeChoice::ALL {
-                for motion in [
-                    Preference::Auto,
-                    Preference::Fixed(true),
-                    Preference::Fixed(false),
-                ] {
-                    let sel = Selection {
-                        theme: theme.into(),
-                        mode: choice.preference(),
-                        reduce_motion: motion,
-                    };
-                    let parsed = Selection::from_toml_str(&selection_to_toml(&sel)).unwrap();
-                    assert_eq!(parsed, sel);
-                }
-            }
-        }
-    }
-
-    #[test]
     fn save_writes_theme_toml_under_the_config_dir_only() {
         let (env, dir) = temp_env("save");
         let sel = with_mode(&Selection::default(), ModeChoice::Light);
-        let path = save_selection(&env, &sel).unwrap();
-        assert_eq!(path, dir.join("theme.toml"));
+        let status = save_selection(&Config::in_dir(&dir), &sel).unwrap();
+        assert!(status.starts_with("Saved theme.toml"), "{status}");
+        assert_eq!(Selection::read(&env).unwrap(), sel);
+        let written: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(written, ["theme.toml"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn save_keeps_the_comments_and_other_keys_of_theme_toml() {
+        let (env, dir) = temp_env("comments");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("theme.toml");
+        std::fs::write(
+            &path,
+            "# mine\nschema = 2\ntheme = \"index\" # keep\nextra = 1\n",
+        )
+        .unwrap();
+        let sel = with_theme(&Selection::default(), "classic");
+        save_selection(&Config::in_dir(&dir), &sel).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        for kept in ["# mine", "# keep", "extra = 1"] {
+            assert!(text.contains(kept), "lost {kept:?} in {text:?}");
+        }
         assert_eq!(Selection::read(&env).unwrap(), sel);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
-    fn save_without_a_config_dir_is_an_error() {
-        let err = save_selection(&Env::default(), &Selection::default()).unwrap_err();
-        assert_eq!(err.kind(), io::ErrorKind::NotFound);
+    fn a_refused_save_leaves_the_file_and_says_why() {
+        let (_, dir) = temp_env("refused");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("theme.toml");
+        let newer = "# from a newer release\nschema = 99\n";
+        std::fs::write(&path, newer).unwrap();
+        let status = save_selection(&Config::in_dir(&dir), &Selection::default()).unwrap_err();
+        assert!(
+            status.starts_with("Could not save theme.toml: "),
+            "{status}"
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), newer);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

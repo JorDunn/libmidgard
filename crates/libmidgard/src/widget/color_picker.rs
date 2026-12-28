@@ -16,7 +16,7 @@ use midgard_theme::{Chrome, Color, Theme, TypeRole, PADDINGS};
 
 use self::hsv::Hsv;
 use self::track::{Look, Swatch, Track};
-use super::focus::{focus_stop_at, WHOLE};
+use super::focus::{focus_stop_at, ring_reach, WHOLE};
 use super::picker::{picker, Answer, Choice};
 use super::{centered, keep_focus_in_view};
 use crate::convert::{font, ColorExt};
@@ -45,9 +45,10 @@ use crate::style;
 /// tell such a change from an app that adjusts the colors it gets. Both put the
 /// focus back on the button. Enter does nothing while the hex text is wrong. A
 /// press outside, a press on the button, and the Tab key past either end of the
-/// picker also close it and keep the color. So does the button when it goes out
-/// of view, because the page scrolls or the window becomes smaller: the color
-/// is then the last one that `on_change` got, and the focus is nowhere.
+/// picker also close it and keep the color; Shift+Tab on the area leaves the
+/// focus on the button. So does the button when it goes out of view, because
+/// the page scrolls or the window becomes smaller: the color is then the last
+/// one that `on_change` got, and the focus is nowhere.
 ///
 /// **Keyboard.** Enter or Space on the button opens the picker, with the focus
 /// on the area. The button, the area, the two strips and the field are stops in
@@ -347,7 +348,7 @@ fn content(t: &Theme, cx: Chrome, state: &Shades, focus: Option<usize>) -> Eleme
         part(Part::Shade, gap, radius.tile + gap),
         part(Part::Hue, 0.0, radius.control),
         part(Part::Alpha, 0.0, radius.control),
-        container(field).padding([0.0, style::container::focus_frame_padding(t)]),
+        container(field).padding([0.0, ring_reach(t)]),
     ]
     .spacing(gap);
     let rail = t.sizes.progress_girth;

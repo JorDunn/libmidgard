@@ -117,6 +117,10 @@ pub fn checkbox(
 /// A toggler (switch) at `radius.control`; the off track's boundary is
 /// `control.border` at `stroke.control_border`.
 ///
+/// The style does not set the size. Give the toggler
+/// `.size(t.sizes.toggle_height)`, and the knob is `sizes.toggle_knob`. iced
+/// draws the track twice as wide as it is tall: 56, not the style guide's 48.
+///
 /// The knob shares the track's radius, not `radius.knob`: iced's
 /// `toggler::Style` has a single `border_radius` for both.
 pub fn toggler(
@@ -201,6 +205,20 @@ mod tests {
                 hovered.background,
                 Background::Color(g.interaction.active_hover.into_iced())
             );
+        }
+    }
+
+    /// iced draws a toggler `size` tall, twice as wide, with the knob inside
+    /// it by `padding_ratio` of the height, rounded.
+    #[test]
+    fn a_toggler_at_the_token_height_has_the_token_knob() {
+        use toggler_widget::Status;
+        for (t, cx) in crate::style::every_theme_and_chrome() {
+            let height = t.sizes.toggle_height;
+            let status = Status::Active { is_toggled: false };
+            let style = toggler(&t, cx)(&iced::Theme::Dark, status);
+            let padding = (style.padding_ratio * height).round();
+            assert_eq!(height - 2.0 * padding, t.sizes.toggle_knob);
         }
     }
 

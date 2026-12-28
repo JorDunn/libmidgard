@@ -144,11 +144,10 @@ async fn decoded(
 /// **Pressing.** Without `on_press` this is a picture and no stop for the Tab
 /// key. With it, in every state, the thumbnail is one stop, and a press, Enter
 /// or Space sends the message. The box then has a frame of `sizes.gap_tight` on
-/// each side, which shows the pointer, and the focus ring goes round that frame
-/// or inside it, as in [`focus_stop`](super::focus_stop). So the whole is larger
-/// than `size`. Do not wrap it in a `focus_stop`. The Tab key is up to the app,
-/// as there. It has no look for the chosen one of several images: say that beside
-/// it.
+/// each side, which shows the pointer, and the focus ring goes round that frame,
+/// as in [`focus_stop`](super::focus_stop). So the whole is larger than `size`.
+/// Do not wrap it in a `focus_stop`. The Tab key is up to the app, as there. It
+/// has no look for the chosen one of several images: say that beside it.
 ///
 /// ```no_run
 /// use midgard::widget::{self, Thumbnail};

@@ -46,14 +46,17 @@ mod disclosure_row;
 mod focus;
 mod font_picker;
 mod panel;
+mod pick_list;
 mod picker;
 mod settings_row;
 mod sidebar_list;
 mod split_view;
+mod still;
 mod tab_bar;
 #[cfg(test)]
 pub(crate) mod testing;
 pub mod text;
+mod text_field;
 mod thumbnail;
 
 pub use crate::style::container::BannerStatus;
@@ -63,13 +66,17 @@ pub use color_picker::color_picker;
 pub(crate) use disclosure_row::build as disclosure_row_with;
 pub use disclosure_row::{disclosure_row, Disclosure, DisclosureRow};
 pub(crate) use focus::button_stop;
-pub use focus::{focus_stop, keep_focus_in_view};
+pub use focus::{focus_stop, keep_focus_in_view, stop_room};
 pub use font_picker::font_picker;
 pub use panel::{panel, Dock, PanelSpec};
-pub use settings_row::{settings_group, settings_row, SettingsRow};
+pub use pick_list::pick_list;
+pub use settings_row::{
+    settings_group, settings_group_with, settings_row, SettingsGroup, SettingsRow,
+};
 pub use sidebar_list::{sidebar_list, SidebarEntry};
 pub use split_view::split_view;
 pub use tab_bar::{tab_bar, TabSpec};
+pub use text_field::{text_field, text_field_disabled};
 pub use thumbnail::{thumbnail, Thumbnail, ThumbnailError, ThumbnailImage};
 
 use std::borrow::Cow;
@@ -336,14 +343,27 @@ fn section_label_text<'a>(t: &Theme, label: &'a str) -> Cow<'a, str> {
 /// `text.tertiary` when there is one (spec section 3.6). With `Some(2)` and
 /// the title "Display", Index (mark `"§"`) renders "§2 Display" and Classic
 /// (no mark) renders "Display". Without a number the mark stands alone
-/// before the title ("§ Display"). The title is shown as written.
+/// before the title ("§ Display"). The title is shown as written. A title that
+/// is wider than its room wraps, also inside a long word, and the mark stays
+/// with its first line.
 pub fn section_heading<'a, M: 'a>(
     t: &Theme,
     cx: Chrome,
     number: Option<u32>,
     title: &'a str,
 ) -> Element<'a, M> {
-    let title = text::role(t, cx, TypeRole::Section, text::TextTier::Primary, title);
+    heading(t, cx, number, title.into())
+}
+
+/// [`section_heading`] with a title that it may own.
+fn heading<'a, M: 'a>(
+    t: &Theme,
+    cx: Chrome,
+    number: Option<u32>,
+    title: Cow<'a, str>,
+) -> Element<'a, M> {
+    let title = text::role(t, cx, TypeRole::Section, text::TextTier::Primary, title)
+        .wrapping(Wrapping::WordOrGlyph);
     match section_mark_text(t, number) {
         None => title.into(),
         Some(mark) => row![
@@ -351,7 +371,6 @@ pub fn section_heading<'a, M: 'a>(
             title
         ]
         .spacing(t.sizes.pill_gap)
-        .align_y(Center)
         .into(),
     }
 }
@@ -1322,9 +1341,12 @@ pub fn search_field<'a, M: Clone + 'a>(
 }
 
 /// The disabled [`search_field`]: the same field with no `on_input` (iced
-/// reports `Status::Disabled`), dimmed glyph and text, the resting fill
+/// draws it as `Status::Disabled`), dimmed glyph and text, the resting fill
 /// kept ([`style::text_input::search`]'s no-jump rule), and **no clear
 /// button** — a field you cannot edit has nothing to clear.
+///
+/// It takes no pointer, key or focus, so the Tab key passes it, and its text
+/// cannot be selected or copied. A value that does not fit shows its start.
 pub fn search_field_disabled<'a, M: Clone + 'a>(
     t: &Theme,
     cx: Chrome,
@@ -1402,6 +1424,11 @@ fn search_field_inner<'a, M: Clone + 'a>(
     if let Some(id) = id {
         input = input.id(id);
     }
+    let input: Element<'a, Option<M>> = if enabled {
+        input.into()
+    } else {
+        Element::new(still::Still(input.into()))
+    };
 
     let tint = if enabled {
         g.text.secondary

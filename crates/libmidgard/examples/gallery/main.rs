@@ -32,16 +32,17 @@ use iced::{Element, Fill, Point, Rectangle, Size, Task};
 use midgard::canvas::SelectionChrome;
 use midgard::fonts::FontFamilies;
 use midgard::indeterminate::indeterminate_rule;
+use midgard::live::system::sync_color_scheme_change;
 use midgard::marquee::marquee;
 use midgard::style::container::{DashState, ScrimKind, SessionStatus};
 use midgard::widget::{
-    Banner, BannerStatus, Disclosure, DisclosureRow, Dock, Emphasis, PanelSpec, SettingsRow,
-    SidebarEntry, TabSpec, Thumbnail,
+    Banner, BannerStatus, Disclosure, DisclosureRow, Dock, Emphasis, PanelSpec, SettingsGroup,
+    SettingsRow, SidebarEntry, TabSpec, Thumbnail,
 };
 use midgard::{
     avatar, chrome, convert, icon, motion, style, widget, Chrome, ColorExt, Icon, Theme,
 };
-use midgard_theme::paths::Env;
+use midgard_config::Config;
 use midgard_theme::{Catalog, Mode, Selection};
 use midgard_theme::{TypeRole, BEHAVIOUR, PADDINGS};
 
@@ -49,6 +50,33 @@ use appearance::{EventOutcome, ModeChoice};
 
 /// The options shown in the Widgets page's pick list demo.
 const PICK_LIST_OPTIONS: &[&str] = &["Light", "Dark", "Auto"];
+
+/// Choices with one label that no field of the specimen has room for.
+const LONG_CHOICES: &[&str] = &[
+    "Follow the time of day where this computer is, and change over slowly at dusk and at dawn",
+    "Always the same",
+];
+
+/// Choices that a low window has no room for.
+const MANY_CHOICES: &[&str] = &[
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+    "Every month",
+    "Every other month",
+    "Twice a year",
+    "Once a year",
+    "Never",
+];
 
 /// The rows of the split view specimen's two panes: glyph, name and size.
 const SPLIT_LEFT: &[(Icon, &str, &str)] = &[
@@ -388,6 +416,8 @@ enum Message {
     FontsFound(FontFamilies),
     /// A family of the font picker specimen, by its index.
     FontPicked(usize, String),
+    /// A choice in the `widget::pick_list` specimen, by row.
+    ChoiceMade(usize, &'static str),
     /// One of the [`PAINTINGS`], by its index.
     ThumbnailLoaded(usize, Thumbnail),
     /// Steps the thumbnail that can be pressed to its next state.
@@ -482,6 +512,8 @@ struct Gallery {
     banner_presses: usize,
     slider_value: f32,
     pick_list_selected: Option<&'static str>,
+    /// The values of the `widget::pick_list` specimen.
+    made_choices: [Option<&'static str>; 3],
     kit_text_input_value: String,
     radio_selected: bool,
     segment_selected: usize,
@@ -556,6 +588,7 @@ impl Gallery {
             banner_presses: 0,
             slider_value: 40.0,
             pick_list_selected: Some(PICK_LIST_OPTIONS[0]),
+            made_choices: [Some(LONG_CHOICES[0]), None, Some("March")],
             kit_text_input_value: String::new(),
             radio_selected: true,
             segment_selected: 0,
@@ -595,6 +628,7 @@ impl Gallery {
             Message::ColorPicked(index, color) => self.picked[index] = color,
             Message::FontsFound(fonts) => self.fonts = Some(fonts),
             Message::FontPicked(index, family) => self.picked_fonts[index] = family,
+            Message::ChoiceMade(row, choice) => self.made_choices[row] = Some(choice),
             Message::ThumbnailLoaded(index, thumbnail) => self.thumbnails[index] = thumbnail,
             Message::ThumbnailPressed => self.thumbnail_presses += 1,
             Message::BannerAction => self.banner_presses += 1,
@@ -635,16 +669,20 @@ impl Gallery {
                 self.save_and_preview();
             }
             Message::ModePicked(choice) => {
+                // The mode in the file, not the last pick: a refused save
+                // leaves a pick here that was never saved.
+                let before = Selection::discover().unwrap_or_else(|_| self.selection.clone());
                 self.selection = appearance::with_mode(&self.selection, choice);
                 if self.save_and_preview() {
                     // Only a mode switch writes the system colour scheme,
-                    // and only after `theme.toml` is saved (spec 5.5).
-                    // `auto` writes nothing.
-                    let selection = self.selection.clone();
+                    // and only after `theme.toml` is saved (spec 5.5). A
+                    // switch to `auto` clears it; the same mode again
+                    // writes nothing.
+                    let after = self.selection.clone();
                     return Task::perform(
                         async move {
-                            match midgard::live::system::sync_color_scheme(&selection).await {
-                                Ok(None) => "Follow system: system colour scheme left alone".into(),
+                            match sync_color_scheme_change(&before, &after).await {
+                                Ok(None) => "Same mode: system colour scheme left alone".into(),
                                 Ok(Some(outcome)) => {
                                     format!("System colour scheme: {outcome:?}")
                                 }
@@ -697,13 +735,13 @@ impl Gallery {
     /// once; the watcher then confirms. Returns whether the save worked.
     fn save_and_preview(&mut self) -> bool {
         self.theme = appearance::preview(&self.selection, self.theme.mode).theme;
-        match appearance::save_selection(&Env::from_process(), &self.selection) {
-            Ok(path) => {
-                self.status = format!("Saved {}", path.display());
+        match appearance::save_selection(&Config::new(), &self.selection) {
+            Ok(status) => {
+                self.status = status;
                 true
             }
-            Err(e) => {
-                self.status = format!("Could not save theme.toml: {e}");
+            Err(status) => {
+                self.status = status;
                 false
             }
         }
@@ -891,6 +929,9 @@ impl Gallery {
                 text("Banners").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.banner_specimen(primary)),
                 self.labeled_surface_row(secondary, self.banner_specimen(secondary)),
+                text("Pick list").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(primary, self.pick_list_specimen(primary)),
+                self.labeled_surface_row(secondary, self.pick_list_specimen(secondary)),
                 text("Color picker").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.color_picker_specimen(primary)),
                 self.labeled_surface_row(secondary, self.color_picker_specimen(secondary)),
@@ -1444,6 +1485,7 @@ impl Gallery {
                     .style(style::toggles::checkbox(t, s))
                     .on_toggle(Message::CheckboxToggled),
                 toggler(self.toggler_toggled)
+                    .size(t.sizes.toggle_height)
                     .label("Toggler")
                     .style(style::toggles::toggler(t, s))
                     .on_toggle(Message::TogglerToggled),
@@ -2739,6 +2781,7 @@ impl Gallery {
             let groups = column![
                 self.settings_rows(s, "Display", None),
                 self.settings_rows(s, "Managed", Some("Your administrator turned this off")),
+                self.group_headings(s),
             ]
             .spacing(t.sizes.popover_padding);
             widget::keep_focus_in_view(
@@ -2749,7 +2792,123 @@ impl Gallery {
                     .height(360),
             )
         };
-        row![page(Fill), page(260.into())].spacing(24).into()
+        column![
+            row![page(Fill), page(260.into())].spacing(24),
+            container(self.form_fields(s)).width(520),
+        ]
+        .spacing(24)
+        .into()
+    }
+
+    /// Groups with each mix of title and help, and one with a title and a
+    /// help text that are one long word each (style guide §8, "Settings row").
+    fn group_headings(&self, s: Chrome) -> Element<'_, Message> {
+        let t = &self.theme;
+        let word = "Donaudampfschifffahrtsgesellschaftskapitaensmuetzenhalterung";
+        let help = "What the settings of this group are for, in as many lines as it takes";
+        let groups = [
+            (None, None),
+            (None, Some(help)),
+            (Some("Title and help"), Some(help)),
+            (Some(word), Some(word)),
+        ]
+        .map(|(title, help)| {
+            let words = SettingsRow {
+                label: match (title, help) {
+                    (None, None) => "A group with no title and no help".into(),
+                    _ => "A setting".into(),
+                },
+                ..SettingsRow::default()
+            };
+            let value = text("On").size(t.typography.role(TypeRole::Body).size);
+            let group = SettingsGroup {
+                title: title.map(Into::into),
+                help: help.map(Into::into),
+            };
+            let row = widget::settings_row(t, s, words, value);
+            widget::settings_group_with(t, s, group, [row])
+        });
+        iced::widget::Column::with_children(groups)
+            .spacing(t.sizes.popover_padding)
+            .into()
+    }
+
+    /// The pick list of the settings and form specimens.
+    fn mode_choice(&self, s: Chrome) -> Element<'_, Message> {
+        widget::pick_list(
+            &self.theme,
+            s,
+            PICK_LIST_OPTIONS,
+            self.pick_list_selected,
+            "Choose one",
+            Message::PickListSelected,
+        )
+    }
+
+    /// Form fields at the end of rows (style guide §8, "Text fields"): a
+    /// text field, a pick list, a field with a unit and step buttons and a
+    /// disabled field line up. Too wide for the narrow page of the specimen above.
+    fn form_fields(&self, s: Chrome) -> Element<'_, Message> {
+        let t = &self.theme;
+        let row = |label: &'static str, reason: Option<&'static str>, control| {
+            let words = SettingsRow {
+                label: label.into(),
+                disabled: reason.map(Into::into),
+                ..SettingsRow::default()
+            };
+            widget::settings_row(t, s, words, control)
+        };
+
+        let name = widget::text_field(
+            t,
+            s,
+            "Name of the theme",
+            &self.kit_text_input_value,
+            Message::KitTextInputChanged,
+            Some(Message::DemoPressed),
+            iced::widget::Id::unique(),
+        );
+
+        let modes = self.mode_choice(s);
+
+        let value = self.slider_value;
+        let step = |kind: Icon, to: f32| {
+            let change = Message::SliderChanged(to.clamp(0.0, 100.0));
+            let tint = t.ground(s).text.primary.into_iced();
+            let button = widget::icon_button(t, s, kind, None, tint, Some(change.clone()));
+            widget::focus_stop(t, s, button, move |key| {
+                press_key(key).then_some(change.clone())
+            })
+        };
+        let amount = widget::text_field(
+            t,
+            s,
+            "Amount",
+            &format!("{value:.0}"),
+            move |typed| Message::SliderChanged(typed.parse().unwrap_or(value).clamp(0.0, 100.0)),
+            None,
+            iced::widget::Id::unique(),
+        );
+        let amount = row![
+            amount,
+            text("%"),
+            step(Icon::Minus, value - 5.0),
+            step(Icon::Plus, value + 5.0),
+        ]
+        .spacing(t.sizes.gap_tight)
+        .align_y(iced::Center);
+
+        let rows = [
+            row("Name", None, name),
+            row("Mode", None, modes),
+            row("Brightness", None, amount.into()),
+            row(
+                "Based on",
+                Some("A built-in theme keeps its base"),
+                widget::text_field_disabled(t, s, "No base", "Index"),
+            ),
+        ];
+        widget::settings_group(t, s, "Form fields", rows)
     }
 
     /// One group of the settings specimen, disabled when there is a `reason`.
@@ -2772,8 +2931,7 @@ impl Gallery {
 
         let on = self.toggler_toggled;
         let toggle = toggler(on)
-            // The 28 tall track of the style guide.
-            .size(28)
+            .size(t.sizes.toggle_height)
             .style(style::toggles::toggler(t, s))
             .on_toggle_maybe(live.then_some(Message::TogglerToggled));
         let toggle = widget::focus_stop(t, s, toggle, move |key| {
@@ -2794,20 +2952,22 @@ impl Gallery {
             Some(Message::SliderChanged(value))
         });
 
-        let mode = self.pick_list_selected;
-        let modes = pick_list(PICK_LIST_OPTIONS, mode, Message::PickListSelected)
-            .style(style::pick_list::field(t, s))
-            .menu_style(style::pick_list::menu(t, s));
-        let modes = widget::focus_stop(t, s, modes, move |key| {
-            let now = PICK_LIST_OPTIONS.iter().position(|o| Some(*o) == mode);
-            choice_key(key, now.unwrap_or(0), PICK_LIST_OPTIONS.len())
-                .map(|i| Message::PickListSelected(PICK_LIST_OPTIONS[i]))
-        });
+        let modes = self.mode_choice(s);
 
-        let name = text_input("Name", &self.kit_text_input_value)
-            .style(style::text_input::rest(t, s))
-            .padding([10, 14])
-            .on_input_maybe(live.then_some(Message::KitTextInputChanged));
+        let value = &self.kit_text_input_value;
+        let name = if live {
+            widget::text_field(
+                t,
+                s,
+                "Name",
+                value,
+                Message::KitTextInputChanged,
+                None,
+                iced::widget::Id::unique(),
+            )
+        } else {
+            widget::text_field_disabled(t, s, "Name", value)
+        };
 
         let segment = self.segment_selected;
         let segments =
@@ -2830,7 +2990,7 @@ impl Gallery {
             ),
             row("Brightness", None, volume),
             row("Follow the system", Some("Which look the apps take"), modes),
-            row("Name of this device", Some("Other devices see it"), name.into()),
+            row("Name of this device", Some("Other devices see it"), name),
             row("Appearance", None, segments),
             row(
                 "Put every setting on this page back to the value that it had when it was new",
@@ -2900,6 +3060,34 @@ impl Gallery {
             widget::settings_row(t, s, words, picker)
         });
         widget::settings_group(t, s, "Colors", rows)
+    }
+
+    /// `widget::pick_list` (style guide §8) in settings rows: a label that is
+    /// too long for its field and menu, no choice yet, and a list that can
+    /// be longer than the window.
+    fn pick_list_specimen(&self, s: Chrome) -> Element<'_, Message> {
+        let t = &self.theme;
+        let lists = [
+            ("Night colors", LONG_CHOICES),
+            ("No choice yet", PICK_LIST_OPTIONS),
+            ("Long list", MANY_CHOICES),
+        ];
+        let rows = lists.into_iter().enumerate().map(|(i, (label, choices))| {
+            let words = SettingsRow {
+                label: label.into(),
+                ..SettingsRow::default()
+            };
+            let list = widget::pick_list(
+                t,
+                s,
+                choices,
+                self.made_choices[i],
+                "Choose one",
+                move |choice| Message::ChoiceMade(i, choice),
+            );
+            widget::settings_row(t, s, words, list)
+        });
+        widget::settings_group(t, s, "Choices", rows)
     }
 
     /// `widget::font_picker` (style guide §8) in settings rows, over the fonts
@@ -3414,8 +3602,9 @@ impl Gallery {
 
         // The saola-files parity-backlog glyphs, wrapped into rows of 14 so
         // they fit the page, at the two sizes menu rows and list rows use.
-        const BACKLOG: [Icon; 41] = [
+        const BACKLOG: [Icon; 42] = [
             Icon::Plus,
+            Icon::Minus,
             Icon::Columns2,
             Icon::LayoutList,
             Icon::ZoomIn,

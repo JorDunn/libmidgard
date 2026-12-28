@@ -45,6 +45,12 @@ pub(super) trait Choice: 'static {
         focus: Option<usize>,
     ) -> Option<Answer<Self::Value>>;
 
+    /// Whether a key that types a character, without Ctrl, Alt or Super, goes
+    /// no further. For a popover with no part to type in.
+    fn holds_characters(&self) -> bool {
+        false
+    }
+
     /// The height of the popover when it shows all that it can. The side of the
     /// button is chosen for this height, so that a popover that gets lower
     /// while the user works stays where it is. Zero for one that does not.
@@ -56,6 +62,12 @@ pub(super) trait Choice: 'static {
     /// whether [`content`](Self::content) must be built again for it.
     fn fit(&mut self, _t: &Theme, _room: f32) -> bool {
         false
+    }
+
+    /// The rectangle that the popover hangs from, and the greatest width that
+    /// it may have. `button` is where the button is in the window.
+    fn hang_from(&self, _t: &Theme, button: Rectangle) -> (Rectangle, f32) {
+        (button, f32::INFINITY)
     }
 
     /// The popover, while its stop number `focus` has the focus.
@@ -82,7 +94,8 @@ impl<V> Answer<V> {
 ///
 /// **Closing.** Apart from the answers of the [`Choice`], a press outside, a
 /// press on the button, and the Tab key past either end of the popover close
-/// it. So does the button when it goes out of view.
+/// it; past the first part, the focus is then on the button. So does the button
+/// when it goes out of view.
 pub(super) fn picker<'a, C: Choice, M: 'a>(
     t: &Theme,
     cx: Chrome,
@@ -359,13 +372,18 @@ impl<C: Choice, M> Widget<M, iced::Theme, iced::Renderer> for Picker<'_, C, M> {
         );
         // The operation may have moved the focus, also to another control.
         let now = stop(content, tree, parts, renderer, None);
+        // From a part to anywhere outside, the button included.
+        let left = focus.is_some() && now.is_none();
         let moved = *focus != now;
         *focus = now;
         *last = now.unwrap_or(*last);
         if moved {
             self.content = None;
         }
-        if now.is_none() && stop(&mut self.button, button, layout, renderer, None).is_none() {
+        // The button may have the focus while the popover is open, but only
+        // when no part had it before.
+        if left || now.is_none() && stop(&mut self.button, button, layout, renderer, None).is_none()
+        {
             state.open = None;
         }
     }
@@ -535,12 +553,16 @@ impl<C: Choice, M> overlay::Overlay<M, iced::Theme, iced::Renderer> for Popover<
     /// The node is the whole window, or iced would cut the shadow off. Its
     /// child is the popover.
     fn layout(&mut self, renderer: &iced::Renderer, window: Size) -> layout::Node {
-        let top = self.anchor.y - self.gap;
-        let bottom = self.anchor.y + self.anchor.height + self.gap;
+        let (anchor, widest) = self.state.choice.hang_from(self.theme, self.anchor);
+        let top = anchor.y - self.gap;
+        let bottom = anchor.y + anchor.height + self.gap;
         let above = (top - self.margin).max(0.0);
         let below = (window.height - self.margin - bottom).max(0.0);
+        // One that is as wide as what it hangs from lines up with it, also
+        // closer to the edge of the window than a popover of its own width.
+        let side = if widest.is_finite() { 0.0 } else { self.margin };
         let most = Size::new(
-            (window.width - 2.0 * self.margin).max(0.0),
+            (window.width - 2.0 * side).max(0.0).min(widest),
             above.max(below),
         );
         if self.state.choice.fit(self.theme, most.height) {
@@ -564,8 +586,8 @@ impl<C: Choice, M> overlay::Overlay<M, iced::Theme, iced::Renderer> for Popover<
         } else {
             top - height
         };
-        let right = window.width - self.margin - width;
-        let x = self.anchor.x.min(right).max(self.margin);
+        let right = window.width - side - width;
+        let x = anchor.x.min(right).max(side);
         // Whole pixels, or the focus ring would be soft.
         let node = node.move_to(Point::new(x.round(), y.round()));
 
@@ -613,6 +635,17 @@ impl<C: Choice, M> overlay::Overlay<M, iced::Theme, iced::Renderer> for Popover<
                     }
                     return;
                 }
+            }
+            // Or the app would take it for a shortcut of its own.
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: Key::Character(_),
+                modifiers,
+                ..
+            }) if self.state.choice.holds_characters()
+                && modifiers.difference(keyboard::Modifiers::SHIFT).is_empty() =>
+            {
+                shell.capture_event();
+                return;
             }
             // The app's. iced's text field would let go of the focus.
             Event::Keyboard(keyboard::Event::KeyPressed {

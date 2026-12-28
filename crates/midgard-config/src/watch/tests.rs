@@ -2,7 +2,7 @@ use std::fs::File;
 use std::io::Write;
 use std::os::unix::fs::symlink;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use super::*;
 use crate::testing::{panel, Panel, Tmp};
@@ -12,8 +12,10 @@ const SYSTEM: &str = "etc/midgard/config.toml";
 const BOTTOM: &str = "[panel]\nposition = \"bottom\"\n";
 const LEFT: &str = "[panel]\nposition = \"left\"\n";
 
-/// How long a test waits for an event it expects.
-const EXPECT: Duration = Duration::from_secs(5);
+/// How long a test waits for an event it expects. Far more than the watcher
+/// needs, because a busy machine can hold up a file write for many seconds. A
+/// passing test does not wait this long.
+const EXPECT: Duration = Duration::from_secs(60);
 /// How long a test listens to prove that no event comes: past the debounce.
 const QUIET: Duration = Duration::from_millis(300);
 
@@ -30,6 +32,9 @@ pub(super) enum Moment {
 pub(super) struct Hook {
     reads: usize,
     call: Box<dyn FnMut(usize, Moment) + Send>,
+    /// Set: [`Doubt`] counts this as the time of the first read, and each
+    /// later read as [`DEBOUNCE`] after the one before.
+    paced: Option<Instant>,
 }
 
 impl<T> Follower<T>
@@ -41,6 +46,12 @@ where
             hook.reads += usize::from(moment == Moment::BeforeRead);
             (hook.call)(hook.reads, moment);
         }
+    }
+
+    pub(super) fn paced_now(&self) -> Option<Instant> {
+        let hook = self.hook.as_ref()?;
+        let reads = u32::try_from(hook.reads).unwrap();
+        hook.paced.map(|start| start + DEBOUNCE * reads)
     }
 
     fn reload(&mut self) -> Option<Event<T>> {
@@ -71,11 +82,32 @@ impl App {
         loaded: &Loaded<Panel>,
         call: impl FnMut(usize, Moment) + Send + 'static,
     ) -> App {
+        App::hooked(config, loaded, None, call)
+    }
+
+    /// Like [`start_hooked`](App::start_hooked), for a save that is done
+    /// within a few reads. How long the reads take then does not matter: they
+    /// cannot run into the limit on doubt.
+    fn start_paced(
+        config: &Config,
+        loaded: &Loaded<Panel>,
+        call: impl FnMut(usize, Moment) + Send + 'static,
+    ) -> App {
+        App::hooked(config, loaded, Some(Instant::now()), call)
+    }
+
+    fn hooked(
+        config: &Config,
+        loaded: &Loaded<Panel>,
+        paced: Option<Instant>,
+        call: impl FnMut(usize, Moment) + Send + 'static,
+    ) -> App {
         let (out, events) = mpsc::channel(8);
         let mut follower = Follower::new(config, "panel", loaded);
         follower.hook = Some(Hook {
             reads: 0,
             call: Box::new(call),
+            paced,
         });
         start(config, follower, out).unwrap();
         App::with(Watcher { events })
@@ -359,11 +391,38 @@ fn changes_beside_the_config_folder_cause_no_read() {
     assert_eq!(reads.try_iter().count(), 0);
 }
 
+/// A running app whose first read is over, and a channel that gets the number
+/// of each later one.
+fn start_counting(tmp: &Tmp) -> (App, std::sync::mpsc::Receiver<usize>) {
+    let config = Config::from_env(&tmp.env());
+    let loaded = config.load("panel");
+    let (seen, reads) = std::sync::mpsc::channel();
+    // Old enough for the first read to be believed, so that it is the only one.
+    std::thread::sleep(DEBOUNCE);
+    let app = App::start_hooked(&config, &loaded, move |read, moment| {
+        if moment == Moment::AfterRead {
+            let _ = seen.send(read);
+        }
+    });
+    assert_eq!(reads.recv_timeout(EXPECT), Ok(1));
+    (app, reads)
+}
+
+/// An empty or broken file is read again after [`HALF_SAVED`], once or, if its
+/// time says that it is newer than the wait, twice. Held back until the limit
+/// it would be read many more times. Counted, because a busy machine can make
+/// any limit in seconds too short.
+#[track_caller]
+fn assert_believed_soon(reads: &std::sync::mpsc::Receiver<usize>) {
+    let count = reads.try_iter().count();
+    assert!((2..=3).contains(&count), "{count} reads");
+}
+
 #[test]
 fn changes_beside_the_config_folder_do_not_hold_a_broken_file_back() {
     let tmp = Tmp::new();
     tmp.write(USER, BOTTOM);
-    let mut app = App::start(&tmp);
+    let (mut app, reads) = start_counting(&tmp);
     let done = AtomicBool::new(false);
     std::thread::scope(|s| {
         s.spawn(|| {
@@ -373,12 +432,11 @@ fn changes_beside_the_config_folder_do_not_hold_a_broken_file_back() {
                 std::thread::sleep(Duration::from_millis(10));
             }
         });
-        let saved = Instant::now();
         tmp.write(USER, "");
         let event = app.wait(EXPECT);
         done.store(true, Ordering::Relaxed);
         assert!(matches!(event, Some(Event::Changed(_))), "{event:?}");
-        assert!(saved.elapsed() < SOON, "{:?}", saved.elapsed());
+        assert_believed_soon(&reads);
     });
 }
 
@@ -499,7 +557,8 @@ fn a_watcher_that_cannot_start_says_so_and_ends() {
 // A file that is read while it is being saved in place.
 
 /// Empties `file` just before read number `read`, writes `half` at once, and
-/// the rest of `text` just after that read. So the read always finds `half`.
+/// the rest of `text` just after that read. So the read always finds `half`,
+/// written a moment ago however slow the machine is.
 fn half_saved_at(
     read: usize,
     file: std::path::PathBuf,
@@ -513,6 +572,11 @@ fn half_saved_at(
             let mut writer = File::create(&file).unwrap();
             writer.write_all(half.as_bytes()).unwrap();
             open = Some(writer);
+        }
+        Moment::AfterContent => {
+            if let Some(writer) = &open {
+                writer.set_modified(SystemTime::now()).unwrap();
+            }
         }
         Moment::AfterRead => {
             if let Some(mut writer) = open.take() {
@@ -538,7 +602,7 @@ fn a_save_caught_halfway_by_the_first_read_gives_one_event() {
         tmp.write(USER, BOTTOM);
         let config = Config::from_env(&tmp.env());
         let hook = half_saved_at(1, tmp.path(USER), half, text);
-        let mut app = App::start_hooked(&config, &config.load("panel"), hook);
+        let mut app = App::start_paced(&config, &config.load("panel"), hook);
         app.expect_change(&panel("left"));
         app.expect_quiet();
     }
@@ -562,7 +626,7 @@ fn a_save_caught_halfway_by_a_later_read_gives_one_event() {
                 std::fs::write(&file, BOTTOM.replace("bottom", "right")).unwrap();
             }
         };
-        let mut app = App::start_hooked(&config, &config.load("panel"), hook);
+        let mut app = App::start_paced(&config, &config.load("panel"), hook);
         app.expect_change(&panel("left"));
         app.expect_quiet();
     }
@@ -574,7 +638,7 @@ fn a_system_file_caught_halfway_gives_one_event() {
     tmp.write(SYSTEM, BOTTOM);
     let config = Config::system_from_env(&tmp.env());
     let hook = half_saved_at(1, tmp.path(SYSTEM), "", LEFT);
-    let mut app = App::start_hooked(&config, &config.load("panel"), hook);
+    let mut app = App::start_paced(&config, &config.load("panel"), hook);
     app.expect_change(&panel("left"));
     app.expect_quiet();
 }
@@ -601,18 +665,14 @@ fn a_writer_that_pauses_after_emptying_the_file_gives_one_event() {
     app.expect_quiet();
 }
 
-/// "Within about a second", with room for a busy machine.
-const SOON: Duration = Duration::from_millis(1500);
-
 #[test]
 fn a_file_that_stays_empty_gives_the_defaults() {
     let tmp = Tmp::new();
     tmp.write(USER, BOTTOM);
-    let mut app = App::start(&tmp);
-    let saved = Instant::now();
+    let (mut app, reads) = start_counting(&tmp);
     tmp.write(USER, "");
     app.expect_change(&Panel::default());
-    assert!(saved.elapsed() < SOON, "{:?}", saved.elapsed());
+    assert_believed_soon(&reads);
     app.expect_quiet();
 }
 
@@ -620,8 +680,7 @@ fn a_file_that_stays_empty_gives_the_defaults() {
 fn a_file_that_stays_broken_gives_its_error() {
     let tmp = Tmp::new();
     tmp.write(USER, BOTTOM);
-    let mut app = App::start(&tmp);
-    let saved = Instant::now();
+    let (mut app, reads) = start_counting(&tmp);
     tmp.write(USER, "[panel]\nposition = \n");
     let event = app.wait(EXPECT);
     assert!(
@@ -631,7 +690,7 @@ fn a_file_that_stays_broken_gives_its_error() {
         ),
         "{event:?}"
     );
-    assert!(saved.elapsed() < SOON, "{:?}", saved.elapsed());
+    assert_believed_soon(&reads);
     app.expect_quiet();
 }
 
@@ -658,7 +717,7 @@ fn nothing_is_read_while_the_file_is_quiet() {
 #[test]
 fn saves_that_never_pause_do_not_hold_the_news_back() {
     // Each read finds a file that was changed a moment ago: good, or empty.
-    for (text, limit) in [(LEFT, SOON), ("", LIMIT_HALF_SAVED * 2)] {
+    for text in [LEFT, ""] {
         let tmp = Tmp::new();
         tmp.write(USER, BOTTOM);
         let config = Config::from_env(&tmp.env());
@@ -669,7 +728,8 @@ fn saves_that_never_pause_do_not_hold_the_news_back() {
         let mut app = App::start_hooked(&config, &loaded, move |_, _| {
             std::fs::write(&file, text).unwrap();
         });
-        assert!(app.wait(limit).is_some(), "{text:?}");
+        // When the news is due is `doubt_ends_whatever_the_reads_find`.
+        assert!(app.wait(EXPECT).is_some(), "{text:?}");
     }
 }
 
@@ -704,14 +764,14 @@ fn a_half_save_counts_as_one_when_the_file_is_full_right_after_the_read() {
         let loaded = config.load("panel");
         let file = tmp.path(USER);
         // One save after another, each caught halfway and done a moment later.
-        // For longer than a second, so the watcher holds on until it reads a
-        // whole file.
+        // Many more than the reads that a whole file is given to settle, so
+        // the watcher holds on until it reads a whole file.
         let hook = move |read, moment| match moment {
             Moment::BeforeRead if read <= 12 => std::fs::write(&file, half).unwrap(),
             Moment::AfterContent if read <= 12 => std::fs::write(&file, text).unwrap(),
             _ => {}
         };
-        let mut app = App::start_hooked(&config, &loaded, hook);
+        let mut app = App::start_paced(&config, &loaded, hook);
         app.expect_change(&panel("left"));
         app.expect_quiet();
     }
@@ -729,6 +789,18 @@ fn believed_after(half_saved: impl Fn(u32) -> bool) -> Duration {
             .is_zero()
     });
     DEBOUNCE * believed.expect("held back for ever")
+}
+
+/// "Within about a second" for a file that stays empty or broken.
+#[test]
+fn a_file_that_stays_half_saved_is_believed_after_one_wait() {
+    const { assert!(HALF_SAVED.as_millis() <= 1000) };
+    let mut doubt = Doubt::default();
+    let start = Instant::now();
+    assert_eq!(doubt.wait(true, Some(Duration::ZERO), start), HALF_SAVED);
+    doubt.still += HALF_SAVED;
+    let wait = doubt.wait(true, Some(HALF_SAVED), start + HALF_SAVED);
+    assert!(wait.is_zero(), "{wait:?}");
 }
 
 #[test]
@@ -773,7 +845,7 @@ fn a_save_that_starts_as_the_wait_for_a_broken_file_ends_gives_one_event() {
     tmp.write(USER, "[panel\n");
     // No event comes before the second read: the wait has run out.
     let hook = half_saved_at(2, tmp.path(USER), "", LEFT);
-    let mut app = App::start_hooked(&config, &loaded, hook);
+    let mut app = App::start_paced(&config, &loaded, hook);
     app.expect_change(&panel("left"));
     app.expect_quiet();
 }

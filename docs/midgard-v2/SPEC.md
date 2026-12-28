@@ -1483,23 +1483,35 @@ pub enum Unavailable { NoSessionBus, NoDconf }
 pub async fn set_color_scheme(s: SystemScheme) -> Result<WriteOutcome, WriteError>;
 pub fn set_color_scheme_blocking(s: SystemScheme) -> Result<WriteOutcome, WriteError>;
 
-/// Writes the scheme that matches a saved selection: Fixed(Light) -> PreferLight,
-/// Fixed(Dark) -> PreferDark, Auto -> no write (returns Ok(None)).
+/// Writes the scheme for a mode the user just switched to: Fixed(Light) -> PreferLight,
+/// Fixed(Dark) -> PreferDark, Auto -> Default. Call it only when the mode changed.
 pub async fn sync_color_scheme(sel: &Selection) -> Result<Option<WriteOutcome>, WriteError>;
+
+/// sync_color_scheme(after) if the mode changed; else no write (returns Ok(None)).
+pub async fn sync_color_scheme_change(before: &Selection, after: &Selection)
+    -> Result<Option<WriteOutcome>, WriteError>;
 ```
 
 **Rules.**
 
 - **Only an explicit mode switch writes.** The code that changes `mode` in
   `theme.toml` (the gallery's mode picker in T14, a future settings app) saves the
-  file first, then calls `sync_color_scheme`. The watcher never writes, and running
-  apps never write: six apps writing on every theme change would race each other.
-- **`mode = "auto"` never writes.** Midgard then follows the system, and writing would
-  only echo the value back. Switching from a fixed mode to `auto` leaves the system
-  key as it is.
-- **No feedback loop.** After a write the portal emits `SettingChanged`; the watcher
-  re-resolves; the selection is fixed, so the theme is unchanged and nothing is
-  emitted (section 5.3, step 6).
+  file first, then calls `sync_color_scheme_change`, or `sync_color_scheme` if it
+  already knows that the mode changed. A refused save writes nothing. The watcher never
+  writes, and running apps never write: six apps writing on every theme change would
+  race each other.
+- **A switch to `mode = "auto"` writes `default`** (no preference; changed 2026-12-27,
+  issue #291). The key still holds the light or dark that Midgard wrote before, and
+  `auto` would follow that. The theme's `default_mode` then applies until another
+  program sets a preference, which Midgard follows and does not overwrite. The accepted
+  cost: a preference that another program had set before the switch is cleared, until
+  that program sets it again.
+- **A save that keeps the mode writes nothing**, such as a new theme under `auto`. It
+  would clear another program's preference.
+- **No feedback loop.** After a write the portal emits `SettingChanged` and the watcher
+  re-resolves. A fixed selection gives the same theme, so nothing is emitted (section
+  5.3, step 6). After a switch to `auto` the theme may change once, to `default_mode`;
+  the watcher does not write, so it ends there.
 - **No backend.** With no session bus (the greeter runs as the greeter user and must
   not call this) the result is `Unavailable(NoSessionBus)`; when `ca.desrt.dconf` is
   neither owned nor activatable it is `Unavailable(NoDconf)`. Either returns within
@@ -1674,7 +1686,7 @@ mode.
 
 release-plz on its own cannot produce 2.0.0: pre-1.0 a breaking change bumps the
 minor. 2.0.0 shipped on 2026-12-23; the exact steps are in
-[`docs/DISPATCH.md` at that tag](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.0.0/docs/DISPATCH.md#the-20-release),
+[`docs/DISPATCH.md` at that tag](https://github.com/MidgardDesktop/libmidgard/blob/libmidgard-v2.0.0/docs/DISPATCH.md#the-20-release),
 "The 2.0 release". In short, checked on a scratch clone with release-plz 0.5.0:
 
 - A PR into `dev` sets both crates to 2.0.0 with `release-plz set-version`, which also
@@ -1721,7 +1733,7 @@ the new package, import, folder and variable names.
 
 1. **Bump the pin.**
    ```toml
-   libmidgard = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.0.0", version = "2.0.0", features = ["live"] }
+   libmidgard = { git = "https://github.com/MidgardDesktop/libmidgard", tag = "libmidgard-v2.0.0", version = "2.0.0", features = ["live"] }
    ```
    Make sure the app's iced uses the `tokio` executor (`live` needs it; the panel
    already does).
@@ -1764,7 +1776,7 @@ the new package, import, folder and variable names.
 7. **Delete the vendored style guide.** Remove `docs/SAOLA-STYLE-GUIDE.md` (and any
    vendored `TOUCH.md`). Replace references in `CLAUDE.md`/`AGENTS.md`/`README.md`
    with links to the canonical files **at the pinned tag**:
-   `https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.0.0/design/MIDGARD-STYLE-GUIDE.md`
+   `https://github.com/MidgardDesktop/libmidgard/blob/libmidgard-v2.0.0/design/MIDGARD-STYLE-GUIDE.md`
    and `…/design/TOUCH.md`. Update the link with every pin bump, so the guide an app
    reads always matches the API it builds against.
 8. **Check all four combinations** (Index and Classic, light and dark) by editing
@@ -1892,7 +1904,7 @@ Task T1 makes that edit; T17 does the same for the style guide.
 | R9 | release-plz behaviour with a hand-set 2.0.0 in `git_only` mode: the `release` job tags any untagged manifest version on each push to `main`, and release-plz cannot write a changelog across the folder renames. | Checked on a scratch clone; the order of steps is in `docs/DISPATCH.md` (section 7.3). |
 | R10 | Theme files on disk change under a running app at any time; a half-written save could flash a broken theme. | Debounce, then validate; refusal keeps the last good theme (section 2.6, 5.3). |
 | R11 | The semaphore keeps breathing when the user asks for reduced motion (Q4). Someone who needs reduced motion may still find a looping fade unwelcome, and WCAG 2.2.2 asks that blinking content running longer than 5 s can be paused. | The owner chose this. The reduced curve is a quarter as fast and much shallower (section 3.5), opacity only, and only while an agent runs. If it proves a problem, a `semaphore_motion = "static"` key in `theme.toml` is a compatible addition. |
-| R12 | Writing `org.gnome.desktop.interface color-scheme` changes a setting other tools also write (GNOME Settings, darkman and similar); the last writer wins. | Saola writes only on an explicit mode switch, never in `auto` and never from the watcher (section 5.5), so it does not fight a tool that the user runs. |
+| R12 | Writing `org.gnome.desktop.interface color-scheme` changes a setting other tools also write (GNOME Settings, darkman and similar); the last writer wins. | Saola writes only on an explicit mode switch, never on a save that keeps the mode and never from the watcher (section 5.5), so it does not fight a tool that the user runs. A switch to `auto` clears the key once; the tool's next write is followed. |
 
 ### Open questions for the owner
 
@@ -1983,4 +1995,4 @@ keeps its number, so it sits after T20 even though T14 and T19 wait on it.
 | T18 | README and crate docs for v2 (no "three colors only" in the crate-level docs) | T17 | `area:docs` | `cargo doc` builds with no broken intra-doc links. |
 | T19 | Release: versions and changelog sections into `dev`, then the `dev` → `main` release PR with a merge commit (Q5) | T0 to T18 and T21 | `solo`, `needs-human` | Tags `midgard-theme-v2.0.0` and `libmidgard-v2.0.0` exist and `cargo package --workspace` passes at them. |
 | T20 | File one migration epic per app repo pointing at section 8 | T19 | `area:docs` | Six epics exist, one per app, each linking section 8 at the 2.0.0 tag. |
-| T21 | `saola-appearance`: write the system `color-scheme` (module `system`: `set_color_scheme`, `sync_color_scheme`) through dconf's writer over zbus, as section 5.5 | T9 | `area:tokens`, `model:opus`, `needs-human` (new direct dependency: zvariant with the `gvariant` feature) | On a private session bus with a fake `ca.desrt.dconf` writer, `sync_color_scheme` for a fixed dark selection sends one `Change` whose blob decodes to `/org/gnome/desktop/interface/color-scheme` = `'prefer-dark'`, and for `auto` sends nothing; without a bus it returns `Unavailable(NoSessionBus)` within 300 ms; the blob matches one produced by dconf itself. |
+| T21 | `saola-appearance`: write the system `color-scheme` (module `system`: `set_color_scheme`, `sync_color_scheme`) through dconf's writer over zbus, as section 5.5 | T9 | `area:tokens`, `model:opus`, `needs-human` (new direct dependency: zvariant with the `gvariant` feature) | On a private session bus with a fake `ca.desrt.dconf` writer, `sync_color_scheme` for a fixed dark selection sends one `Change` whose blob decodes to `/org/gnome/desktop/interface/color-scheme` = `'prefer-dark'`, for a switch to `auto` sends `'default'`, and `sync_color_scheme_change` for a save that keeps the mode sends nothing; without a bus it returns `Unavailable(NoSessionBus)` within 300 ms; the blob matches one produced by dconf itself. |

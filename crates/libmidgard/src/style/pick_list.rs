@@ -2,6 +2,10 @@
 //! dropdown overlay (`.style(...)` and `.menu_style(...)` on the widget,
 //! respectively — two separate `Catalog`s in iced 0.14).
 //!
+//! [`widget::pick_list`](crate::widget::pick_list) draws itself with these
+//! two, opens with the keyboard and shortens long labels. iced's own widget
+//! does neither.
+//!
 //! The field follows [`crate::style::text_input::rest`]: the control fill
 //! and boundary at rest, the `interaction.focus` ring in `Status::Opened`
 //! doubling as the field's focus indicator (`pick_list::Status` has no

@@ -52,8 +52,10 @@ impl Config {
     /// [`Edit::save`](crate::Edit::save) says more.
     ///
     /// This does not set the system light or dark setting, which GTK and Qt
-    /// apps follow. After a change of the mode, also call
-    /// `midgard::live::system::sync_color_scheme`.
+    /// apps follow. After the save, also call
+    /// `midgard::live::system::sync_color_scheme_change` with the selections
+    /// before and after it. It writes only when the mode changed, and a change
+    /// to `auto` clears the system setting.
     ///
     /// # Errors
     ///

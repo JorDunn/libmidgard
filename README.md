@@ -80,7 +80,7 @@ Pin a release tag:
 ```toml
 [dependencies]
 iced = "0.14"
-libmidgard = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["live"] }
+libmidgard = { git = "https://github.com/MidgardDesktop/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["live"] }
 ```
 
 ```rust
@@ -173,8 +173,8 @@ as `libmidgard`; with two different tags, Cargo builds `midgard-theme` twice:
 
 ```toml
 [dependencies]
-libmidgard = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["live"] }
-midgard-config = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["watch"] }
+libmidgard = { git = "https://github.com/MidgardDesktop/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["live"] }
+midgard-config = { git = "https://github.com/MidgardDesktop/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["watch"] }
 serde = { version = "1", features = ["derive"] }
 ```
 
@@ -271,8 +271,10 @@ fn dark_mode() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 `theme`, `mode` and `reduce_motion` are all written, also when a value is `auto`. Comments
-and other keys stay, and the rules above for a system file apply. After a change of the
-mode, also call `midgard::live::system::sync_color_scheme`, so GTK and Qt apps follow.
+and other keys stay, and the rules above for a system file apply. After the save, also call
+`midgard::live::system::sync_color_scheme_change` with the selections before and after it, so
+GTK and Qt apps follow. It writes only when the mode changed. A change to `auto` clears the
+system light or dark setting, so that Midgard does not follow its own earlier choice.
 
 ### Saving themes
 
@@ -400,7 +402,7 @@ of `midgard-config`:
 
 ```toml
 [dependencies]
-midgard-config = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["state"] }
+midgard-config = { git = "https://github.com/MidgardDesktop/libmidgard", tag = "libmidgard-v2.1.0", version = "2.1.0", features = ["state"] }
 ```
 
 The app lists the steps that make its tables. Each step runs once, and a new version of the
@@ -655,3 +657,10 @@ at your option.
 Unless you explicitly state otherwise, any contribution intentionally submitted
 for inclusion in this work by you, as defined in the Apache-2.0 license, shall
 be dual licensed as above, without any additional terms or conditions.
+
+### Wallpaper credits
+
+The photos in [`wallpapers/`](wallpapers/README.md) are by
+[Norris Niman](https://unsplash.com/@norrisniman) and
+[Carles Rabada](https://unsplash.com/@carlesrgm) on Unsplash. They are under the
+[Unsplash License](https://unsplash.com/license), not the licenses above.

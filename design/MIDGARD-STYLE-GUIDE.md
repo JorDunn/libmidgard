@@ -14,7 +14,7 @@ hold the terminal palettes, the v1 glossary and the decision log.
 
 **Link, do not copy.** An app repository links to this file and to [TOUCH.md](TOUCH.md)
 at the release tag it builds against
-(`https://github.com/JorDunn/libmidgard/blob/<tag>/design/MIDGARD-STYLE-GUIDE.md`). Move
+(`https://github.com/MidgardDesktop/libmidgard/blob/<tag>/design/MIDGARD-STYLE-GUIDE.md`). Move
 the link when you move the pin. The v1 text stays readable at tag
 `saola-theme-v0.20.0`.
 
@@ -198,7 +198,7 @@ Geometry is themeable. Use the token that names your element, and never a fixed 
 | `radius.indicator` | Status and category dots |
 | `radius.avatar` | Avatars: initials, placeholder and photo (both renderers cut a non-square photo to its slot; the software renderer draws it square) |
 | `stroke.hairline`, `stroke.rule_strong` | Divider and heavy rule widths |
-| `stroke.ring`, `stroke.ring_offset` | Focus ring width and offset. A negative offset draws inside, except in the [sidebar list](#sidebar-list) |
+| `stroke.ring`, `stroke.ring_offset` | Focus ring width and offset. A negative offset draws inside, except in a [focus stop](#focus) and the [sidebar list](#sidebar-list) |
 | `stroke.window_border` | The niri focus border |
 | `stroke.control_border` | Outline of a control at rest; 0 means none |
 | `stroke.checkbox_border` | Checkbox and radio ring |
@@ -339,15 +339,24 @@ theme.
 
 Keyboard focus is always visible: a ring in `interaction.focus`, at least 2 px wide.
 Never use a platform default ring. Text fields, the [bare icon](#bare-icon-menu) and the
-[sidebar list](#sidebar-list) draw their own ring. A toggler, slider, pick list, segmented
+[sidebar list](#sidebar-list) draw their own ring. A toggler, slider, segmented
 control or button takes no focus in iced: `widget::focus_stop` gives it one, with its keys
-and its ring. The ring that a pick list draws itself only marks its open menu. For other
+and its ring. The [pick list](#pick-lists) has its stop built in, and its open menu has the
+ring. For other
 widgets, track focus yourself and use `style::focus_border` (inside the widget) or
 `widget::focus_frame`. The frame draws an outside ring when `stroke.ring_offset` is
-above zero, and reserves its space whether or not the control has focus. The sidebar list
-is the one exception: its ring is outside in every theme. The close pill of a
-[window header](#window-header) and the clear button of the
-[search field](#text-fields) have their stop and ring built in.
+above zero, and reserves its space whether or not the control has focus. The close pill
+of a [window header](#window-header) and the clear button of the
+[search field](#text-fields) have their stop and ring built in, with the ring
+outside or inside as the offset says.
+
+Two exceptions draw the ring outside in every theme: the sidebar list, and
+`widget::focus_stop` with the components built on it. In Classic, `focus`, `active` and
+`selection` are the same color, so a ring inside a filled button or a selected row would
+not show. The space between the ring and the target is `stroke.ring_offset`, or
+`stroke.ring` where the offset is not above zero, and it shows the ground. That space and
+the ring's own are always reserved, so focus moves nothing. The maintainer approved the
+exception for the sidebar list on 2026-12-26 and the one for `focus_stop` on 2026-12-27.
 
 #### Touch
 
@@ -430,6 +439,9 @@ numbers into an app. All values are logical pixels.
 | Launcher | `launcher_tile_icon` | 48 | Icon in a cell |
 | Launcher | `launcher_tile_label` | 32 | Label band in a cell |
 | Launcher | `launcher_tile_gap` | 16 | Between cells |
+| Controls | `toggle_height` | 28 | [Toggle](#toggle-checkbox-and-radio) track height |
+| Controls | `toggle_knob` | 22 | Toggle knob |
+| Controls | `field_height` | 38 | [Text field or pick list](#text-fields) |
 | Targets | `hit_target_bar` | 40 | Bar controls, header bands, buttons |
 | Targets | `hit_target_touch` | 44 | Touch, lock and greeter |
 | Targets | `bare_icon_target` | 84 | Item in a bare-icon menu |
@@ -793,11 +805,16 @@ Helpers: `toggles::toggler`, `toggles::checkbox`, `radio::radio`.
 A toggle's boundary is `control.border`, drawn `stroke.control_border` wide. Where a theme
 sets that to 0, as Classic does, the track has no boundary.
 
-No size token exists for these yet. A toggle track is 48 by 28 with a 22 knob. A checkbox
-or radio is 20.
+A toggle track is 48 by 28 with a 22 knob: `sizes.toggle_height` and `sizes.toggle_knob`.
+Give iced's toggler the height as its size, `.size(t.sizes.toggle_height)`;
+`toggles::toggler` then draws the 22 knob. No size token exists for a checkbox or radio,
+which is 20.
 
-`libmidgard` cannot do this for the toggle knob: iced's `toggler::Style` has one
-`border_radius` for the track and the knob, so both take `radius.control`.
+`libmidgard` cannot do two things with iced's toggler:
+
+- The track is 56 wide, not 48: iced draws it twice as wide as it is tall.
+- The knob takes `radius.control`, not `radius.knob`: `toggler::Style` has one
+  `border_radius` for the track and the knob.
 
 A slider handle is 16 across and takes `radius.knob`. A radius of 8 or more draws a
 circle. A smaller one draws a handle that is as tall as a slider, or as wide as a
@@ -807,20 +824,34 @@ vertical slider. It is square at 16, iced's default for both. Helper: `slider::r
 
 Height 38, `radius.control`. A form field is a control at rest: it is filled
 `control.rest`, and its value is `control.rest_text`. A field on a scrim, such as the
-password prompt, and the search field have a subtle fill (`fill.subtle`). No token holds
-the 38 of a form field; the search field uses `list_row`, and the password field on the
-lock screen and greeter `field_lock`. The boundary of a form field or a prompt is
-`control.border`, drawn `stroke.control_border` wide, so a theme with 0, as Classic, shows
-none at rest. The search field has no boundary. Focus is the ring, and never a
-platform default ring. A form field is `text_input::rest`; a field on a scrim is
-`text_input::prompt`. `text_input::rejected` and
-`prompt_rejected` ring it in `status.danger`. The search field is `widget::search_field`.
-The caret takes the text color.
+password prompt, and the search field have a subtle fill (`fill.subtle`). The height of a
+form field, a pick list included, is `sizes.field_height`; the search field uses `list_row`,
+and the password field on the lock screen and greeter `field_lock`. `widget::text_field`
+and `widget::pick_list` have the height already. iced's `text_input` has no height: give one
+of your own vertical padding of half of `field_height` less the line height of its text. The
+boundary of a form field or a prompt is `control.border`, drawn `stroke.control_border`
+wide, so a theme with 0, as Classic, shows none at rest. The search field has no boundary.
+Focus is the ring, and never a platform default ring. A form field is `widget::text_field`,
+with the style `text_input::rest`; its text is `Body`. A field on a scrim is
+`text_input::prompt`. `text_input::rejected` and `prompt_rejected` ring it in
+`status.danger`. The search field is `widget::search_field`. The caret takes the text color.
 
 The clear button of the search field is a bare `Icon::X` at the end, shown only while there
 is text. It is a stop for the Tab key after the field, and its [ring](#focus) is inside the
 field, outside or inside the button as the theme says. Where the ring is outside, the button
 is smaller by the ring and its offset. After a press the focus goes to the field.
+
+At the end of a [settings row](#settings-row), a form field has no width of its own: it
+fills the width, so it gets half of the row, and all the fields of a page line up. This
+covers a text field, a pick list and a field with a unit or step buttons. In the last one,
+the unit and the buttons are inside that half: they keep their own width, the text field
+takes the rest, and the parts are `gap_tight` apart. `widget::pick_list` fills the width.
+A button gets its focus stop from `widget::focus_stop`, which keeps room round it for its
+ring, and a pick list has one. A text field has no stop: `widget::text_field` keeps the same
+room by itself, and `widget::stop_room` gives it to a field of your own.
+
+A disabled form field is `widget::text_field_disabled`: `text.disabled` on `fill.subtle`. It
+takes no pointer, key or focus.
 
 #### Lists, menus and grids
 
@@ -874,8 +905,8 @@ the arrow keys, Home and End move it, and Enter or Space opens the page. The lis
 stop for the Tab key.
 
 The [ring](#focus) goes round the outside of the entry, in every theme. This is an
-exception to the rule that a negative `stroke.ring_offset` draws the ring inside, for this
-component only. The maintainer approved it on 2026-12-26. In Classic, `focus` and
+exception to the rule that a negative `stroke.ring_offset` draws the ring inside, as a
+[focus stop](#focus) is. The maintainer approved it on 2026-12-26. In Classic, `focus` and
 `selection` are the same color, so a ring inside the selected entry would not show. The
 space between the ring and the entry's fill is `stroke.ring_offset`, or `stroke.ring` where
 the offset is not above zero. That space and the ring's own are always reserved, and one
@@ -907,16 +938,27 @@ The text wraps and the row grows. A control that fills the width, such as a slid
 text field, gets half of the row. Any other control keeps its width. Where that leaves
 the text less than a third of the row, the control goes under the text.
 
-Rows stack into a group (`widget::settings_group`): a section heading, `pill_gap`, then
-the rows with a `rule.hairline` divider between them.
+Rows stack into a group: a section heading and an optional help text, `pill_gap`, then
+the rows with a `rule.hairline` divider between them. `widget::settings_group` takes a
+title. `widget::settings_group_with` takes a `SettingsGroup`, where the title and the help
+are both optional.
+
+| Part of a group | Recipe |
+|---|---|
+| Title | `widget::section_heading` without a number |
+| Help text | `Secondary`, `text.secondary`, `gap_tight` under the title |
+
+With no title, the help text is the first thing in the group. With neither, the group is
+its rows alone, with no space above them. An empty string is the same as no text. The title
+and the help wrap, also inside a long word, and the section mark stays with the first line
+of the title.
 
 The row is no stop for the Tab key; its control is. A text field takes the focus itself,
 and the other controls take it from `widget::focus_stop`. Such a target is at least
 `hit_target_bar` tall. A lower control, such as a toggle or a slider, sits in the middle
 of its target with `gap_tight` at each end, and a press anywhere in the target counts.
-The [ring](#focus) is outside the target or inside it, as the theme says. Use a button at
-rest in a row: where the ring is inside and `focus` is the color of `active`, as in
-Classic, the ring does not show on an active button.
+The [ring](#focus) is outside the target in every theme, so it also shows on an active
+button.
 
 A page of settings scrolls inside `widget::keep_focus_in_view`, which brings the row of
 the focused control into view.
@@ -1127,11 +1169,11 @@ A hex text that does not parse changes nothing. The field is rejected, and an `I
 in `status.danger` stands at its end, because a theme can have one color for the focus and
 for danger. While such a field has the focus, the [ring](#focus) goes round its danger ring.
 
-The button and each part are stops for the Tab key. Every part has clear space for the
-ring between its picture and the edge of its target. The arrow keys move by 1 %, Page Up
-and Page Down by 10 %, and Home and End go to the ends. Enter accepts. Escape closes and
-goes back to the color from before. Both return the focus to the button. A press outside
-and the Tab key past either end close the picker and keep the color.
+The button and each part are stops for the Tab key. Every part has clear space between
+its picture and its ring. The arrow keys move by 1 %, Page Up and Page Down by 10 %, and
+Home and End go to the ends. Enter accepts. Escape closes and goes back to the color from
+before. Both return the focus to the button. A press outside and the Tab key past either
+end close the picker and keep the color.
 
 The popover moves with its button when the page scrolls. When no part of the button is in
 view any more, because the page scrolled or the window became smaller, the picker closes
@@ -1202,8 +1244,8 @@ token yet.
 A thumbnail that can be pressed is a stop for the Tab key in every state, and Enter or Space
 presses it. It has a frame of `gap_tight` round the box: `fill.subtle` on hover and
 `fill.default` on press, because the image covers the box. The [ring](#focus) is outside the
-frame, or inside it, as the theme says, and never touches the image. A thumbnail that cannot
-be pressed takes no focus. There is no selected look.
+frame in every theme, and never touches the image. A thumbnail that cannot be pressed
+takes no focus. There is no selected look.
 
 #### Banner
 
@@ -1244,11 +1286,31 @@ over `fill.track` (`slider::rest`). A progress bar is `active` over `fill.track`
 `fill.strong` over `fill.subtle`, because "how full" is not a live state
 (`widget::capacity_meter`). Beside its reading it is `meter_width` wide.
 
-#### Pick lists, scrollbars, editors and tables
+#### Pick lists
 
-`pick_list::field` with `pick_list::menu`, `combo_box::field` with `combo_box::menu`,
-`scrollable::rest`, `text_editor::rest`, `table::rest`. A dropdown is
-`surface.raised` at `radius.popover`.
+`widget::pick_list` shows one of a few choices and opens a menu of them. Use it, not
+iced's `pick_list`, which answers no key and cuts a long label without a sign.
+
+| Part | Recipe |
+|---|---|
+| Field | `pick_list::field`, `field_height` tall, with a chevron at the end |
+| Menu | `pick_list::menu`, as wide as the field, `gap_tight` under it, or over it where there is more room |
+| Row | `list_row` tall, `radius.popover`; the highlighted one is `selection` with `on_selection` |
+| Focus | The [ring](#focus) round the field when closed and round the menu when open |
+
+A label that does not fit ends in "…", in the field and in the menu. The menu is as tall as
+its choices, up to the room in the window, and then it scrolls. Above and below the rows is
+half of `radius.popover`, or the room of a ring where that is more.
+
+Enter or Space opens the menu at the current choice. Up and Down, Page Up and Page Down,
+Home and End move the highlight, and nothing is saved until Enter or Space chooses it.
+Escape, a press outside and the Tab key close the menu without a change. While the menu is
+closed, the arrow keys do nothing to the value.
+
+#### Combo boxes, scrollbars, editors and tables
+
+`combo_box::field` with `combo_box::menu`, `scrollable::rest`, `text_editor::rest`,
+`table::rest`. A dropdown is `surface.raised` at `radius.popover`.
 
 #### Popovers
 
@@ -1464,9 +1526,11 @@ as the greeter, sets `portal: false` in `WatchOptions` and passes it to
 
 A Midgard switch to light or dark also sets the system `color-scheme`, so GTK and Qt apps
 follow. The code that changes `mode` saves `theme.toml` and then calls
-`midgard::live::system::sync_color_scheme`. `auto` writes nothing, and a running app
-never writes. GTK 4 and Qt 6.5 or later follow only with the GTK or GNOME portal backend
-(`xdg-desktop-portal-gtk` or `xdg-desktop-portal-gnome`). GTK 3 apps do not follow.
+`midgard::live::system::sync_color_scheme_change`. A switch to `auto` clears the setting:
+the theme's `default_mode` applies until another program sets a preference. A save that
+keeps the mode writes nothing, and a running app never writes. GTK 4 and Qt 6.5 or later
+follow only with the GTK or GNOME portal backend (`xdg-desktop-portal-gtk` or
+`xdg-desktop-portal-gnome`). GTK 3 apps do not follow.
 
 `midgard-theme export alacritty` and `midgard-theme export ghostty` take `--theme` and
 `--mode` and print the terminal colors. `midgard-theme export niri` takes the same flags
@@ -1715,8 +1779,9 @@ behind text and not a label fill.
 - Icons are drawn at `stroke.icon` 2.75, at every icon size except
   [the mark](#the-mark) in the bar. The unit is that of the icon's 24 by 24 view box, not
   px: see [Icons](#icons).
-- Keyboard focus is a 2 px terracotta ring inside the control's target. In the
-  [sidebar list](#sidebar-list) only, the ring is outside the entry.
+- Keyboard focus is a 2 px terracotta ring inside the control's target. In a
+  [focus stop](#focus) and in the [sidebar list](#sidebar-list), the ring is outside, 2 px
+  from the control.
 - Section labels are upper case (`label_case = "upper"`) and there is no section mark.
 - Notification popups live 6.35 s in all: 350 ms in, 5 s at rest, 1 s out.
 
@@ -1936,3 +2001,4 @@ black draws only its dividers.
 | 2026-12-25 | No text size in a theme is above 200 px, the clock included. A theme with a larger one is refused when it loads. The maintainer chose the limit |
 | 2026-12-26 | The [sidebar list](#sidebar-list) draws its focus ring outside the entry in every theme, Classic included, where a negative `stroke.ring_offset` otherwise draws it inside. `focus` and `selection` are the same color there, so a ring inside the selected entry would not show. The maintainer approved the exception, for this component only |
 | 2026-12-26 | The greeter's power icons sit on a [top scrim](#scrims-over-the-wallpaper), at the existing `Boot` alpha, so they clear 3:1 on any wallpaper. The lock scrims and the icon colors do not change. Set from measured contrast |
+| 2026-12-27 | `widget::focus_stop`, and the components built on it, draw the [focus ring](#focus) outside the control in every theme, with a gap: the second exception to the rule for a negative `stroke.ring_offset`, after the sidebar list. In Classic, a ring inside a filled button or a selected row would not show. No color changes. The maintainer approved the exception |

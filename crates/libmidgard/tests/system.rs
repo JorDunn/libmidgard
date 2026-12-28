@@ -27,7 +27,8 @@ use std::time::{Duration, Instant};
 
 use midgard::live::system::{
     set_color_scheme, set_color_scheme_blocking, set_color_scheme_blocking_within,
-    sync_color_scheme, SystemScheme, Unavailable, WriteError, WriteOutcome,
+    sync_color_scheme, sync_color_scheme_change, SystemScheme, Unavailable, WriteError,
+    WriteOutcome,
 };
 use midgard_theme::{Mode, Preference, Selection};
 
@@ -58,11 +59,23 @@ fn block_on<F: Future>(f: F) -> F::Output {
     }
 }
 
-fn dark() -> Selection {
+fn selection(mode: Preference<Mode>) -> Selection {
     Selection {
-        mode: Preference::Fixed(Mode::Dark),
+        mode,
         ..Selection::default()
     }
+}
+
+fn dark() -> Selection {
+    selection(Preference::Fixed(Mode::Dark))
+}
+
+fn light() -> Selection {
+    selection(Preference::Fixed(Mode::Light))
+}
+
+fn auto() -> Selection {
+    selection(Preference::Auto)
 }
 
 /// A unique temp directory for sockets, removed on drop.
@@ -260,16 +273,52 @@ fn a_fixed_dark_selection_sends_one_change_for_prefer_dark() {
 }
 
 #[test]
-fn auto_sends_nothing() {
+fn a_switch_to_auto_after_dark_or_light_clears_the_preference() {
     let _env = lock();
-    let tmp = Tmp::new("auto");
-    let bus = Bus::start(&tmp.0, Reply::Tag);
-    let auto = Selection {
-        mode: Preference::Auto,
-        ..Selection::default()
-    };
+    for (name, fixed, nick) in [
+        ("dark-auto", dark(), "prefer-dark"),
+        ("light-auto", light(), "prefer-light"),
+    ] {
+        let tmp = Tmp::new(name);
+        let bus = Bus::start(&tmp.0, Reply::Tag);
 
-    assert_eq!(block_on(sync_color_scheme(&auto)), Ok(None));
+        // The two ways an app may call it: after each change of the mode,
+        // or with the selections before and after a save.
+        for outcome in [
+            block_on(sync_color_scheme(&fixed)),
+            block_on(sync_color_scheme(&auto())),
+            block_on(sync_color_scheme_change(&auto(), &fixed)),
+            block_on(sync_color_scheme_change(&fixed, &auto())),
+        ] {
+            assert_eq!(outcome, Ok(Some(WriteOutcome::Written)), "{name}");
+        }
+
+        let written: Vec<Vec<Entry>> = bus.blobs().iter().map(|b| decode_changeset(b)).collect();
+        let expected =
+            [nick, "default", nick, "default"].map(|value| vec![string_entry(KEY, value)]);
+        assert_eq!(written, expected, "{name}");
+    }
+}
+
+#[test]
+fn a_save_that_keeps_the_mode_writes_nothing() {
+    let _env = lock();
+    let tmp = Tmp::new("same-mode");
+    let bus = Bus::start(&tmp.0, Reply::Tag);
+
+    for before in [auto(), dark(), light()] {
+        let after = Selection {
+            theme: "classic".into(),
+            reduce_motion: Preference::Fixed(true),
+            ..before.clone()
+        };
+        assert_eq!(
+            block_on(sync_color_scheme_change(&before, &after)),
+            Ok(None),
+            "{:?}",
+            before.mode
+        );
+    }
     assert!(bus.blobs().is_empty());
 }
 
@@ -281,12 +330,8 @@ fn every_scheme_writes_only_the_color_scheme_key() {
     let tmp = Tmp::new("only-color-scheme");
     let bus = Bus::start(&tmp.0, Reply::Tag);
 
-    let light = Selection {
-        mode: Preference::Fixed(Mode::Light),
-        ..Selection::default()
-    };
     assert_eq!(
-        block_on(sync_color_scheme(&light)),
+        block_on(sync_color_scheme(&light())),
         Ok(Some(WriteOutcome::Written))
     );
     assert_eq!(

@@ -404,6 +404,17 @@ fn tab_goes_past_the_search_field_and_closes() {
 }
 
 #[test]
+fn one_shift_tab_from_the_search_field_closes_the_list() {
+    let mut page = Page::new("Inter", Some(few())).open();
+    assert_eq!(page.focus(), "search");
+    page.app.shift_tab();
+    assert_eq!(page.focus(), "button");
+    assert!(!page.is_open());
+    page.app.shift_tab();
+    assert_eq!(page.focus(), "before");
+}
+
+#[test]
 fn the_clear_button_clears_from_the_keyboard_and_chooses_no_font() {
     for key in [Enter, Named::Space] {
         let mut page = Page::new("Inter", Some(few())).open();
