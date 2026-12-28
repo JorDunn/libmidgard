@@ -1,5 +1,5 @@
 //! A row of a settings page, [`settings_row`], and a group of them,
-//! [`settings_group`].
+//! [`settings_group`] and [`settings_group_with`].
 
 use std::borrow::Cow;
 
@@ -15,7 +15,7 @@ use midgard_theme::{Chrome, Theme, TypeRole, PADDINGS};
 
 use super::focus::{pointer_for, RowMark};
 use super::text::{self, TextTier};
-use super::{hairline, section_heading};
+use super::{hairline, heading};
 use crate::convert::ColorExt;
 
 /// The words of a [`settings_row`].
@@ -329,15 +329,70 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Row<'_, M> {
     }
 }
 
+/// The words over a [`settings_group_with`]. Each part is optional, and an
+/// empty string is the same as `None`.
+#[derive(Debug, Clone, Default)]
+pub struct SettingsGroup<'a> {
+    /// The name of the group, in its
+    /// [`section_heading`](super::section_heading).
+    pub title: Option<Cow<'a, str>>,
+    /// What the settings of the group are for, under the title.
+    pub help: Option<Cow<'a, str>>,
+}
+
 /// Settings that belong together: a
 /// [`section_heading`](super::section_heading) and the rows under it, with a
 /// [`hairline`](super::hairline) between two rows.
 ///
 /// `rows` are [`settings_row`]s, in the order of the Tab key.
+///
+/// An empty `title` gives no heading: the group is its rows alone. For a help
+/// text under the title, use [`settings_group_with`].
 pub fn settings_group<'a, M: 'a>(
     t: &Theme,
     cx: Chrome,
     title: &'a str,
+    rows: impl IntoIterator<Item = Element<'a, M>>,
+) -> Element<'a, M> {
+    let group = SettingsGroup {
+        title: Some(title.into()),
+        help: None,
+    };
+    settings_group_with(t, cx, group, rows)
+}
+
+/// A [`settings_group`] whose title is optional and that can say what it is
+/// for.
+///
+/// The title is over the help, and both are over the rows. Both wrap inside the
+/// width of the group, also inside a long word. With neither, the group is its
+/// rows alone and takes no room above them.
+///
+/// ```no_run
+/// use midgard::widget::{self, SettingsGroup, SettingsRow};
+/// use midgard::{Chrome, Theme};
+///
+/// let (t, cx) = (Theme::default(), Chrome::Window);
+/// let reset = widget::pill_button(&t, cx, "Reset", Some(()), false);
+/// let words = SettingsRow {
+///     label: "Window layout".into(),
+///     ..SettingsRow::default()
+/// };
+/// let group = SettingsGroup {
+///     help: Some("These apply to every window".into()),
+///     ..SettingsGroup::default()
+/// };
+/// let _group = widget::settings_group_with(
+///     &t,
+///     cx,
+///     group,
+///     [widget::settings_row(&t, cx, words, reset)],
+/// );
+/// ```
+pub fn settings_group_with<'a, M: 'a>(
+    t: &Theme,
+    cx: Chrome,
+    group: SettingsGroup<'a>,
     rows: impl IntoIterator<Item = Element<'a, M>>,
 ) -> Element<'a, M> {
     let mut list = Column::new();
@@ -347,9 +402,25 @@ pub fn settings_group<'a, M: 'a>(
         }
         list = list.push(row);
     }
-    column![section_heading(t, cx, None, title), list]
-        .spacing(t.sizes.pill_gap)
-        .into()
+    let said = |words: &Cow<'a, str>| !words.is_empty();
+    let title = group.title.filter(said);
+    let help = group.help.filter(said);
+    let gap = if title.is_none() && help.is_none() {
+        0.0
+    } else {
+        t.sizes.pill_gap
+    };
+    let head = Column::new()
+        .push(title.map(|title| heading(t, cx, None, title)))
+        .push(help.map(|help| {
+            text::secondary(t, cx, help)
+                .width(Fill)
+                .wrapping(Wrapping::WordOrGlyph)
+        }))
+        .spacing(t.sizes.gap_tight);
+    // The head is there also when it is empty, so that the rows keep their
+    // state when a title or a help text comes or goes.
+    column![head, list].spacing(gap).into()
 }
 
 #[cfg(test)]
@@ -741,5 +812,130 @@ mod tests {
         let tops: Vec<_> = seen.stops.iter().map(|b| b.y).collect();
         assert!(heading.y + heading.height <= tops[0]);
         assert!(tops.is_sorted());
+    }
+
+    const LONG_WORD: &str = "Donaudampfschifffahrtsgesellschaftskapitaensmuetzenhalterung";
+
+    fn group(title: Option<&'static str>, help: Option<&'static str>) -> SettingsGroup<'static> {
+        SettingsGroup {
+            title: title.map(Into::into),
+            help: help.map(Into::into),
+        }
+    }
+
+    /// A group of one row, labelled "Row".
+    fn grouped(t: &Theme, cx: Chrome, group: SettingsGroup<'static>) -> Element<'static, Msg> {
+        let label = SettingsRow {
+            label: "Row".into(),
+            ..SettingsRow::default()
+        };
+        let row = settings_row(t, cx, label, Space::new().width(40).height(20));
+        settings_group_with(t, cx, group, [row])
+    }
+
+    /// The text `wanted` in the app.
+    fn text_of(app: &mut App<Msg>, wanted: &str) -> Rectangle {
+        let texts = app.seen().texts;
+        let found = texts.iter().find(|(text, _)| text == wanted);
+        found.unwrap_or_else(|| panic!("{wanted:?} in {texts:?}")).1
+    }
+
+    #[test]
+    fn a_group_with_no_title_and_no_help_is_its_rows_alone() {
+        for (t, cx) in every_theme_and_chrome() {
+            let t = embedded_face(&t);
+            let empty = [
+                group(None, None),
+                group(Some(""), None),
+                group(None, Some("")),
+                group(Some(""), Some("")),
+            ];
+            for head in empty {
+                let mut app = App::new(Size::new(300.0, 400.0), grouped(&t, cx, head));
+                assert_eq!(app.node.size().height, t.sizes.list_row_touch);
+                // No lone section mark either.
+                let texts = app.seen().texts;
+                assert_eq!(texts.len(), 1, "{texts:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_group_stands_its_help_between_the_title_and_the_rows() {
+        for (t, cx) in every_theme_and_chrome() {
+            let t = embedded_face(&t);
+            let room = Size::new(400.0, 600.0);
+            let row = t.sizes.list_row_touch;
+
+            let head = group(Some("Title"), Some("Help"));
+            let mut app = App::new(room, grouped(&t, cx, head));
+            let (title, help) = (text_of(&mut app, "Title"), text_of(&mut app, "Help"));
+            let below = help.y - (title.y + title.height);
+            assert!((below - t.sizes.gap_tight).abs() < 0.01, "{below}");
+            let rows = help.y + help.height + t.sizes.pill_gap;
+            assert!((app.node.size().height - row - rows).abs() < 0.01);
+
+            let mut app = App::new(room, grouped(&t, cx, group(None, Some("Help"))));
+            let help = text_of(&mut app, "Help");
+            assert_eq!(help.y, 0.0);
+            let rows = help.height + t.sizes.pill_gap;
+            assert!((app.node.size().height - row - rows).abs() < 0.01);
+            assert_eq!(app.seen().texts.len(), 2, "no section mark");
+
+            let mut app = App::new(room, grouped(&t, cx, group(Some("Title"), None)));
+            let title = text_of(&mut app, "Title");
+            let rows = title.y + title.height + t.sizes.pill_gap;
+            assert!((app.node.size().height - row - rows).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn a_long_word_in_a_group_heading_wraps_inside_the_group() {
+        let width = 200.0;
+        for (t, cx) in every_theme_and_chrome() {
+            let t = embedded_face(&t);
+            let head = group(Some(LONG_WORD), Some(LONG_WORD));
+            let mut app = App::new(Size::new(width, 2000.0), grouped(&t, cx, head));
+            let texts = app.seen().texts;
+            let found: Vec<_> = texts.iter().filter(|(text, _)| text == LONG_WORD).collect();
+            assert_eq!(found.len(), 2, "{texts:?}");
+            for (_, b) in &texts {
+                assert!(b.x >= 0.0 && b.x + b.width <= width + 0.5, "{b:?}");
+            }
+            // More than one line each.
+            assert!(found[0].1.height > 2.0 * t.typography.role(TypeRole::Section).size);
+            assert!(found[1].1.height > 2.0 * t.typography.role(TypeRole::Secondary).size);
+            // The section mark stays with the first line.
+            let mark = &t.motifs.section_mark;
+            if !mark.is_empty() {
+                let mark = text_of(&mut app, mark);
+                assert_eq!(mark.y, found[0].1.y);
+                assert!(mark.x + mark.width <= found[0].1.x);
+            }
+        }
+    }
+
+    /// `settings_group` as an app of 2.6.0 calls it: with a `&str`, and with
+    /// a `&String` that coerces to one.
+    #[test]
+    fn a_group_with_a_title_alone_is_as_before_and_takes_none_when_empty() {
+        let t = embedded_face(&Theme::default());
+        let cx = Chrome::Window;
+        let row = || Space::new().width(40).height(20).into();
+        let owned = String::from("Display");
+        let room = Size::new(300.0, 400.0);
+        let mut app: App<Msg> = App::new(room, settings_group(&t, cx, "Display", [row()]));
+        let named: App<Msg> = App::new(room, grouped(&t, cx, group(Some("Display"), None)));
+        let title = text_of(&mut app, "Display");
+        assert_eq!(
+            app.node.size().height,
+            title.height + t.sizes.pill_gap + 20.0
+        );
+        assert!(named.node.size().height > app.node.size().height);
+        let borrowed: Element<'_, Msg> = settings_group(&t, cx, &owned, [row()]);
+        drop(borrowed);
+        let mut app: App<Msg> = App::new(room, settings_group(&t, cx, "", [row()]));
+        assert_eq!(app.node.size().height, 20.0);
+        assert!(app.seen().texts.is_empty());
     }
 }

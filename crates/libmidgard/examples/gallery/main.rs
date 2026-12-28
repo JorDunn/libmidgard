@@ -36,8 +36,8 @@ use midgard::live::system::sync_color_scheme_change;
 use midgard::marquee::marquee;
 use midgard::style::container::{DashState, ScrimKind, SessionStatus};
 use midgard::widget::{
-    Banner, BannerStatus, Disclosure, DisclosureRow, Dock, Emphasis, PanelSpec, SettingsRow,
-    SidebarEntry, TabSpec, Thumbnail,
+    Banner, BannerStatus, Disclosure, DisclosureRow, Dock, Emphasis, PanelSpec, SettingsGroup,
+    SettingsRow, SidebarEntry, TabSpec, Thumbnail,
 };
 use midgard::{
     avatar, chrome, convert, icon, motion, style, widget, Chrome, ColorExt, Icon, Theme,
@@ -2781,6 +2781,7 @@ impl Gallery {
             let groups = column![
                 self.settings_rows(s, "Display", None),
                 self.settings_rows(s, "Managed", Some("Your administrator turned this off")),
+                self.group_headings(s),
             ]
             .spacing(t.sizes.popover_padding);
             widget::keep_focus_in_view(
@@ -2797,6 +2798,39 @@ impl Gallery {
         ]
         .spacing(24)
         .into()
+    }
+
+    /// Groups with each mix of title and help, and one with a title and a
+    /// help text that are one long word each (style guide §8, "Settings row").
+    fn group_headings(&self, s: Chrome) -> Element<'_, Message> {
+        let t = &self.theme;
+        let word = "Donaudampfschifffahrtsgesellschaftskapitaensmuetzenhalterung";
+        let help = "What the settings of this group are for, in as many lines as it takes";
+        let groups = [
+            (None, None),
+            (None, Some(help)),
+            (Some("Title and help"), Some(help)),
+            (Some(word), Some(word)),
+        ]
+        .map(|(title, help)| {
+            let words = SettingsRow {
+                label: match (title, help) {
+                    (None, None) => "A group with no title and no help".into(),
+                    _ => "A setting".into(),
+                },
+                ..SettingsRow::default()
+            };
+            let value = text("On").size(t.typography.role(TypeRole::Body).size);
+            let group = SettingsGroup {
+                title: title.map(Into::into),
+                help: help.map(Into::into),
+            };
+            let row = widget::settings_row(t, s, words, value);
+            widget::settings_group_with(t, s, group, [row])
+        });
+        iced::widget::Column::with_children(groups)
+            .spacing(t.sizes.popover_padding)
+            .into()
     }
 
     /// The pick list of the settings and form specimens.
