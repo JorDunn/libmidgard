@@ -28,7 +28,9 @@ use crate::style;
 /// away.
 ///
 /// Do not wrap a control that takes the focus itself, such as a text field, an
-/// editor or a [`sidebar_list`](super::sidebar_list): it would be two stops.
+/// editor, a [`sidebar_list`](super::sidebar_list) or a
+/// [`pick_list`](super::pick_list): it would be two stops. For a choice, use
+/// that `pick_list`; iced's own gets a stop here, but no key opens its menu.
 /// Where a text field has to line up with stops, put [`stop_room`] round it.
 /// Do not wrap a control that is switched off either.
 ///

@@ -51,6 +51,33 @@ use appearance::{EventOutcome, ModeChoice};
 /// The options shown in the Widgets page's pick list demo.
 const PICK_LIST_OPTIONS: &[&str] = &["Light", "Dark", "Auto"];
 
+/// Choices with one label that no field of the specimen has room for.
+const LONG_CHOICES: &[&str] = &[
+    "Follow the time of day where this computer is, and change over slowly at dusk and at dawn",
+    "Always the same",
+];
+
+/// Choices that a low window has no room for.
+const MANY_CHOICES: &[&str] = &[
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+    "Every month",
+    "Every other month",
+    "Twice a year",
+    "Once a year",
+    "Never",
+];
+
 /// The rows of the split view specimen's two panes: glyph, name and size.
 const SPLIT_LEFT: &[(Icon, &str, &str)] = &[
     (Icon::Folder, "Documents", "12 items"),
@@ -389,6 +416,8 @@ enum Message {
     FontsFound(FontFamilies),
     /// A family of the font picker specimen, by its index.
     FontPicked(usize, String),
+    /// A choice in the `widget::pick_list` specimen, by row.
+    ChoiceMade(usize, &'static str),
     /// One of the [`PAINTINGS`], by its index.
     ThumbnailLoaded(usize, Thumbnail),
     /// Steps the thumbnail that can be pressed to its next state.
@@ -483,6 +512,8 @@ struct Gallery {
     banner_presses: usize,
     slider_value: f32,
     pick_list_selected: Option<&'static str>,
+    /// The values of the `widget::pick_list` specimen.
+    made_choices: [Option<&'static str>; 3],
     kit_text_input_value: String,
     radio_selected: bool,
     segment_selected: usize,
@@ -557,6 +588,7 @@ impl Gallery {
             banner_presses: 0,
             slider_value: 40.0,
             pick_list_selected: Some(PICK_LIST_OPTIONS[0]),
+            made_choices: [Some(LONG_CHOICES[0]), None, Some("March")],
             kit_text_input_value: String::new(),
             radio_selected: true,
             segment_selected: 0,
@@ -596,6 +628,7 @@ impl Gallery {
             Message::ColorPicked(index, color) => self.picked[index] = color,
             Message::FontsFound(fonts) => self.fonts = Some(fonts),
             Message::FontPicked(index, family) => self.picked_fonts[index] = family,
+            Message::ChoiceMade(row, choice) => self.made_choices[row] = Some(choice),
             Message::ThumbnailLoaded(index, thumbnail) => self.thumbnails[index] = thumbnail,
             Message::ThumbnailPressed => self.thumbnail_presses += 1,
             Message::BannerAction => self.banner_presses += 1,
@@ -896,6 +929,9 @@ impl Gallery {
                 text("Banners").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.banner_specimen(primary)),
                 self.labeled_surface_row(secondary, self.banner_specimen(secondary)),
+                text("Pick list").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(primary, self.pick_list_specimen(primary)),
+                self.labeled_surface_row(secondary, self.pick_list_specimen(secondary)),
                 text("Color picker").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.color_picker_specimen(primary)),
                 self.labeled_surface_row(secondary, self.color_picker_specimen(secondary)),
@@ -2763,7 +2799,19 @@ impl Gallery {
         .into()
     }
 
-    /// The padding that makes a text field or a pick list
+    /// The pick list of the settings and form specimens.
+    fn mode_choice(&self, s: Chrome) -> Element<'_, Message> {
+        widget::pick_list(
+            &self.theme,
+            s,
+            PICK_LIST_OPTIONS,
+            self.pick_list_selected,
+            "Choose one",
+            Message::PickListSelected,
+        )
+    }
+
+    /// The padding that makes a text field
     /// `sizes.field_height` tall, with text in the `body` role.
     fn field_padding(&self) -> iced::Padding {
         let t = &self.theme;
@@ -2798,18 +2846,7 @@ impl Gallery {
 
         let name = field(&self.kit_text_input_value).on_input(Message::KitTextInputChanged);
 
-        let mode = self.pick_list_selected;
-        let modes = pick_list(PICK_LIST_OPTIONS, mode, Message::PickListSelected)
-            .text_size(size)
-            .padding(self.field_padding())
-            .width(Fill)
-            .style(style::pick_list::field(t, s))
-            .menu_style(style::pick_list::menu(t, s));
-        let modes = widget::focus_stop(t, s, modes, move |key| {
-            let now = PICK_LIST_OPTIONS.iter().position(|o| Some(*o) == mode);
-            choice_key(key, now.unwrap_or(0), PICK_LIST_OPTIONS.len())
-                .map(|i| Message::PickListSelected(PICK_LIST_OPTIONS[i]))
-        });
+        let modes = self.mode_choice(s);
 
         let value = self.slider_value;
         let step = |label: &'static str, to: f32| {
@@ -2880,19 +2917,8 @@ impl Gallery {
             Some(Message::SliderChanged(value))
         });
 
-        let mode = self.pick_list_selected;
+        let modes = self.mode_choice(s);
         let size = t.typography.role(TypeRole::Body).size;
-        let modes = pick_list(PICK_LIST_OPTIONS, mode, Message::PickListSelected)
-            .text_size(size)
-            .padding(self.field_padding())
-            .width(Fill)
-            .style(style::pick_list::field(t, s))
-            .menu_style(style::pick_list::menu(t, s));
-        let modes = widget::focus_stop(t, s, modes, move |key| {
-            let now = PICK_LIST_OPTIONS.iter().position(|o| Some(*o) == mode);
-            choice_key(key, now.unwrap_or(0), PICK_LIST_OPTIONS.len())
-                .map(|i| Message::PickListSelected(PICK_LIST_OPTIONS[i]))
-        });
 
         let name = text_input("Name", &self.kit_text_input_value)
             .size(size)
@@ -2992,6 +3018,34 @@ impl Gallery {
             widget::settings_row(t, s, words, picker)
         });
         widget::settings_group(t, s, "Colors", rows)
+    }
+
+    /// `widget::pick_list` (style guide §8) in settings rows: a label that is
+    /// too long for its field and menu, no choice yet, and a list that can
+    /// be longer than the window.
+    fn pick_list_specimen(&self, s: Chrome) -> Element<'_, Message> {
+        let t = &self.theme;
+        let lists = [
+            ("Night colors", LONG_CHOICES),
+            ("No choice yet", PICK_LIST_OPTIONS),
+            ("Long list", MANY_CHOICES),
+        ];
+        let rows = lists.into_iter().enumerate().map(|(i, (label, choices))| {
+            let words = SettingsRow {
+                label: label.into(),
+                ..SettingsRow::default()
+            };
+            let list = widget::pick_list(
+                t,
+                s,
+                choices,
+                self.made_choices[i],
+                "Choose one",
+                move |choice| Message::ChoiceMade(i, choice),
+            );
+            widget::settings_row(t, s, words, list)
+        });
+        widget::settings_group(t, s, "Choices", rows)
     }
 
     /// `widget::font_picker` (style guide §8) in settings rows, over the fonts
