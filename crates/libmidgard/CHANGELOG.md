@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.0](https://github.com/MidgardDesktop/libmidgard/compare/libmidgard-v2.6.0...libmidgard-v2.7.0) - 2026-12-28
+
+### Added
+
+- add a text field for forms ([#312](https://github.com/MidgardDesktop/libmidgard/pull/312))
+- *(icon)* add a minus icon ([#311](https://github.com/MidgardDesktop/libmidgard/pull/311))
+- let a settings group go without a title and show a help text ([#310](https://github.com/MidgardDesktop/libmidgard/pull/310))
+- add a pick list that opens with the keyboard ([#308](https://github.com/MidgardDesktop/libmidgard/pull/308))
+- add sizes for a toggle and a form field ([#306](https://github.com/MidgardDesktop/libmidgard/pull/306))
+- clear the system color scheme on a switch to automatic mode ([#293](https://github.com/MidgardDesktop/libmidgard/pull/293))
+
+### Fixed
+
+- *(widget)* keep the focus off a disabled search field ([#318](https://github.com/MidgardDesktop/libmidgard/pull/318))
+- *(widget)* hold letter keys in pick lists and close pickers on Shift+Tab ([#316](https://github.com/MidgardDesktop/libmidgard/pull/316))
+- keep comments in theme.toml when the gallery saves a choice ([#290](https://github.com/MidgardDesktop/libmidgard/pull/290))
+- show the focus ring on filled controls in Classic ([#289](https://github.com/MidgardDesktop/libmidgard/pull/289))
+
 ## [2.6.0](https://github.com/JorDunn/libmidgard/compare/libmidgard-v2.5.0...libmidgard-v2.6.0) - 2026-12-27
 
 ### Added
