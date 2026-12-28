@@ -58,6 +58,12 @@ pub(super) trait Choice: 'static {
         false
     }
 
+    /// The rectangle that the popover hangs from, and the greatest width that
+    /// it may have. `button` is where the button is in the window.
+    fn hang_from(&self, _t: &Theme, button: Rectangle) -> (Rectangle, f32) {
+        (button, f32::INFINITY)
+    }
+
     /// The popover, while its stop number `focus` has the focus.
     fn content(&self, t: &Theme, cx: Chrome, focus: Option<usize>) -> Element<'static, Self::Act>;
 }
@@ -535,12 +541,16 @@ impl<C: Choice, M> overlay::Overlay<M, iced::Theme, iced::Renderer> for Popover<
     /// The node is the whole window, or iced would cut the shadow off. Its
     /// child is the popover.
     fn layout(&mut self, renderer: &iced::Renderer, window: Size) -> layout::Node {
-        let top = self.anchor.y - self.gap;
-        let bottom = self.anchor.y + self.anchor.height + self.gap;
+        let (anchor, widest) = self.state.choice.hang_from(self.theme, self.anchor);
+        let top = anchor.y - self.gap;
+        let bottom = anchor.y + anchor.height + self.gap;
         let above = (top - self.margin).max(0.0);
         let below = (window.height - self.margin - bottom).max(0.0);
+        // One that is as wide as what it hangs from lines up with it, also
+        // closer to the edge of the window than a popover of its own width.
+        let side = if widest.is_finite() { 0.0 } else { self.margin };
         let most = Size::new(
-            (window.width - 2.0 * self.margin).max(0.0),
+            (window.width - 2.0 * side).max(0.0).min(widest),
             above.max(below),
         );
         if self.state.choice.fit(self.theme, most.height) {
@@ -564,8 +574,8 @@ impl<C: Choice, M> overlay::Overlay<M, iced::Theme, iced::Renderer> for Popover<
         } else {
             top - height
         };
-        let right = window.width - self.margin - width;
-        let x = self.anchor.x.min(right).max(self.margin);
+        let right = window.width - side - width;
+        let x = anchor.x.min(right).max(side);
         // Whole pixels, or the focus ring would be soft.
         let node = node.move_to(Point::new(x.round(), y.round()));
 

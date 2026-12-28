@@ -339,9 +339,10 @@ theme.
 
 Keyboard focus is always visible: a ring in `interaction.focus`, at least 2 px wide.
 Never use a platform default ring. Text fields, the [bare icon](#bare-icon-menu) and the
-[sidebar list](#sidebar-list) draw their own ring. A toggler, slider, pick list, segmented
+[sidebar list](#sidebar-list) draw their own ring. A toggler, slider, segmented
 control or button takes no focus in iced: `widget::focus_stop` gives it one, with its keys
-and its ring. The ring that a pick list draws itself only marks its open menu. For other
+and its ring. The [pick list](#pick-lists) has its stop built in, and its open menu has the
+ring. For other
 widgets, track focus yourself and use `style::focus_border` (inside the widget) or
 `widget::focus_frame`. The frame draws an outside ring when `stroke.ring_offset` is
 above zero, and reserves its space whether or not the control has focus. The close pill
@@ -825,9 +826,9 @@ Height 38, `radius.control`. A form field is a control at rest: it is filled
 `control.rest`, and its value is `control.rest_text`. A field on a scrim, such as the
 password prompt, and the search field have a subtle fill (`fill.subtle`). The height of a
 form field, a pick list included, is `sizes.field_height`; the search field uses `list_row`,
-and the password field on the lock screen and greeter `field_lock`. iced's `text_input` and
-`pick_list` have no height: give them vertical padding of half of `field_height` less the
-line height of their text. The boundary of a form field or a prompt is
+and the password field on the lock screen and greeter `field_lock`. iced's `text_input`
+has no height: give it vertical padding of half of `field_height` less the line height of
+its text. `widget::pick_list` has the height already. The boundary of a form field or a prompt is
 `control.border`, drawn `stroke.control_border` wide, so a theme with 0, as Classic, shows
 none at rest. The search field has no boundary. Focus is the ring, and never a
 platform default ring. A form field is `text_input::rest`; a field on a scrim is
@@ -844,9 +845,9 @@ At the end of a [settings row](#settings-row), a form field has no width of its 
 fills the width, so it gets half of the row, and all the fields of a page line up. This
 covers a text field, a pick list and a field with a unit or step buttons. In the last one,
 the unit and the buttons are inside that half: they keep their own width, the text field
-takes the rest, and the parts are `gap_tight` apart. Set `.width(Fill)` on a pick list. A
-pick list and a button get their focus stop from `widget::focus_stop`, which keeps room
-round them for its ring. A text field has no stop, so put `widget::stop_room` round it to
+takes the rest, and the parts are `gap_tight` apart. `widget::pick_list` fills the width.
+A button gets its focus stop from `widget::focus_stop`, which keeps room round it for its
+ring, and a pick list has one. A text field has no stop, so put `widget::stop_room` round it to
 give it the same room.
 
 #### Lists, menus and grids
@@ -1270,11 +1271,31 @@ over `fill.track` (`slider::rest`). A progress bar is `active` over `fill.track`
 `fill.strong` over `fill.subtle`, because "how full" is not a live state
 (`widget::capacity_meter`). Beside its reading it is `meter_width` wide.
 
-#### Pick lists, scrollbars, editors and tables
+#### Pick lists
 
-`pick_list::field` with `pick_list::menu`, `combo_box::field` with `combo_box::menu`,
-`scrollable::rest`, `text_editor::rest`, `table::rest`. A dropdown is
-`surface.raised` at `radius.popover`.
+`widget::pick_list` shows one of a few choices and opens a menu of them. Use it, not
+iced's `pick_list`, which answers no key and cuts a long label without a sign.
+
+| Part | Recipe |
+|---|---|
+| Field | `pick_list::field`, `field_height` tall, with a chevron at the end |
+| Menu | `pick_list::menu`, as wide as the field, `gap_tight` under it, or over it where there is more room |
+| Row | `list_row` tall, `radius.popover`; the highlighted one is `selection` with `on_selection` |
+| Focus | The [ring](#focus) round the field when closed and round the menu when open |
+
+A label that does not fit ends in "…", in the field and in the menu. The menu is as tall as
+its choices, up to the room in the window, and then it scrolls. Above and below the rows is
+half of `radius.popover`, or the room of a ring where that is more.
+
+Enter or Space opens the menu at the current choice. Up and Down, Page Up and Page Down,
+Home and End move the highlight, and nothing is saved until Enter or Space chooses it.
+Escape, a press outside and the Tab key close the menu without a change. While the menu is
+closed, the arrow keys do nothing to the value.
+
+#### Combo boxes, scrollbars, editors and tables
+
+`combo_box::field` with `combo_box::menu`, `scrollable::rest`, `text_editor::rest`,
+`table::rest`. A dropdown is `surface.raised` at `radius.popover`.
 
 #### Popovers
 
