@@ -1686,7 +1686,7 @@ mode.
 
 release-plz on its own cannot produce 2.0.0: pre-1.0 a breaking change bumps the
 minor. 2.0.0 shipped on 2026-12-23; the exact steps are in
-[`docs/DISPATCH.md` at that tag](https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.0.0/docs/DISPATCH.md#the-20-release),
+[`docs/DISPATCH.md` at that tag](https://github.com/MidgardDesktop/libmidgard/blob/libmidgard-v2.0.0/docs/DISPATCH.md#the-20-release),
 "The 2.0 release". In short, checked on a scratch clone with release-plz 0.5.0:
 
 - A PR into `dev` sets both crates to 2.0.0 with `release-plz set-version`, which also
@@ -1733,7 +1733,7 @@ the new package, import, folder and variable names.
 
 1. **Bump the pin.**
    ```toml
-   libmidgard = { git = "https://github.com/JorDunn/libmidgard", tag = "libmidgard-v2.0.0", version = "2.0.0", features = ["live"] }
+   libmidgard = { git = "https://github.com/MidgardDesktop/libmidgard", tag = "libmidgard-v2.0.0", version = "2.0.0", features = ["live"] }
    ```
    Make sure the app's iced uses the `tokio` executor (`live` needs it; the panel
    already does).
@@ -1776,7 +1776,7 @@ the new package, import, folder and variable names.
 7. **Delete the vendored style guide.** Remove `docs/SAOLA-STYLE-GUIDE.md` (and any
    vendored `TOUCH.md`). Replace references in `CLAUDE.md`/`AGENTS.md`/`README.md`
    with links to the canonical files **at the pinned tag**:
-   `https://github.com/JorDunn/libmidgard/blob/libmidgard-v2.0.0/design/MIDGARD-STYLE-GUIDE.md`
+   `https://github.com/MidgardDesktop/libmidgard/blob/libmidgard-v2.0.0/design/MIDGARD-STYLE-GUIDE.md`
    and `…/design/TOUCH.md`. Update the link with every pin bump, so the guide an app
    reads always matches the API it builds against.
 8. **Check all four combinations** (Index and Classic, light and dark) by editing

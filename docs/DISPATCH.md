@@ -7,14 +7,13 @@ holds only the facts that differ per repo.
 
 ## Board
 
--   Owner: JorDunn
--   Project: 2
--   Repo: JorDunn/libmidgard
+-   Owner: MidgardDesktop
+-   Project: 1
+-   Repo: MidgardDesktop/libmidgard
 
-The "Saola" user Project (<https://github.com/users/JorDunn/projects/2>)
-spans several Midgard repos. Never create a second project. The owner is a
-personal account in legacy mode: epics and bugs are the `epic` and `bug`
-labels, not issue types.
+The "Saola" organization Project (<https://github.com/orgs/MidgardDesktop/projects/1>)
+spans several Midgard repos. Never create a second project. The owner is
+in legacy mode: epics and bugs are the `epic` and `bug` labels, not issue types.
 
 ## Branches
 
@@ -107,7 +106,7 @@ it.
 
 | Repo                  | Path                      | Worked by     |
 | --------------------- | ------------------------- | ------------- |
-| `JorDunn/saola-files` | `~/Developer/saola-files` | `saola-files` |
+| `MidgardDesktop/skidbladnir` | `~/Developer/saola-files` | `saola-files` |
 
 ## Release notes
 
