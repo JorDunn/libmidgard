@@ -272,6 +272,8 @@ pub enum Icon {
 
     // ── saola-files parity backlog (theme request #21) ──────────────────
     Plus,
+    /// The line of [`Icon::Plus`] alone, for one step less beside it.
+    Minus,
     Columns2,
     LayoutList,
     ZoomIn,
@@ -412,6 +414,7 @@ impl Icon {
             Icon::Moon => include_bytes!("../assets/icons/moon.svg"),
             Icon::UserRound => include_bytes!("../assets/icons/user-round.svg"),
             Icon::Plus => include_bytes!("../assets/icons/plus.svg"),
+            Icon::Minus => include_bytes!("../assets/icons/minus.svg"),
             Icon::Columns2 => include_bytes!("../assets/icons/columns-2.svg"),
             Icon::LayoutList => include_bytes!("../assets/icons/layout-list.svg"),
             Icon::ZoomIn => include_bytes!("../assets/icons/zoom-in.svg"),
@@ -1114,7 +1117,7 @@ mod tests {
 
     /// Every embedded icon, so the tests below can walk the whole asset set
     /// without a second hand-maintained list of bytes.
-    const ALL: [Icon; 128] = [
+    const ALL: [Icon; 129] = [
         Icon::Volume2,
         Icon::Volume1,
         Icon::Volume,
@@ -1203,6 +1206,7 @@ mod tests {
         Icon::Moon,
         Icon::UserRound,
         Icon::Plus,
+        Icon::Minus,
         Icon::Columns2,
         Icon::LayoutList,
         Icon::ZoomIn,
@@ -1308,6 +1312,15 @@ mod tests {
     }
 
     /// Classic draws the assets as they are.
+    #[test]
+    fn minus_is_plus_without_its_upright_line() {
+        let source = |icon: Icon| std::str::from_utf8(icon.bytes()).unwrap();
+        let expected = source(Icon::Plus)
+            .replace("lucide-plus", "lucide-minus")
+            .replace("  <path d=\"M12 5v14\" />\n", "");
+        assert_eq!(source(Icon::Minus), expected);
+    }
+
     #[test]
     fn classic_draws_the_untouched_assets() {
         let stroke = classic().geometry.stroke.icon;

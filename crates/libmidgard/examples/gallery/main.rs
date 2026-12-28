@@ -2883,9 +2883,10 @@ impl Gallery {
         let modes = self.mode_choice(s);
 
         let value = self.slider_value;
-        let step = |label: &'static str, to: f32| {
+        let step = |kind: Icon, to: f32| {
             let change = Message::SliderChanged(to.clamp(0.0, 100.0));
-            let button = widget::pill_button(t, s, label, Some(change.clone()), false);
+            let tint = t.ground(s).text.primary.into_iced();
+            let button = widget::icon_button(t, s, kind, None, tint, Some(change.clone()));
             widget::focus_stop(t, s, button, move |key| {
                 press_key(key).then_some(change.clone())
             })
@@ -2896,8 +2897,8 @@ impl Gallery {
         let amount = row![
             widget::stop_room(t, amount),
             text("%"),
-            step("−", value - 5.0),
-            step("+", value + 5.0),
+            step(Icon::Minus, value - 5.0),
+            step(Icon::Plus, value + 5.0),
         ]
         .spacing(t.sizes.gap_tight)
         .align_y(iced::Center);
@@ -3594,8 +3595,9 @@ impl Gallery {
 
         // The saola-files parity-backlog glyphs, wrapped into rows of 14 so
         // they fit the page, at the two sizes menu rows and list rows use.
-        const BACKLOG: [Icon; 41] = [
+        const BACKLOG: [Icon; 42] = [
             Icon::Plus,
+            Icon::Minus,
             Icon::Columns2,
             Icon::LayoutList,
             Icon::ZoomIn,
