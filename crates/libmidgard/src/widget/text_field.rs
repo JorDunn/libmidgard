@@ -4,14 +4,13 @@
 #[cfg(test)]
 mod tests;
 
-use iced::advanced::widget::{tree, Tree};
-use iced::advanced::{layout, mouse, renderer, Layout, Widget};
 use iced::widget::text::LineHeight;
 use iced::widget::{container, text_input, Id, TextInput};
-use iced::{Element, Length, Padding, Rectangle, Size};
+use iced::{Element, Padding};
 use midgard_theme::{Chrome, Theme, TypeRole, PADDINGS};
 
 use super::focus::ring_reach;
+use super::still::Still;
 use crate::convert::font;
 use crate::style;
 
@@ -117,63 +116,4 @@ fn input<'a, M: Clone + 'a>(
         .line_height(line_height)
         .padding(Padding::from([vertical, PADDINGS.pill_button[1]]))
         .style(style::text_input::rest(t, cx))
-}
-
-/// A widget that is only drawn. iced's field without `on_input` still takes
-/// the focus, from a press and from the Tab key, and shows no ring for it.
-///
-/// Its tree is not that of the field, so a field that had the focus when it
-/// became disabled has lost it when it is enabled again.
-struct Still<'a, M>(Element<'a, M>);
-
-struct StillTag;
-
-impl<M> Widget<M, iced::Theme, iced::Renderer> for Still<'_, M> {
-    fn tag(&self) -> tree::Tag {
-        tree::Tag::of::<StillTag>()
-    }
-
-    fn children(&self) -> Vec<Tree> {
-        vec![Tree::new(&self.0)]
-    }
-
-    fn diff(&self, tree: &mut Tree) {
-        tree.diff_children(std::slice::from_ref(&self.0));
-    }
-
-    fn size(&self) -> Size<Length> {
-        self.0.as_widget().size()
-    }
-
-    fn layout(
-        &mut self,
-        tree: &mut Tree,
-        renderer: &iced::Renderer,
-        limits: &layout::Limits,
-    ) -> layout::Node {
-        self.0
-            .as_widget_mut()
-            .layout(&mut tree.children[0], renderer, limits)
-    }
-
-    fn draw(
-        &self,
-        tree: &Tree,
-        renderer: &mut iced::Renderer,
-        theme: &iced::Theme,
-        style: &renderer::Style,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
-    ) {
-        self.0.as_widget().draw(
-            &tree.children[0],
-            renderer,
-            theme,
-            style,
-            layout,
-            cursor,
-            viewport,
-        );
-    }
 }

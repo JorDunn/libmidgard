@@ -51,6 +51,7 @@ mod picker;
 mod settings_row;
 mod sidebar_list;
 mod split_view;
+mod still;
 mod tab_bar;
 #[cfg(test)]
 pub(crate) mod testing;
@@ -1340,9 +1341,12 @@ pub fn search_field<'a, M: Clone + 'a>(
 }
 
 /// The disabled [`search_field`]: the same field with no `on_input` (iced
-/// reports `Status::Disabled`), dimmed glyph and text, the resting fill
+/// draws it as `Status::Disabled`), dimmed glyph and text, the resting fill
 /// kept ([`style::text_input::search`]'s no-jump rule), and **no clear
 /// button** — a field you cannot edit has nothing to clear.
+///
+/// It takes no pointer, key or focus, so the Tab key passes it, and its text
+/// cannot be selected or copied. A value that does not fit shows its start.
 pub fn search_field_disabled<'a, M: Clone + 'a>(
     t: &Theme,
     cx: Chrome,
@@ -1420,6 +1424,11 @@ fn search_field_inner<'a, M: Clone + 'a>(
     if let Some(id) = id {
         input = input.id(id);
     }
+    let input: Element<'a, Option<M>> = if enabled {
+        input.into()
+    } else {
+        Element::new(still::Still(input.into()))
+    };
 
     let tint = if enabled {
         g.text.secondary
