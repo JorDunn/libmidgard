@@ -31,7 +31,8 @@ use crate::style;
 /// editor, a [`sidebar_list`](super::sidebar_list) or a
 /// [`pick_list`](super::pick_list): it would be two stops. For a choice, use
 /// that `pick_list`; iced's own gets a stop here, but no key opens its menu.
-/// Where a text field has to line up with stops, put [`stop_room`] round it.
+/// [`text_field`](super::text_field) lines up with stops by itself; put
+/// [`stop_room`] round a text field of your own.
 /// Do not wrap a control that is switched off either.
 ///
 /// **The target** is at least `sizes.hit_target_bar` tall. A lower control,
@@ -104,7 +105,8 @@ pub(super) fn focus_stop_at<'a, M: 'a>(
 /// Puts round a control the room that [`focus_stop`] keeps for its ring, and
 /// draws nothing.
 ///
-/// Use it for a text field that stands at the end of a row: the field takes the
+/// Use it for a text field of your own that stands at the end of a row
+/// ([`text_field`](super::text_field) has the room): the field takes the
 /// focus itself and so has no stop, and without this room it would be wider
 /// than a pick list in a stop beside it. In a field with a unit or step buttons,
 /// put it round the text field only; a button in its own stop has the room.

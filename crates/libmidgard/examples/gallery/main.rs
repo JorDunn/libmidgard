@@ -2845,40 +2845,29 @@ impl Gallery {
         )
     }
 
-    /// The padding that makes a text field
-    /// `sizes.field_height` tall, with text in the `body` role.
-    fn field_padding(&self) -> iced::Padding {
-        let t = &self.theme;
-        let size = t.typography.role(TypeRole::Body).size;
-        let line = iced::widget::text::LineHeight::default().to_absolute(size.into());
-        [
-            (t.sizes.field_height - line.0) / 2.0,
-            PADDINGS.pill_button[1],
-        ]
-        .into()
-    }
-
     /// Form fields at the end of rows (style guide §8, "Text fields"): a
-    /// text field, a pick list and a field with a unit and step buttons line
-    /// up. Too wide for the narrow page of the specimen above.
+    /// text field, a pick list, a field with a unit and step buttons and a
+    /// disabled field line up. Too wide for the narrow page of the specimen above.
     fn form_fields(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
-        let size = t.typography.role(TypeRole::Body).size;
-        let field = |value: &str| {
-            text_input("Name", value)
-                .size(size)
-                .padding(self.field_padding())
-                .style(style::text_input::rest(t, s))
-        };
-        let row = |label: &'static str, control| {
+        let row = |label: &'static str, reason: Option<&'static str>, control| {
             let words = SettingsRow {
                 label: label.into(),
+                disabled: reason.map(Into::into),
                 ..SettingsRow::default()
             };
             widget::settings_row(t, s, words, control)
         };
 
-        let name = field(&self.kit_text_input_value).on_input(Message::KitTextInputChanged);
+        let name = widget::text_field(
+            t,
+            s,
+            "Name of the theme",
+            &self.kit_text_input_value,
+            Message::KitTextInputChanged,
+            Some(Message::DemoPressed),
+            iced::widget::Id::unique(),
+        );
 
         let modes = self.mode_choice(s);
 
@@ -2891,11 +2880,17 @@ impl Gallery {
                 press_key(key).then_some(change.clone())
             })
         };
-        let amount = field(&format!("{value:.0}")).on_input(move |typed| {
-            Message::SliderChanged(typed.parse().unwrap_or(value).clamp(0.0, 100.0))
-        });
+        let amount = widget::text_field(
+            t,
+            s,
+            "Amount",
+            &format!("{value:.0}"),
+            move |typed| Message::SliderChanged(typed.parse().unwrap_or(value).clamp(0.0, 100.0)),
+            None,
+            iced::widget::Id::unique(),
+        );
         let amount = row![
-            widget::stop_room(t, amount),
+            amount,
             text("%"),
             step(Icon::Minus, value - 5.0),
             step(Icon::Plus, value + 5.0),
@@ -2904,9 +2899,14 @@ impl Gallery {
         .align_y(iced::Center);
 
         let rows = [
-            row("Name", widget::stop_room(t, name)),
-            row("Mode", modes),
-            row("Brightness", amount.into()),
+            row("Name", None, name),
+            row("Mode", None, modes),
+            row("Brightness", None, amount.into()),
+            row(
+                "Based on",
+                Some("A built-in theme keeps its base"),
+                widget::text_field_disabled(t, s, "No base", "Index"),
+            ),
         ];
         widget::settings_group(t, s, "Form fields", rows)
     }
@@ -2953,14 +2953,21 @@ impl Gallery {
         });
 
         let modes = self.mode_choice(s);
-        let size = t.typography.role(TypeRole::Body).size;
 
-        let name = text_input("Name", &self.kit_text_input_value)
-            .size(size)
-            .style(style::text_input::rest(t, s))
-            .padding(self.field_padding())
-            .on_input_maybe(live.then_some(Message::KitTextInputChanged));
-        let name = widget::stop_room(t, name);
+        let value = &self.kit_text_input_value;
+        let name = if live {
+            widget::text_field(
+                t,
+                s,
+                "Name",
+                value,
+                Message::KitTextInputChanged,
+                None,
+                iced::widget::Id::unique(),
+            )
+        } else {
+            widget::text_field_disabled(t, s, "Name", value)
+        };
 
         let segment = self.segment_selected;
         let segments =
