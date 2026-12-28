@@ -4,7 +4,8 @@ use iced::advanced::widget::{tree, Tree};
 use iced::keyboard::key::Named::{
     self, ArrowDown, ArrowUp, End, Enter, Escape, Home, PageDown, PageUp, Space,
 };
-use iced::keyboard::Modifiers;
+use iced::keyboard::key::{Code, Physical};
+use iced::keyboard::{self, Key, Modifiers};
 use iced::widget::{column, text_input, Space as Gap};
 use iced::{mouse, window, Event, Point, Rectangle, Size};
 
@@ -118,6 +119,23 @@ impl Page {
 
     fn key(&mut self, key: Named) {
         let got = self.app.press(key);
+        self.captured = self.app.captured;
+        self.answer(got);
+    }
+
+    /// Presses a key that types `text`.
+    fn character(&mut self, text: &str, modifiers: Modifiers) {
+        let key = Key::Character(text.into());
+        let event = Event::Keyboard(keyboard::Event::KeyPressed {
+            key: key.clone(),
+            modified_key: key,
+            physical_key: Physical::Code(Code::KeyA),
+            location: keyboard::Location::Standard,
+            modifiers,
+            text: Some(text.into()),
+            repeat: false,
+        });
+        let got = self.app.send(event, None);
         self.captured = self.app.captured;
         self.answer(got);
     }
@@ -333,6 +351,44 @@ fn no_key_of_an_open_menu_reaches_the_page() {
 }
 
 #[test]
+fn a_letter_of_an_open_menu_does_not_reach_the_page() {
+    let mut page = Page::new(few(), Some("Dark")).open();
+    for (text, modifiers) in [
+        ("q", Modifiers::empty()),
+        ("/", Modifiers::empty()),
+        ("Q", Modifiers::SHIFT),
+    ] {
+        page.character(text, modifiers);
+        assert!(page.captured, "{text}");
+    }
+    assert!(page.is_open());
+    assert_eq!(page.said, Vec::<String>::new());
+}
+
+#[test]
+fn a_shortcut_with_ctrl_alt_or_super_still_reaches_the_page() {
+    let mut page = Page::new(few(), Some("Dark")).open();
+    for modifiers in [
+        Modifiers::CTRL,
+        Modifiers::ALT,
+        Modifiers::LOGO,
+        Modifiers::CTRL | Modifiers::SHIFT,
+    ] {
+        page.character("q", modifiers);
+        assert!(!page.captured, "{modifiers:?}");
+    }
+    assert!(page.is_open());
+}
+
+#[test]
+fn a_letter_of_a_closed_pick_list_is_the_pages() {
+    let mut page = Page::new(few(), Some("Dark"));
+    page.focus_field();
+    page.character("q", Modifiers::empty());
+    assert!(!page.captured);
+}
+
+#[test]
 fn a_pointer_opens_the_menu_and_chooses() {
     let mut page = Page::new(few(), Some("Dark"));
     let field = page.field();
@@ -454,6 +510,70 @@ fn a_new_list_that_is_shorter_takes_a_highlight_past_its_end_away() {
     assert_eq!(page.at(), None);
 }
 
+fn owned(choices: &[&str]) -> Vec<String> {
+    choices.iter().map(|&choice| choice.to_owned()).collect()
+}
+
+#[test]
+fn the_highlight_stays_on_its_choice_when_the_choices_change() {
+    let mut page = Page::new(few(), Some("Light")).open();
+    page.key(ArrowDown);
+    for (options, at) in [
+        (&["System", "Light", "Dark", "Auto"][..], 2),
+        (&["Dark", "Light"][..], 0),
+        (&["Light", "Auto", "Dark"][..], 2),
+    ] {
+        page.options = owned(options);
+        page.show();
+        assert_eq!(page.at(), Some(at), "{options:?}");
+    }
+    page.key(Enter);
+    assert_eq!(page.said, ["Dark"]);
+}
+
+#[test]
+fn the_highlight_stays_on_the_same_one_of_two_choices_with_one_label() {
+    let mut page = Page::new(owned(&["Mono", "Sans", "Mono"]), None).open();
+    page.key(End);
+    page.options = owned(&["Serif", "Mono", "Sans", "Mono"]);
+    page.show();
+    assert_eq!(page.at(), Some(3));
+}
+
+#[test]
+fn a_highlighted_choice_that_is_gone_gives_way_to_the_selected_one() {
+    let mut page = Page::new(few(), Some("Auto")).open();
+    page.key(ArrowUp);
+    page.options = owned(&["Auto", "Light"]);
+    page.show();
+    assert_eq!(page.at(), Some(0));
+}
+
+#[test]
+fn with_the_highlighted_choice_gone_and_none_selected_nothing_is_highlighted() {
+    let mut page = Page::new(few(), None).open();
+    page.key(ArrowDown);
+    page.options = owned(&["Dark", "Auto"]);
+    page.show();
+    assert_eq!(page.at(), None);
+    page.key(Enter);
+    assert!(page.is_open());
+    assert_eq!(page.said, Vec::<String>::new());
+}
+
+#[test]
+fn a_highlight_that_new_choices_move_stays_in_view() {
+    let mut page = Page::new(many(100), Some("Choice 000")).open();
+    page.key(ArrowDown);
+    let mut longer: Vec<_> = (0..50).map(|i| format!("Earlier {i}")).collect();
+    longer.extend(many(100));
+    page.options = longer;
+    page.show();
+    page.app.redraw();
+    assert_eq!(page.at(), Some(51));
+    assert!(page.state().choice.seen.get());
+}
+
 #[test]
 fn a_long_label_ends_in_an_ellipsis_in_the_field_and_in_the_menu() {
     let page = Page::new(vec![LONG.to_owned(), "Dark".to_owned()], Some(LONG));
@@ -497,6 +617,7 @@ fn shift_tab_goes_back_to_the_field_and_the_next_one_leaves() {
     let mut page = Page::new(few(), Some("Dark")).open();
     page.app.shift_tab();
     assert_eq!(page.app.stops().0, Some(1), "on the field");
+    assert!(!page.is_open(), "one press closes the menu");
     page.app.shift_tab();
     assert_eq!(page.app.stops().0, Some(0));
     assert!(!page.is_open());

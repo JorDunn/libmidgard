@@ -247,13 +247,15 @@ fn tab_reaches_every_part_in_the_place_of_the_button() {
     assert_eq!(page.focus(), "after");
     assert!(!page.is_open());
 
+    // Past the first part too, with the focus on the button.
     let mut page = Page::open();
+    assert_eq!(page.focus(), "shade");
     page.app.shift_tab();
     assert_eq!(page.focus(), "button");
-    assert!(page.is_open());
+    assert!(!page.is_open());
     page.app.shift_tab();
     assert_eq!(page.focus(), "before");
-    assert!(!page.is_open());
+    assert_eq!(page.said, [], "nothing was chosen");
 }
 
 #[test]

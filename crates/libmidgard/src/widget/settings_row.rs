@@ -926,13 +926,16 @@ mod tests {
         let owned = String::from("Display");
         let room = Size::new(300.0, 400.0);
         let mut app: App<Msg> = App::new(room, settings_group(&t, cx, "Display", [row()]));
-        let named: App<Msg> = App::new(room, grouped(&t, cx, group(Some("Display"), None)));
+        let with = settings_group_with(&t, cx, group(Some("Display"), None), [row()]);
+        let mut named: App<Msg> = App::new(room, with);
         let title = text_of(&mut app, "Display");
         assert_eq!(
             app.node.size().height,
             title.height + t.sizes.pill_gap + 20.0
         );
-        assert!(named.node.size().height > app.node.size().height);
+        // The same rows under the same heading.
+        assert_eq!(text_of(&mut named, "Display"), title);
+        assert_eq!(named.node.size(), app.node.size());
         let borrowed: Element<'_, Msg> = settings_group(&t, cx, &owned, [row()]);
         drop(borrowed);
         let mut app: App<Msg> = App::new(room, settings_group(&t, cx, "", [row()]));
