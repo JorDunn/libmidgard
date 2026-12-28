@@ -8,6 +8,7 @@ use iced::advanced::{
     layout, mouse, overlay, renderer, Clipboard, Layout, Renderer as _, Shell, Widget,
 };
 use iced::keyboard::{self, key::Named, Key};
+use iced::widget::container;
 use iced::{touch, window, Border, Element, Event, Length, Point, Rectangle, Size, Vector};
 use midgard_theme::{Chrome, Theme};
 
@@ -28,6 +29,7 @@ use crate::style;
 ///
 /// Do not wrap a control that takes the focus itself, such as a text field, an
 /// editor or a [`sidebar_list`](super::sidebar_list): it would be two stops.
+/// Where a text field has to line up with stops, put [`stop_room`] round it.
 /// Do not wrap a control that is switched off either.
 ///
 /// **The target** is at least `sizes.hit_target_bar` tall. A lower control,
@@ -95,6 +97,37 @@ pub(super) fn focus_stop_at<'a, M: 'a>(
         ring: style::focus_border(t, cx, radius + reserved),
         takes_press: true,
     })
+}
+
+/// Puts round a control the room that [`focus_stop`] keeps for its ring, and
+/// draws nothing.
+///
+/// Use it for a text field that stands at the end of a row: the field takes the
+/// focus itself and so has no stop, and without this room it would be wider
+/// than a pick list in a stop beside it. In a field with a unit or step buttons,
+/// put it round the text field only; a button in its own stop has the room.
+/// A control keeps its width, so one that fills still fills.
+///
+/// The edges line up for controls that are `sizes.field_height` tall. A stop
+/// keeps more room at the ends of a lower control (see [`focus_stop`]).
+///
+/// ```no_run
+/// use iced::widget::text_input;
+/// use midgard::{style, widget, Chrome, Theme};
+///
+/// #[derive(Clone)]
+/// enum Message {
+///     Name(String),
+/// }
+///
+/// let (t, cx) = (Theme::default(), Chrome::Window);
+/// let field = text_input("Name", "")
+///     .style(style::text_input::rest(&t, cx))
+///     .on_input(Message::Name);
+/// let _control = widget::stop_room(&t, field);
+/// ```
+pub fn stop_room<'a, M: 'a>(t: &Theme, control: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    container(control).padding(ring_reach(t)).into()
 }
 
 /// The clear space between a control and a focus ring that is outside it in

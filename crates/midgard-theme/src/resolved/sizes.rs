@@ -262,6 +262,18 @@ pub struct Sizes {
     /// `midgard::style::text_input::prompt`'s docs for the intended
     /// pairing.
     pub field_lock: f32,
+    /// Height of a form field: a text field or a pick list in a form or at
+    /// the end of a settings row (style guide, "Text fields"). The search
+    /// field is [`Sizes::list_row`] and the password field on the lock
+    /// screen [`Sizes::field_lock`].
+    pub field_height: f32,
+    /// Height of a toggle track (style guide, "Toggle, checkbox and radio").
+    /// Give it to iced's `toggler` as its `size`; iced draws the track twice
+    /// as wide as it is tall.
+    pub toggle_height: f32,
+    /// Diameter of the knob of a toggle that is [`Sizes::toggle_height`]
+    /// tall. `midgard::style::toggles::toggler` draws it.
+    pub toggle_knob: f32,
     /// Vertical gap between lock-screen stack elements (avatar, name,
     /// field) (saola-lockscreen).
     pub lock_stack_gap: f32,
@@ -496,6 +508,9 @@ pub const SIZES: Sizes = Sizes {
     avatar_lock: 88.0,
     avatar_glyph: 40.0,
     field_lock: 62.0,
+    field_height: 38.0,
+    toggle_height: 28.0,
+    toggle_knob: 22.0,
     lock_stack_gap: 20.0,
     popover_separator_gap: 5.0,
     track_inset: 4.0,

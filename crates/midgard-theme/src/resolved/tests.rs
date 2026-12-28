@@ -1316,6 +1316,9 @@ fn sizes_are_the_fixed_constant_with_v1_values() {
         braid_crossing_gap,
         icon_bar_mark,
         mark_stroke,
+        field_height,
+        toggle_height,
+        toggle_knob,
     } = SIZES;
     // Added since v1, so not in the v1 list above (style guide, "Bare-icon
     // menu").
@@ -1335,6 +1338,10 @@ fn sizes_are_the_fixed_constant_with_v1_values() {
     assert_eq!(panel_bottom_min, 120.0);
     // And the capacity meter's width in a status bar (style guide §5).
     assert_eq!(meter_width, 96.0);
+    // And the toggle and form field sizes (style guide §5).
+    assert_eq!(toggle_height, 28.0);
+    assert_eq!(toggle_knob, 22.0);
+    assert_eq!(field_height, 38.0);
     // And the panel's agent icon sizes (style guide §5).
     assert_eq!(agent_badge_dot, 8.0);
     assert_eq!(agent_tile, 24.0);
