@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.0](https://github.com/MidgardDesktop/libmidgard/compare/midgard-theme-v2.6.0...midgard-theme-v2.7.0) - 2026-12-28
+
+### Added
+
+- add sizes for a toggle and a form field ([#306](https://github.com/MidgardDesktop/libmidgard/pull/306))
+
 ## [2.6.0](https://github.com/JorDunn/libmidgard/compare/midgard-theme-v2.5.0...midgard-theme-v2.6.0) - 2026-12-27
 
 ### Added
