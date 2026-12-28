@@ -6,13 +6,13 @@
 mod tests;
 
 use iced::advanced::widget::{tree, Tree};
-use iced::advanced::{layout, mouse, renderer, Layout, Widget};
-use iced::{Element, Length, Rectangle, Size};
+use iced::advanced::{layout, mouse, renderer, Clipboard, Layout, Shell, Widget};
+use iced::{touch, Element, Event, Length, Rectangle, Size};
 
-/// A widget that is only drawn: it gets no events and no operations.
+/// A widget that is only drawn: what it holds gets no events and no operations.
 ///
-/// It still says that the pointer is over it, so that a `stack!` does not hand
-/// a click to the layer under it.
+/// It captures a press on it, so that a `stack!` does not hand the press to
+/// the layer under it. Releases, the wheel and the pointer's moves go on.
 ///
 /// Its tree is not that of the field, so a field that had the focus when it
 /// became disabled has lost it when it is enabled again.
@@ -69,19 +69,27 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Still<'_, M> {
         );
     }
 
-    fn mouse_interaction(
-        &self,
-        _tree: &Tree,
+    fn update(
+        &mut self,
+        _tree: &mut Tree,
+        event: &Event,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
-        _viewport: &Rectangle,
         _renderer: &iced::Renderer,
-    ) -> mouse::Interaction {
-        // As iced's own disabled field.
-        if cursor.is_over(layout.bounds()) {
-            mouse::Interaction::Idle
-        } else {
-            mouse::Interaction::None
+        _clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+        _viewport: &Rectangle,
+    ) {
+        // The presses that a layer can listen to. Not a `mouse_interaction`
+        // instead: iced_layershell shows `Idle` as the busy cursor.
+        let press = matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonPressed(
+                mouse::Button::Left | mouse::Button::Right | mouse::Button::Middle
+            )) | Event::Touch(touch::Event::FingerPressed { .. })
+        );
+        if press && cursor.is_over(layout.bounds()) {
+            shell.capture_event();
         }
     }
 }

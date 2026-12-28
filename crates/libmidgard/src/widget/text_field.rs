@@ -77,10 +77,13 @@ pub fn text_field<'a, M: Clone + 'a>(
 /// The disabled [`text_field`]: the value, or the placeholder, in
 /// `text.disabled`, at the same size.
 ///
-/// It takes no key or focus, so the Tab key passes it, and the pointer does
-/// nothing in it: its text cannot be selected or copied. A value that does not
-/// fit shows its start. In a `stack!`, a click on it does not reach the layer
-/// under it.
+/// It takes no key or focus, so the Tab key passes it, and its text cannot be
+/// selected or copied. A value that does not fit shows its start.
+///
+/// The pointer keeps its arrow over it. A click or a tap on it stops there, so
+/// in a `stack!` it does not reach the layer under it, and a finger drag that
+/// starts on it does not scroll, as with an enabled field. The wheel and the
+/// pointer's moves go on: in a `stack!` the layer under it gets them.
 pub fn text_field_disabled<'a, M: Clone + 'a>(
     t: &Theme,
     cx: Chrome,
