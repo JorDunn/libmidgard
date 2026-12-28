@@ -1,5 +1,9 @@
 name: Task
 description: One unit of work — one issue, one branch, one PR.
+type: Task
+# The board from `## Board` in docs/DISPATCH.md. GitHub adds the issue only when
+# the person filing it has write access to that board.
+projects: ["MidgardDesktop/1"]
 body:
   - type: textarea
     id: goal
