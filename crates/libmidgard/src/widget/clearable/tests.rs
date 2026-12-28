@@ -6,8 +6,8 @@ use midgard_theme::{Chrome, Theme};
 use crate::convert::ColorExt;
 use crate::icon::Icon;
 use crate::style::every_theme_and_chrome;
-use crate::widget::search_field;
-use crate::widget::testing::{embedded_face, App};
+use crate::widget::testing::{embedded_face, App, Shot};
+use crate::widget::{search_field, search_field_disabled};
 
 #[derive(Debug, Clone, PartialEq)]
 enum Msg {
@@ -328,5 +328,73 @@ fn a_wide_ring_offset_leaves_the_clear_button_as_large_as_its_glyph() {
         assert!(stop.width < 2.0 * reserved + ROOM.height, "{offset}");
         let got = field.app.click(stop.center());
         assert_eq!(field.answer(got), [Msg::Clear], "{offset}");
+    }
+}
+
+fn disabled(t: &Theme, cx: Chrome, value: &str) -> iced::Element<'static, Msg> {
+    search_field_disabled(t, cx, Icon::Search, "Search", value)
+}
+
+#[test]
+fn a_disabled_field_takes_no_pointer_key_or_focus() {
+    let t = embedded_face(&Theme::default());
+    for value in ["", "abc"] {
+        let mut app = App::new(ROOM, disabled(&t, Chrome::Window, value));
+        // On the text, and at the end, where a clear button would be.
+        for x in [60.0, ROOM.width - 12.0] {
+            let at = Point::new(x, ROOM.height / 2.0);
+            assert!(app.click(at).is_empty(), "{value:?}");
+            assert!(app.tap(at).is_empty(), "{value:?}");
+            assert_eq!(app.stops(), (None, 0), "{value:?}");
+        }
+        app.tab();
+        assert_eq!(app.stops(), (None, 0), "{value:?}");
+        app.shift_tab();
+        assert_eq!(app.stops(), (None, 0), "{value:?}");
+        for named in [Named::Enter, Named::Space, Named::Backspace] {
+            assert!(app.press(named).is_empty(), "{value:?} {named:?}");
+            assert!(!app.captured, "{value:?} {named:?}");
+        }
+    }
+}
+
+#[test]
+fn a_field_that_becomes_disabled_loses_the_focus_for_good() {
+    // From the field, and from its clear button.
+    for tabs in [1, 2] {
+        let mut field = Field::new("abc");
+        for _ in 0..tabs {
+            field.app.tab();
+        }
+        field.app.show(disabled(&field.t, field.cx, "abc"));
+        assert_eq!(field.stops(), (None, 0), "{tabs} tabs");
+        assert_eq!(field.write("x"), [], "{tabs} tabs");
+        assert_eq!(field.press(Named::Enter, false), [], "{tabs} tabs");
+        field.app.show(view(&field.t, field.cx, "abc"));
+        assert_eq!(field.stops(), (None, 2), "{tabs} tabs");
+    }
+}
+
+#[test]
+fn a_disabled_field_keeps_its_size_and_is_drawn() {
+    for (t, cx) in every_theme_and_chrome() {
+        let case = format!("{} {:?} {cx:?}", t.name, t.mode);
+        let t = embedded_face(&t);
+        let ground = t.ground(cx).surface.base.into_iced();
+        let room = Size::new(ROOM.width, 100.0);
+        let shot = |element| -> (Size, Shot) {
+            let mut app = App::new(room, element);
+            (app.node.size(), app.draw(ground, None))
+        };
+        let (size, rest) = shot(view(&t, cx, ""));
+        let (empty_size, empty) = shot(disabled(&t, cx, ""));
+        let (full_size, full) = shot(disabled(&t, cx, "report"));
+        assert_eq!(empty_size, size, "{case}");
+        assert_eq!(full_size, size, "{case}");
+        // The resting fill, clear of the glyph and the text.
+        let fill = Point::new(ROOM.width - 24.0, ROOM.height / 2.0);
+        assert_eq!(empty.at(fill), rest.at(fill), "{case}");
+        // The value shows in place of the placeholder.
+        assert_ne!(empty.pixels, full.pixels, "{case}");
     }
 }
