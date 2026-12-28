@@ -55,6 +55,7 @@ mod tab_bar;
 #[cfg(test)]
 pub(crate) mod testing;
 pub mod text;
+mod text_field;
 mod thumbnail;
 
 pub use crate::style::container::BannerStatus;
@@ -74,6 +75,7 @@ pub use settings_row::{
 pub use sidebar_list::{sidebar_list, SidebarEntry};
 pub use split_view::split_view;
 pub use tab_bar::{tab_bar, TabSpec};
+pub use text_field::{text_field, text_field_disabled};
 pub use thumbnail::{thumbnail, Thumbnail, ThumbnailError, ThumbnailImage};
 
 use std::borrow::Cow;

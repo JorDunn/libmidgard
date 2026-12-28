@@ -826,15 +826,15 @@ Height 38, `radius.control`. A form field is a control at rest: it is filled
 `control.rest`, and its value is `control.rest_text`. A field on a scrim, such as the
 password prompt, and the search field have a subtle fill (`fill.subtle`). The height of a
 form field, a pick list included, is `sizes.field_height`; the search field uses `list_row`,
-and the password field on the lock screen and greeter `field_lock`. iced's `text_input`
-has no height: give it vertical padding of half of `field_height` less the line height of
-its text. `widget::pick_list` has the height already. The boundary of a form field or a prompt is
-`control.border`, drawn `stroke.control_border` wide, so a theme with 0, as Classic, shows
-none at rest. The search field has no boundary. Focus is the ring, and never a
-platform default ring. A form field is `text_input::rest`; a field on a scrim is
-`text_input::prompt`. `text_input::rejected` and
-`prompt_rejected` ring it in `status.danger`. The search field is `widget::search_field`.
-The caret takes the text color.
+and the password field on the lock screen and greeter `field_lock`. `widget::text_field`
+and `widget::pick_list` have the height already. iced's `text_input` has no height: give one
+of your own vertical padding of half of `field_height` less the line height of its text. The
+boundary of a form field or a prompt is `control.border`, drawn `stroke.control_border`
+wide, so a theme with 0, as Classic, shows none at rest. The search field has no boundary.
+Focus is the ring, and never a platform default ring. A form field is `widget::text_field`,
+with the style `text_input::rest`; its text is `Body`. A field on a scrim is
+`text_input::prompt`. `text_input::rejected` and `prompt_rejected` ring it in
+`status.danger`. The search field is `widget::search_field`. The caret takes the text color.
 
 The clear button of the search field is a bare `Icon::X` at the end, shown only while there
 is text. It is a stop for the Tab key after the field, and its [ring](#focus) is inside the
@@ -847,8 +847,11 @@ covers a text field, a pick list and a field with a unit or step buttons. In the
 the unit and the buttons are inside that half: they keep their own width, the text field
 takes the rest, and the parts are `gap_tight` apart. `widget::pick_list` fills the width.
 A button gets its focus stop from `widget::focus_stop`, which keeps room round it for its
-ring, and a pick list has one. A text field has no stop, so put `widget::stop_room` round it to
-give it the same room.
+ring, and a pick list has one. A text field has no stop: `widget::text_field` keeps the same
+room by itself, and `widget::stop_room` gives it to a field of your own.
+
+A disabled form field is `widget::text_field_disabled`: `text.disabled` on `fill.subtle`. It
+takes no pointer, key or focus.
 
 #### Lists, menus and grids
 

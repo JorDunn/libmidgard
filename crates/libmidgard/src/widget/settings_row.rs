@@ -53,15 +53,16 @@ pub struct SettingsRow<'a> {
 ///
 /// **Form fields.** A text field, a pick list and a field with a unit or step
 /// buttons are all `sizes.field_height` tall and `width(Fill)`, so each is as
-/// wide as the others. Put [`stop_room`](super::stop_room) round a text field,
-/// which has no focus stop, so that its edges line up with theirs.
+/// wide as the others. [`text_field`](super::text_field) lines up by itself.
+/// Put [`stop_room`](super::stop_room) round a text field of your own, which
+/// has no focus stop, so that its edges line up with theirs.
 ///
 /// **Disabled.** With a reason in [`SettingsRow::disabled`], the label and the
 /// help are `text.disabled`, and the reason stands under them in
 /// `text.secondary`. The control then gets no pointer, key or focus. The row
 /// cannot dim it, so also give the control its own disabled look where iced has
-/// one: a toggler without `on_toggle`, a button without `on_press`, a text field
-/// without `on_input`. A slider, a pick list and a segmented row have none, and
+/// one: a toggler without `on_toggle`, a button without `on_press`,
+/// [`text_field_disabled`](super::text_field_disabled). A slider, a pick list and a segmented row have none, and
 /// keep their usual look.
 ///
 /// ```no_run
