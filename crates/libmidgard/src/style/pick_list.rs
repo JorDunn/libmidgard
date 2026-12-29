@@ -46,13 +46,12 @@ pub fn field(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + 
             radius: radius.into(),
         };
         let border = match status {
-            Status::Active => border(boundary, rest_width),
-            Status::Hovered => border(boundary, hover_width),
+            Status::Active => super::border_over(border(boundary, rest_width), background),
+            Status::Hovered => super::border_over(border(boundary, hover_width), background),
             // The menu can only be open while the field is effectively
             // focused, so this doubles as the focus ring.
-            Status::Opened { .. } => border(focus, ring_width),
+            Status::Opened { .. } => super::ring_over(border(focus, ring_width), background),
         };
-        let border = super::border_over(border, background);
         Style {
             text_color,
             placeholder_color,

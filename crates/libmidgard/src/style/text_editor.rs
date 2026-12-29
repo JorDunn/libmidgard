@@ -90,22 +90,23 @@ pub fn rest(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + C
             Status::Disabled => disabled_bg,
             _ => background,
         };
-        let border = |color, width| Border {
-            color: super::line_over(color, fill),
+        let line = |color, width| Border {
+            color,
             width,
             radius: radius.into(),
         };
+        let border = |width| super::border_over(line(boundary, width), fill);
         match status {
             Status::Active => Style {
                 background: Background::Color(background),
-                border: border(boundary, rest_width),
+                border: border(rest_width),
                 placeholder,
                 value,
                 selection,
             },
             Status::Hovered => Style {
                 background: Background::Color(background),
-                border: border(boundary, hover_width),
+                border: border(hover_width),
                 placeholder,
                 value,
                 selection,
@@ -115,14 +116,14 @@ pub fn rest(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + C
             // focus state.
             Status::Focused { .. } => Style {
                 background: Background::Color(background),
-                border: border(focus, ring_width),
+                border: super::ring_over(line(focus, ring_width), fill),
                 placeholder,
                 value,
                 selection,
             },
             Status::Disabled => Style {
                 background: Background::Color(disabled_bg),
-                border: border(boundary, rest_width),
+                border: border(rest_width),
                 placeholder: disabled_text,
                 value: disabled_text,
                 selection,

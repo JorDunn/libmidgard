@@ -303,7 +303,7 @@ fn close_style(
         if let Some(mut ring) = ring {
             // On the button's own fill, when a hover or press gives it one.
             if let Some(iced::Background::Color(fill)) = look.background {
-                ring = style::border_over(ring, fill);
+                ring = style::ring_over(ring, fill);
             }
             look.border = ring;
         }
@@ -844,6 +844,16 @@ mod tests {
                 assert!((got.a - want.a).abs() <= 1.0 / 255.0, "{got:?} {want:?}");
                 assert!((got.r - want.r).abs() <= 1.0 / 255.0, "{got:?} {want:?}");
             }
+
+            // A ring in the color of the fill is still drawn.
+            let g = match cx {
+                Chrome::Shell => &mut t.shell,
+                Chrome::Window => &mut t.window,
+            };
+            g.fill.subtle = focus;
+            let ring = close_style(&t, cx, true)(&th, Status::Hovered).border;
+            assert_eq!(ring.width, t.geometry.stroke.ring);
+            assert!(ring.color.a > focus.into_iced().a, "{ring:?}");
         }
     }
 

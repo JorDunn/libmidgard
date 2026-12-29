@@ -91,7 +91,7 @@ fn styled(fill: Option<Color>, label: Color, border: iced::Border) -> Style {
     Style {
         background: fill.map(Background::Color),
         text_color: label.into_iced(),
-        border: super::border_over(border, fill.unwrap_or(iced::Color::TRANSPARENT)),
+        border: super::ring_over(border, fill.unwrap_or(iced::Color::TRANSPARENT)),
         ..Style::default()
     }
 }

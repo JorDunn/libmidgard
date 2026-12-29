@@ -85,7 +85,8 @@ fn line_over(line: iced::Color, fill: iced::Color) -> iced::Color {
 /// checkbox), or a fully clear one, means "no outline", and gets no width.
 /// Laid over the fill it would double it into a ring, and so would the
 /// software renderer, which draws a border on top of the fill. Any other line
-/// is [`line_over`] the fill.
+/// is [`line_over`] the fill. A focus ring is never "no outline": it takes
+/// [`ring_over`].
 pub(crate) fn outline(line: iced::Color, fill: iced::Color, width: f32) -> (iced::Color, f32) {
     let translucent = fill.a > 0.0 && fill.a < 1.0;
     if translucent && (line == fill || line.a <= 0.0) {
@@ -102,6 +103,16 @@ pub(crate) fn border_over(mut border: iced::Border, fill: iced::Color) -> iced::
         (border.color, border.width) = outline(border.color, fill, border.width);
     }
     border
+}
+
+/// A focus or error `ring` on a shape of `fill`: laid over the fill, and always
+/// drawn. Unlike [`border_over`] it keeps its width when it has the color of a
+/// translucent fill, because keyboard focus is always visible.
+pub(crate) fn ring_over(mut ring: iced::Border, fill: iced::Color) -> iced::Border {
+    if ring.width > 0.0 {
+        ring.color = line_over(ring.color, fill);
+    }
+    ring
 }
 
 /// The accent ring: `interaction.active` at `stroke.ring` (2 px in both
@@ -348,17 +359,6 @@ mod tests {
         }
     }
 
-    /// "Dark" is read from the ground's colors, so a theme of the user's own
-    /// gets the edge too, whatever its mode is called.
-    #[test]
-    fn a_ground_is_dark_when_its_text_is_lighter_than_its_surface() {
-        let mut t = Theme::classic(Mode::Light);
-        let width = t.geometry.stroke.hairline;
-        t.window.surface.base = Color::rgb(0x20, 0x24, 0x30);
-        t.window.surface.raised = Color::rgb(0x20, 0x24, 0x30);
-        t.window.text.primary = Color::rgb(0xE0, 0xE0, 0xE0);
-        for border in menu_and_dialog_borders(&t, Chrome::Window) {
-            assert_eq!(border.width, width);
     /// On a translucent surface the edge is laid over the fill once, and a clear
     /// `rule.hairline` means no edge.
     #[test]
@@ -377,6 +377,17 @@ mod tests {
         }
     }
 
+    /// "Dark" is read from the ground's colors, so a theme of the user's own
+    /// gets the edge too, whatever its mode is called.
+    #[test]
+    fn a_ground_is_dark_when_its_text_is_lighter_than_its_surface() {
+        let mut t = Theme::classic(Mode::Light);
+        let width = t.geometry.stroke.hairline;
+        t.window.surface.base = Color::rgb(0x20, 0x24, 0x30);
+        t.window.surface.raised = Color::rgb(0x20, 0x24, 0x30);
+        t.window.text.primary = Color::rgb(0xE0, 0xE0, 0xE0);
+        for border in menu_and_dialog_borders(&t, Chrome::Window) {
+            assert_eq!(border.width, width);
         }
     }
 
@@ -651,14 +662,15 @@ mod tests {
     /// equal to the fill of another helper.
     #[test]
     fn a_clear_line_or_a_line_like_its_fill_draws_no_ring() {
-        use super::{container, toggles};
-        use iced::widget::checkbox;
+        use super::{container, text_editor, text_input, toggles};
+        use iced::widget::{checkbox, text_editor as editor, text_input as input};
         for (mut t, cx) in super::every_theme_and_chrome() {
             for g in [&mut t.shell, &mut t.window] {
                 g.control.border = g.control.border.with_alpha(0);
                 g.control.rest = g.fill.subtle;
                 g.fill.default = g.fill.subtle;
             }
+            t.geometry.stroke.control_border = 1.0;
             let th = iced::Theme::Dark;
             let fill = t.ground(cx).fill.subtle;
             let status = checkbox::Status::Active { is_checked: false };
@@ -666,6 +678,60 @@ mod tests {
             assert_no_outline(b.color, b.width, fill, "clear control border");
             let b = container::keycap(&t, cx)(&th).border;
             assert_no_outline(b.color, b.width, fill, "keycap");
+            for status in [
+                editor::Status::Active,
+                editor::Status::Hovered,
+                editor::Status::Disabled,
+            ] {
+                let b = text_editor::rest(&t, cx)(&th, status).border;
+                assert_no_outline(b.color, b.width, fill, "text editor");
+            }
+            for status in [
+                input::Status::Active,
+                input::Status::Hovered,
+                input::Status::Disabled,
+            ] {
+                let b = text_input::rest(&t, cx)(&th, status).border;
+                assert_no_outline(b.color, b.width, fill, "text input");
+            }
+        }
+    }
+
+    /// Keyboard focus is always visible, so the "no outline" rule does not
+    /// apply to its ring: in the color of a translucent fill it is still drawn,
+    /// and laid over that fill it is stronger than it.
+    #[test]
+    fn a_focus_ring_like_its_translucent_fill_is_still_drawn() {
+        use super::{button, pick_list, tab, text_editor, text_input};
+        use iced::widget::button::Status as Press;
+        use iced::widget::{pick_list as list, text_editor as editor, text_input as input};
+        let th = iced::Theme::Dark;
+        for (mut t, cx) in super::every_theme_and_chrome() {
+            for g in [&mut t.shell, &mut t.window] {
+                let faint = g.interaction.focus.with_alpha(40);
+                g.interaction.focus = faint;
+                g.interaction.selection = faint;
+                g.control.rest = faint;
+                g.fill.subtle = faint;
+                g.fill.strong = faint;
+            }
+            let faint = t.ground(cx).interaction.focus;
+            let rings = [
+                button::list_row(&t, cx, true, true)(&th, Press::Active).border,
+                button::selection_tile(&t, cx, true, true)(&th, Press::Active).border,
+                tab::tab(&t, cx, tab::TabState::Active, true)(&th, Press::Active).border,
+                pick_list::field(&t, cx)(&th, list::Status::Opened { is_hovered: false }).border,
+                text_input::rest(&t, cx)(&th, input::Status::Focused { is_hovered: false }).border,
+                text_input::search(&t, cx)(&th, input::Status::Focused { is_hovered: false })
+                    .border,
+                text_editor::rest(&t, cx)(&th, editor::Status::Focused { is_hovered: false })
+                    .border,
+            ];
+            for (i, ring) in rings.into_iter().enumerate() {
+                assert_eq!(ring.width, t.geometry.stroke.ring, "ring {i}");
+                assert_over(ring.color, faint, faint, "focus ring");
+                assert!(ring.color.a > faint.into_iced().a, "ring {i}");
+            }
         }
     }
 

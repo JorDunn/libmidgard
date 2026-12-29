@@ -343,7 +343,7 @@ pub(crate) fn selectable(
         // The focus ring is this button's border, so it goes over this fill.
         let styled = |background: Option<iced::Color>, text| {
             let fill = background.unwrap_or(iced::Color::TRANSPARENT);
-            styled(background, text, super::border_over(border, fill))
+            styled(background, text, super::ring_over(border, fill))
         };
         let selected_look =
             |background: Color| styled(Some(background.into_iced()), look.text.into_iced());
