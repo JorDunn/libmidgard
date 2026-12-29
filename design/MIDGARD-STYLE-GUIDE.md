@@ -880,6 +880,35 @@ the root, or in their place a [text field](#text-fields) with the path, for typi
 The bar is as high in both, so nothing moves, and the trail starts in line with the edge
 of the field.
 
+#### Directory list and grid
+
+The entries of a directory in a file browser, as a list (`widget::directory_list`) or as
+tiles (`widget::directory_grid`). Both are built from the parts of
+[lists and grids](#lists-menus-and-grids), and show the same `widget::Directory`.
+
+| Part | Recipe |
+|---|---|
+| Row | A list row, `list_row` tall, with an `icon_row` icon and the name in `Body` type. Then the size and the date, in `Secondary` size and the mono family |
+| Column heads | A `list_row` band over the rows, with buttons in `Label` type (`button::bare`). The one that sorts has an `ArrowDownAZ` icon, or `ArrowUpAZ` when the order is descending. The size and its head are at the right of their column |
+| Tile | A grid tile, `grid_tile` wide and `grid_tile_label` taller than that, with `grid_tile_gap` between tiles and round them. An `icon_bare` icon over the name in `Secondary` type |
+| Picture | The [thumbnail](#thumbnail) of the entry in place of its icon, if the app has one. In a tile it is `gap_tight` in from each side, so that the ring and the selection show round it |
+| Link | A `Link` icon after the name, as large as its type |
+| Nothing to show | `widget::empty_state`: "Loading…", "This folder is empty", "No items to show" when all are hidden, or the app's error |
+
+The icon shows the kind of file by its shape, never by a color. Icons are `text.primary`,
+and `on_selection` on a selected row or tile.
+
+A name stays on one line and ends in `…` where it does not fit. No name changes the height
+of a row or a tile. The grid has as many columns as the width holds, and the scrollbar is
+beside the entries.
+
+The view is one stop for the Tab key. The [ring](#focus) is on the entry with the cursor,
+as on any row or tile, and only while the view has the focus. While there is no cursor, as in
+an empty folder, the ring is round the inside of the view.
+
+Rows and tiles are for a pointer and the keyboard. `list_row` is under the
+[touch minimum](#touch).
+
 #### Tree rows
 
 A tree row is a list row with an indent and a chevron (`widget::disclosure_row`). It
@@ -1263,7 +1292,8 @@ The icons are `icon_menu` and the words `Secondary` type, both in `text.secondar
 of the [zoom steps](#zoom-steps) has the icon only; the two differ in shape. Nothing moves
 while the image loads.
 
-A tile in a file grid takes the `grid_tile` of its zoom step. A large preview has no size
+A tile in a file grid takes the `grid_tile` of its zoom step. In a
+[directory grid](#directory-list-and-grid) the box is inset from that. A large preview has no size
 token yet.
 
 A thumbnail that can be pressed is a stop for the Tab key in every state, and Enter or Space

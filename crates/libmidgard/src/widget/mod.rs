@@ -43,6 +43,8 @@ mod banner;
 mod clearable;
 mod color_picker;
 mod cursor_ring;
+mod directory;
+mod directory_view;
 mod disclosure_row;
 mod focus;
 mod font_picker;
@@ -68,6 +70,11 @@ pub use agent::{agent_badge, agent_tile};
 pub use banner::{banner, Banner};
 pub use color_picker::color_picker;
 pub use cursor_ring::{row_cursor_ring, tile_cursor_ring};
+pub use directory::{
+    Directory, DirectoryAction, DirectoryEntry, DirectoryEvent, EntryKind, SelectionMode, Sort,
+    SortKey,
+};
+pub use directory_view::{directory_grid, directory_list, DirectoryView};
 pub(crate) use disclosure_row::build as disclosure_row_with;
 pub use disclosure_row::{disclosure_row, Disclosure, DisclosureRow};
 pub(crate) use focus::button_stop;
