@@ -149,12 +149,21 @@ pub(crate) fn elevation_shadow(level: ElevationLevel) -> iced::Shadow {
 }
 
 /// An elevation level's outline as an iced border at `stroke.hairline`
-/// (spec section 3.4); fully transparent when the theme says
-/// `outline = "none"`.
+/// (spec section 3.4); no width when the outline is fully transparent, as
+/// with `outline = "none"`. iced's GPU renderer paints the border color in
+/// place of the fill, so a transparent border with a width would leave the
+/// surface's edge see-through.
 pub(crate) fn elevation_outline(t: &Theme, level: ElevationLevel, radius: f32) -> iced::Border {
+    // Decided on the theme's color, so a caller that fades the border keeps
+    // one width for the whole fade.
+    let width = if level.outline.a > 0 {
+        t.geometry.stroke.hairline
+    } else {
+        0.0
+    };
     iced::Border {
         color: level.outline.into_iced(),
-        width: t.geometry.stroke.hairline,
+        width,
         radius: radius.into(),
     }
 }
@@ -189,6 +198,67 @@ mod tests {
     /// (`'static`), then clones it once at run time.
     fn reusable<F: Clone + 'static>(f: F) {
         let _copies = [f.clone(), f];
+    }
+
+    /// The border widths of every style that draws an elevation outline:
+    /// window, popover, tooltip, dialog, and the notification card faded
+    /// to `alpha`.
+    fn outline_widths(t: &Theme, cx: Chrome, alpha: f32) -> [f32; 5] {
+        use super::{container, dialog};
+        let th = iced::Theme::Dark;
+        [
+            container::window(t, cx)(&th).border.width,
+            container::popover(t, cx)(&th).border.width,
+            container::tooltip(t, cx)(&th).border.width,
+            dialog::surface(t, cx)(&th).border.width,
+            container::notification_card(t, cx, alpha)(&th).border.width,
+        ]
+    }
+
+    /// iced's GPU renderer paints the border color in place of the fill, so
+    /// a level with no outline must draw no border at all.
+    #[test]
+    fn a_level_with_no_outline_draws_no_border() {
+        for mode in [Mode::Light, Mode::Dark] {
+            for cx in [Chrome::Shell, Chrome::Window] {
+                let classic = Theme::classic(mode);
+                assert_eq!(outline_widths(&classic, cx, 1.0), [0.0; 5]);
+                // Index outlines popovers and overlays, not windows.
+                let index = Theme::index(mode);
+                assert_eq!(outline_widths(&index, cx, 1.0), [0.0, 1.0, 1.0, 1.0, 1.0]);
+            }
+        }
+    }
+
+    /// The width follows the theme's outline, not the faded color, so a
+    /// card does not change its border in the middle of a fade.
+    #[test]
+    fn a_fading_notification_card_keeps_its_border_width() {
+        for mode in [Mode::Light, Mode::Dark] {
+            for cx in [Chrome::Shell, Chrome::Window] {
+                for alpha in [0.0, 0.5, 1.0] {
+                    assert_eq!(outline_widths(&Theme::classic(mode), cx, alpha)[4], 0.0);
+                    assert_eq!(outline_widths(&Theme::index(mode), cx, alpha)[4], 1.0);
+                }
+            }
+        }
+    }
+
+    /// No level of Classic has an outline, so this gives it some.
+    #[test]
+    fn a_classic_level_with_an_outline_draws_a_hairline() {
+        for mode in [Mode::Light, Mode::Dark] {
+            let mut t = Theme::classic(mode);
+            for g in [&mut t.shell, &mut t.window] {
+                let line = g.rule.hairline;
+                g.elevation.window.outline = line;
+                g.elevation.popover.outline = line;
+                g.elevation.overlay.outline = line;
+            }
+            for cx in [Chrome::Shell, Chrome::Window] {
+                assert_eq!(outline_widths(&t, cx, 0.5), [t.geometry.stroke.hairline; 5]);
+            }
+        }
     }
 
     /// A theme whose selection differs from its active color takes the

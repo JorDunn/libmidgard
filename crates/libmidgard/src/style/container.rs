@@ -778,7 +778,11 @@ mod tests {
         (
             Border {
                 color: level.outline.into_iced(),
-                width: t.geometry.stroke.hairline,
+                width: if level.outline.a > 0 {
+                    t.geometry.stroke.hairline
+                } else {
+                    0.0
+                },
                 radius: radius.into(),
             },
             level
