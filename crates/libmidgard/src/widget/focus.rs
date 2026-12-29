@@ -2,14 +2,14 @@
 //! [`keep_focus_in_view`].
 
 use iced::advanced::widget::operation::scrollable::AbsoluteOffset;
-use iced::advanced::widget::operation::{Focusable, Scrollable};
+use iced::advanced::widget::operation::{self, Focusable, Outcome, Scrollable};
 use iced::advanced::widget::{tree, Id, Operation, Tree};
 use iced::advanced::{
     layout, mouse, overlay, renderer, Clipboard, Layout, Renderer as _, Shell, Widget,
 };
 use iced::keyboard::{self, key::Named, Key};
 use iced::widget::container;
-use iced::{touch, window, Border, Element, Event, Length, Point, Rectangle, Size, Vector};
+use iced::{touch, window, Border, Element, Event, Length, Point, Rectangle, Size, Task, Vector};
 use midgard_theme::{Chrome, Theme};
 
 use crate::style;
@@ -454,6 +454,12 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Stop<'_, M> {
 /// gets a key because the pointer is over it, so **a slider without
 /// [`focus_stop`] answers no key in here**.
 ///
+/// **To show something other than the focused control**, such as an error
+/// message under a control, give it a `container` with an id and return
+/// [`show_in_view`] with that id. Do not scroll to it with an operation of your
+/// own that reads how far the page is scrolled: this wrapper can scroll while
+/// that operation looks, and its position is then old.
+///
 /// For that, the page sees no pointer while it handles a keyboard event. An
 /// iced `mouse_area` in the page under the pointer therefore sends `on_exit`
 /// for a key, also one that nothing uses, and `on_enter` at the next event.
@@ -469,6 +475,58 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Stop<'_, M> {
 /// ```
 pub fn keep_focus_in_view<'a, M: 'a>(page: impl Into<Element<'a, M>>) -> Element<'a, M> {
     Element::new(KeepInView { page: page.into() })
+}
+
+/// Scrolls the container with this `id` into view, such as an error message
+/// under a control, on a page that is wrapped in [`keep_focus_in_view`] or on
+/// any other scrollable.
+///
+/// Give the container the same id, with `container(message).id("name-error")`,
+/// and return this task from the update that shows the message. The page
+/// scrolls just far enough to show all of the container. It never yields a
+/// message.
+///
+/// The focused control stays in view too, with all of its
+/// [`settings_row`](super::settings_row), where it is in the same scrollable and
+/// both fit. Where they do not fit, the named container wins. A container that
+/// is taller than the page fills it. When the same update also moves the focus,
+/// run that task first: `focus.chain(show_in_view(id))`.
+///
+/// Only vertical scrolling follows. Nothing happens when no container has the
+/// id.
+///
+/// ```no_run
+/// use iced::widget::{container, operation, text};
+/// use midgard::widget;
+///
+/// # type Message = ();
+/// let error = container(text("This name is in use.")).id("name-error");
+/// # let _page: iced::Element<'_, Message> = error.into();
+/// // In `update`, when the save fails:
+/// let _task: iced::Task<Message> =
+///     operation::focus("name").chain(widget::show_in_view("name-error"));
+/// ```
+pub fn show_in_view<M: Send + 'static>(id: impl Into<Id>) -> Task<M> {
+    iced::advanced::widget::operate(Show(id.into()))
+}
+
+/// The operation of [`show_in_view`]. Its own pass only walks the page, so that
+/// [`keep_focus_in_view`] follows the focus first: a page that scrolls after the
+/// next pass has read how far it is scrolled would leave that pass with an old
+/// position.
+struct Show(Id);
+
+impl<T> Operation<T> for Show {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<T>)) {
+        operate(self);
+    }
+
+    fn finish(&self) -> Outcome<T> {
+        Outcome::Chain(Box::new(FindFocus {
+            wanted: Some(self.0.clone()),
+            ..FindFocus::default()
+        }))
+    }
 }
 
 /// Reports the bounds of a settings row to [`keep_focus_in_view`], through
@@ -518,7 +576,12 @@ impl<M> KeepInView<'_, M> {
         let (tree, layout) = (&mut tree.children[0], layout.child(0));
         let page = self.page.as_widget_mut();
         let mut find = FindFocus::default();
-        page.operate(tree, layout, renderer, &mut find);
+        page.operate(
+            tree,
+            layout,
+            renderer,
+            &mut operation::black_box::<(), ()>(&mut find),
+        );
 
         let focused = find.found.as_ref().map(|f| (f.id, f.bounds));
         let id = |focused: Option<(usize, Rectangle)>| focused.map(|(id, _)| id);
@@ -535,13 +598,20 @@ impl<M> KeepInView<'_, M> {
             };
         last.in_view = scroll || steps.is_empty();
         if scroll {
-            page.operate(tree, layout, renderer, &mut ScrollBy { steps, next: 0 });
+            let mut by = ScrollBy { steps, next: 0 };
+            page.operate(
+                tree,
+                layout,
+                renderer,
+                &mut operation::black_box::<(), ()>(&mut by),
+            );
         }
         scroll
     }
 }
 
-/// Finds the focused control and the scrollables round it.
+/// Finds the focused control and the scrollables round it, and, for
+/// [`show_in_view`], a container by its id.
 #[derive(Default)]
 struct FindFocus {
     /// Each scrollable's bounds and how far its content is moved.
@@ -553,6 +623,10 @@ struct FindFocus {
     /// The last settings row or [`WHOLE`] container.
     row: Option<Rectangle>,
     found: Option<Found>,
+    /// The id of a container to show.
+    wanted: Option<Id>,
+    /// That container's bounds, and the scrollables round it.
+    target: Option<(Rectangle, Vec<usize>)>,
 }
 
 struct Found {
@@ -567,21 +641,45 @@ struct Found {
 }
 
 impl FindFocus {
-    /// The scrollables that must move to show the control, and how far down.
+    /// The scrollables that must move to show the focused control, and how far
+    /// down.
     fn steps(&self) -> Vec<(usize, f32)> {
+        self.found.as_ref().map_or_else(Vec::new, |found| {
+            // All of the row, if the row fits.
+            self.steps_to(&found.path, found.bounds, [found.row])
+        })
+    }
+
+    /// The same for the wanted container, together with the focused control if
+    /// they fit.
+    fn steps_to_wanted(&self) -> Vec<(usize, f32)> {
+        let Some((target, path)) = &self.target else {
+            return Vec::new();
+        };
+        let focused = self.found.as_ref().filter(|found| found.path == *path);
+        let row = focused.and_then(|found| found.row);
+        let control = focused.map(|found| found.bounds);
+        let both = [row, control].map(|b| b.map(|b| b.union(target)));
+        self.steps_to(path, *target, both)
+    }
+
+    /// Shows the first of `wider` that fits the innermost scrollable, or else
+    /// `least`, in all of the scrollables of `path`.
+    fn steps_to(
+        &self,
+        path: &[usize],
+        least: Rectangle,
+        wider: impl IntoIterator<Item = Option<Rectangle>>,
+    ) -> Vec<(usize, f32)> {
         let mut steps = Vec::new();
-        let Some(found) = &self.found else {
+        let Some(&inner) = path.last() else {
             return steps;
         };
-        let mut target = found.bounds;
-        for (depth, &i) in found.path.iter().rev().enumerate() {
+        let height = self.views[inner].0.height;
+        let fits = |r: &Rectangle| r.height <= height;
+        let mut target = wider.into_iter().flatten().find(fits).unwrap_or(least);
+        for &i in path.iter().rev() {
             let (view, moved) = self.views[i];
-            // All of the row, if the row fits.
-            if let (0, Some(row)) = (depth, found.row) {
-                if row.height <= view.height {
-                    target = row;
-                }
-            }
             target = target - moved;
             let step = step(view, target);
             if step != 0.0 {
@@ -612,8 +710,8 @@ pub(super) fn step(view: Rectangle, target: Rectangle) -> f32 {
     }
 }
 
-impl Operation for FindFocus {
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+impl<T> Operation<T> for FindFocus {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<T>)) {
         // A scrollable reports itself just before its content.
         let entered = self.entering.take();
         self.path.extend(entered);
@@ -626,6 +724,9 @@ impl Operation for FindFocus {
     fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
         if id == Some(&WHOLE) {
             self.row = Some(bounds);
+        }
+        if id.is_some() && id == self.wanted.as_ref() {
+            self.target = Some((bounds, self.path.clone()));
         }
     }
 
@@ -657,6 +758,16 @@ impl Operation for FindFocus {
             self.row = Some(bounds);
         }
     }
+
+    /// Only [`show_in_view`] runs this as a whole operation: it scrolls next.
+    fn finish(&self) -> Outcome<T> {
+        let steps = self.steps_to_wanted();
+        if steps.is_empty() {
+            Outcome::None
+        } else {
+            Outcome::Chain(Box::new(ScrollBy { steps, next: 0 }))
+        }
+    }
 }
 
 /// Scrolls the scrollables, numbered in the order of [`FindFocus::views`],
@@ -666,8 +777,8 @@ struct ScrollBy {
     next: usize,
 }
 
-impl Operation for ScrollBy {
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+impl<T> Operation<T> for ScrollBy {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<T>)) {
         operate(self);
     }
 
@@ -1244,6 +1355,134 @@ mod tests {
         app.resize(Size::new(200.0, 120.0));
         app.press(ArrowDown);
         assert_eq!(offset(&mut app), 150.0);
+    }
+
+    /// Twelve rows of 40 px in a page, `above` from its top, with a message
+    /// under row `under`.
+    fn form(above: f32, under: Option<usize>, message: f32) -> Element<'static, Msg> {
+        let mut rows = column![Space::new().height(above)];
+        for i in 0..12 {
+            rows = rows.push(container(field(i)).height(40));
+            if under == Some(i) {
+                let space = Space::new().width(Fill).height(message);
+                rows = rows.push(container(space).id("message"));
+            }
+        }
+        scrollable(rows).width(Fill).height(Fill).into()
+    }
+
+    /// The top and bottom of the message on screen, and the page's height.
+    fn message_at(app: &mut App<Msg>) -> (f32, f32, f32) {
+        let mut find = FindFocus {
+            wanted: Some("message".into()),
+            ..FindFocus::default()
+        };
+        app.element.as_widget_mut().operate(
+            &mut app.tree,
+            Layout::new(&app.node),
+            &app.renderer,
+            &mut operation::black_box::<(), ()>(&mut find),
+        );
+        let (bounds, path) = find.target.expect("the message");
+        let (view, moved) = find.views[path[0]];
+        let top = bounds.y - moved.y - view.y;
+        (top, top + bounds.height, view.height)
+    }
+
+    fn shows_message(app: &mut App<Msg>) -> bool {
+        let (top, bottom, height) = message_at(app);
+        top >= -0.5 && bottom <= height + 0.5
+    }
+
+    fn show_message(app: &mut App<Msg>) {
+        app.operate::<()>(Show("message".into()));
+    }
+
+    fn focus_field(app: &mut App<Msg>, i: usize) {
+        app.operate(focusable::focus::<()>(format!("field {i}").into()));
+    }
+
+    #[test]
+    fn a_message_shows_when_the_focus_moves_in_the_same_update() {
+        // A row near the lower edge, and one far below it.
+        for row in [4, 9] {
+            let mut app = App::new(ROOM, keep_focus_in_view(form(0.0, None, 30.0)));
+            app.rebuild(keep_focus_in_view(form(0.0, Some(row), 30.0)));
+            focus_field(&mut app, row);
+            show_message(&mut app);
+            app.redraw();
+            let at = message_at(&mut app);
+            assert!(shows_message(&mut app), "row {row}: {at:?}");
+            assert!(in_view(&mut app, row), "row {row}");
+        }
+    }
+
+    #[test]
+    fn a_message_shows_when_the_page_has_yet_to_follow_the_focus() {
+        for row in [4, 9] {
+            let mut app = App::new(ROOM, keep_focus_in_view(form(0.0, None, 30.0)));
+            focus_field(&mut app, row);
+            // Something above moves the control down before the next frame.
+            app.rebuild(keep_focus_in_view(form(300.0, Some(row), 30.0)));
+            show_message(&mut app);
+            let at = message_at(&mut app);
+            assert!(shows_message(&mut app), "row {row}: {at:?}");
+            assert!(in_view(&mut app, row), "row {row}");
+        }
+    }
+
+    #[test]
+    fn a_message_shows_on_a_page_without_a_focus_or_a_wrapper() {
+        for wrapped in [false, true] {
+            let page = form(0.0, Some(9), 30.0);
+            let page = if wrapped {
+                keep_focus_in_view(page)
+            } else {
+                page
+            };
+            let mut app = App::new(ROOM, page);
+            show_message(&mut app);
+            app.redraw();
+            let (_, bottom, height) = message_at(&mut app);
+            assert!(shows_message(&mut app), "{bottom} of {height}");
+            assert!(height - bottom < 1.0, "no further than needed");
+        }
+    }
+
+    #[test]
+    fn a_message_wins_where_it_does_not_fit_with_the_focus() {
+        let mut app = App::new(ROOM, keep_focus_in_view(form(0.0, Some(1), 190.0)));
+        focus_field(&mut app, 1);
+        show_message(&mut app);
+        let at = message_at(&mut app);
+        assert!(shows_message(&mut app), "{at:?}");
+        app.redraw();
+        assert!(shows_message(&mut app), "the next frame leaves it");
+    }
+
+    #[test]
+    fn a_message_brings_back_all_of_the_row_of_the_focus() {
+        let row = column![Space::new().height(60), field(0)];
+        let message = Space::new().width(Fill).height(30);
+        let rows = column![
+            Space::new().height(300),
+            container(row).id(WHOLE),
+            container(message).id("message"),
+            Space::new().height(600),
+        ];
+        let mut app = App::new(ROOM, keep_focus_in_view(scrollable(rows).height(Fill)));
+        focus_field(&mut app, 0);
+        app.wheel(Point::new(100.0, 100.0), -300.0);
+        show_message(&mut app);
+        assert!(offset(&mut app) <= 300.0, "the top of the row");
+        assert!(shows_message(&mut app), "{:?}", message_at(&mut app));
+    }
+
+    #[test]
+    fn a_name_that_is_not_there_scrolls_nothing() {
+        let mut app = App::new(ROOM, keep_focus_in_view(form(0.0, Some(9), 30.0)));
+        app.operate::<()>(Show("other".into()));
+        assert_eq!(offset(&mut app), 0.0);
     }
 
     #[test]

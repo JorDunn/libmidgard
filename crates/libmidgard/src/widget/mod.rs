@@ -68,7 +68,7 @@ pub use cursor_ring::{row_cursor_ring, tile_cursor_ring};
 pub(crate) use disclosure_row::build as disclosure_row_with;
 pub use disclosure_row::{disclosure_row, Disclosure, DisclosureRow};
 pub(crate) use focus::button_stop;
-pub use focus::{focus_stop, keep_focus_in_view, stop_room};
+pub use focus::{focus_stop, keep_focus_in_view, show_in_view, stop_room};
 pub use font_picker::font_picker;
 pub use panel::{panel, Dock, PanelSpec};
 pub use pick_list::pick_list;

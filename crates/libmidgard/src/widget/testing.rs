@@ -61,10 +61,15 @@ impl<M> App<M> {
 
     /// What an app does after a message: a new view over the old tree.
     pub fn show(&mut self, element: impl Into<Element<'static, M>>) {
+        self.rebuild(element);
+        self.redraw();
+    }
+
+    /// [`App::show`] before the next frame, where the tasks of an update run.
+    pub fn rebuild(&mut self, element: impl Into<Element<'static, M>>) {
         self.element = element.into();
         self.tree.diff(self.element.as_widget());
         self.lay_out();
-        self.redraw();
     }
 
     pub fn resize(&mut self, room: Size) {
