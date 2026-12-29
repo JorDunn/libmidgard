@@ -7,29 +7,107 @@
 //!
 //! A path is the names that lead to a key: the tables, then the key itself.
 //! One name alone is a key at the top of the file.
+//!
+//! A table is written in one of three ways: in braces, as dotted keys, or
+//! under a header of its own. The last two have no value to replace, so they
+//! are changed key by key and removed line by line ([`table`]). [`list`]
+//! changes single items, and [`rename`] the name of a key.
 
 use std::ops::Range;
 
 use toml::de::DeTable;
 use toml_edit::{Document, Item, Key, TableLike, Value};
 
+mod list;
+mod rename;
+mod table;
+
+pub(super) use list::{insert_item, remove_item, set_item};
+pub(super) use rename::rename;
+
+/// One step of a path: the name of a key, or the number of a table in a list
+/// of tables.
+#[derive(Clone, Copy)]
+enum Step<'a> {
+    Name(&'a str),
+    Item(usize),
+}
+
+fn steps<'a>(path: &[&'a str]) -> Vec<Step<'a>> {
+    path.iter().map(|name| Step::Name(name)).collect()
+}
+
+/// The names on the path, without the numbers.
+fn names<'a>(path: &[Step<'a>]) -> Vec<&'a str> {
+    let name = |step: &Step<'a>| match *step {
+        Step::Name(name) => Some(name),
+        Step::Item(_) => None,
+    };
+    path.iter().filter_map(name).collect()
+}
+
+/// What stands at `path`, if anything. A path ends with a name.
+fn item_at<'a>(document: &'a Document<&str>, path: &[Step]) -> Option<&'a Item> {
+    let mut table: &dyn TableLike = document.as_table();
+    let mut steps = path.iter().peekable();
+    while let Some(Step::Name(name)) = steps.next() {
+        let item = table.get(name).filter(|item| !item.is_none())?;
+        match steps.peek() {
+            None => return Some(item),
+            Some(Step::Item(index)) => {
+                table = item.as_array_of_tables()?.get(*index)?;
+                steps.next();
+            }
+            Some(Step::Name(_)) => table = item.as_table_like()?,
+        }
+    }
+    None
+}
+
+/// Whether this is a table that has no value to replace.
+fn is_open_table(item: &Item) -> bool {
+    match item {
+        Item::Table(_) => true,
+        Item::Value(Value::InlineTable(t)) => t.is_dotted(),
+        _ => false,
+    }
+}
+
 /// Give the key at `path` a value, which is TOML. The error says what is in
 /// the way.
+///
+/// A table that is written as dotted keys or under a header takes a table as
+/// its value, key by key, and so does a list of tables with a list of tables.
 pub(super) fn set(text: &str, path: &[&str], value: &str) -> Result<String, String> {
+    set_at(text, &steps(path), value)
+}
+
+fn set_at(text: &str, path: &[Step], value: &str) -> Result<String, String> {
     let document = parse(text)?;
+    match item_at(&document, path) {
+        Some(item) if is_open_table(item) => {
+            let pairs = table::pairs(value).ok_or("it is a table")?;
+            return table::merge(text, path, &pairs);
+        }
+        Some(Item::ArrayOfTables(_)) => {
+            let tables = table::list_of_pairs(value).ok_or("it is a list of tables")?;
+            return table::merge_list(text, path, &tables);
+        }
+        _ => {}
+    }
     let new = match find(&document, path)? {
         Found::Value { value: old, .. } if same(&text[old.clone()], value) => text.to_string(),
         Found::Value { value: old, .. } => splice(text, old, value),
         // A key at the top of the file, above the tables.
         Found::Missing { body, .. } if path.len() == 1 => {
-            let line = format!("{} = {value}", dotted(path));
+            let line = format!("{} = {value}", dotted(&names(path)));
             match body.entries(text).last() {
                 Some(last) => insert_line(text, line_end(text, last.end), &line),
                 None => insert_above_tables(text, &line),
             }
         }
         Found::Missing { body, table, depth } => {
-            let line = |names: &[&str]| format!("{} = {value}", dotted(names));
+            let line = |path: &[Step]| format!("{} = {value}", dotted(&names(path)));
             // A new line only where the table is written as lines. A nested
             // table that is missing altogether gets a header of its own, as a
             // user would write it.
@@ -48,9 +126,9 @@ pub(super) fn set(text: &str, path: &[&str], value: &str) -> Result<String, Stri
                 }
                 Shape::Lines(ref header) if fits && (header.is_some() || table.is_dotted()) => {
                     // The keys of a dotted table stay together.
-                    let group = &path[body.depth..depth];
+                    let group = names(&path[body.depth..depth]);
                     let entries = body.entries(text);
-                    let last = entries.iter().rfind(|entry| entry.is_in(group));
+                    let last = entries.iter().rfind(|entry| entry.is_in(&group));
                     let (after, indent) = match (last, header) {
                         (Some(last), _) => (last.end, indent(text, last.start)),
                         (None, Some(header)) => (header.end, ""),
@@ -60,6 +138,11 @@ pub(super) fn set(text: &str, path: &[&str], value: &str) -> Result<String, Stri
                     insert_line(text, line_end(text, after), &line)
                 }
                 Shape::Lines(_) => {
+                    // A new header at the end would belong to the last table
+                    // of a list, not to the one that is meant.
+                    if path.iter().any(|step| matches!(step, Step::Item(_))) {
+                        return Err("a table in this list has no place for the key".into());
+                    }
                     let (key, table) = path.split_last().ok_or("the key has no name")?;
                     let mut new = text.to_string();
                     let end = newline(text);
@@ -71,8 +154,8 @@ pub(super) fn set(text: &str, path: &[&str], value: &str) -> Result<String, Stri
                             new.push_str(end);
                         }
                     }
-                    let header = format!("[{}]", dotted(table));
-                    new + &header + end + &line(&[key]) + end
+                    let header = format!("[{}]", dotted(&names(table)));
+                    new + &header + end + &line(std::slice::from_ref(key)) + end
                 }
             }
         }
@@ -80,9 +163,28 @@ pub(super) fn set(text: &str, path: &[&str], value: &str) -> Result<String, Stri
     checked(new)
 }
 
-/// Remove the key at `path`. No such key is no error.
+/// Remove the key at `path`, or the table or list of tables with all that is
+/// in it. No such key is no error.
 pub(super) fn remove(text: &str, path: &[&str]) -> Result<String, String> {
+    remove_at(text, &steps(path))
+}
+
+fn remove_at(text: &str, path: &[Step]) -> Result<String, String> {
     let document = parse(text)?;
+    match item_at(&document, path) {
+        // Dotted keys inside braces: one by one.
+        Some(Item::Value(Value::InlineTable(inner))) if inner.is_dotted() => {
+            let mut new = text.to_string();
+            for (name, _) in inner.iter() {
+                new = remove_at(&new, &[path, &[Step::Name(name)]].concat())?;
+            }
+            return Ok(new);
+        }
+        Some(item @ (Item::Table(_) | Item::ArrayOfTables(_))) => {
+            return checked(table::cut(text, &table::cuts(text, item)));
+        }
+        _ => {}
+    }
     let Found::Value { value, body } = find(&document, path)? else {
         return Ok(text.into());
     };
@@ -93,16 +195,7 @@ pub(super) fn remove(text: &str, path: &[&str]) -> Result<String, String> {
         .ok_or("the key was not found again")?;
     let Entry { start, end, .. } = entries[index];
     let new = match body.shape {
-        Shape::Lines(_) => {
-            let line_end = line_end(text, end);
-            let rest = &text[end..line_end];
-            let comment = rest.trim_start_matches([' ', '\t']);
-            if comment.starts_with('#') {
-                splice(text, start..line_end - comment.len(), "")
-            } else {
-                splice(text, start - indent(text, start).len()..line_end, "")
-            }
-        }
+        Shape::Lines(_) => cut_line(text, start, end),
         Shape::Braces(_) => {
             let comma = comma_after(text, end);
             let before = index.checked_sub(1).map(|i| entries[i].end);
@@ -124,6 +217,26 @@ pub(super) fn remove(text: &str, path: &[&str]) -> Result<String, String> {
         }
     };
     checked(new)
+}
+
+/// Cut what stands from `start`, the first thing on its line, to `end`. The
+/// line goes with it, unless a comment is left on it.
+fn cut_line(text: &str, start: usize, end: usize) -> String {
+    let line_end = line_end(text, end);
+    let comment = text[end..line_end].trim_start_matches([' ', '\t']);
+    if comment.starts_with('#') {
+        splice(text, start..line_end - comment.len(), "")
+    } else {
+        splice(text, start - indent(text, start).len()..line_end, "")
+    }
+}
+
+/// Where the first thing on the line of `at` starts.
+fn first_on_line(text: &str, at: usize) -> usize {
+    let line = text[..at].rfind('\n').map_or(0, |at| at + 1);
+    let line = line + blanks(&text[line..]);
+    let bom = text[line..].starts_with(BOM);
+    line + if bom { BOM.len_utf8() } else { 0 }
 }
 
 const BOM: char = '\u{feff}';
@@ -204,10 +317,7 @@ impl<'a> Body<'a> {
         match &self.shape {
             Shape::Lines(_) => {
                 for entry in &mut entries {
-                    let line = text[..entry.start].rfind('\n').map_or(0, |at| at + 1);
-                    let line = line + blanks(&text[line..]);
-                    let bom = text[line..].starts_with(BOM);
-                    entry.start = line + if bom { BOM.len_utf8() } else { 0 };
+                    entry.start = first_on_line(text, entry.start);
                 }
             }
             Shape::Braces(braces) => {
@@ -236,14 +346,15 @@ enum Found<'a> {
     },
 }
 
-fn find<'a>(document: &'a Document<&str>, path: &[&str]) -> Result<Found<'a>, String> {
+fn find<'a>(document: &'a Document<&str>, path: &[Step]) -> Result<Found<'a>, String> {
     let mut table: &dyn TableLike = document.as_table();
     let mut body = Body {
         table,
         depth: 0,
         shape: Shape::Lines(None),
     };
-    for (depth, name) in path.iter().enumerate() {
+    let mut depth = 0;
+    while let Some(Step::Name(name)) = path.get(depth) {
         let is_last = depth + 1 == path.len();
         let braces = |value: &Value| value.span().ok_or("a value has no place");
         match table.get(name) {
@@ -280,10 +391,25 @@ fn find<'a>(document: &'a Document<&str>, path: &[&str]) -> Result<Found<'a>, St
                     };
                 }
             }
-            Some(Item::Value(_) | Item::ArrayOfTables(_)) => {
-                return Err(format!("{} is not a table", dotted(&path[..=depth])));
+            Some(item @ (Item::Value(_) | Item::ArrayOfTables(_))) => {
+                let inner = match (item, path.get(depth + 1)) {
+                    (Item::ArrayOfTables(list), Some(Step::Item(index))) => list.get(*index),
+                    _ => None,
+                };
+                let Some(inner) = inner else {
+                    let path = dotted(&names(&path[..=depth]));
+                    return Err(format!("{path} is not a table"));
+                };
+                table = inner;
+                depth += 1;
+                body = Body {
+                    table,
+                    depth: depth + 1,
+                    shape: Shape::Lines(inner.span()),
+                };
             }
         }
+        depth += 1;
     }
     Err("the key has no name".into())
 }

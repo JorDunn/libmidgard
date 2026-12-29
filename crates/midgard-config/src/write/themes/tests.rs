@@ -738,3 +738,35 @@ fn a_link_that_changes_during_a_save_stops_it() {
     symlink(tmp.path("dots/b.toml"), tmp.path(MINE)).unwrap();
     assert!(matches!(result(), Err(ConfigError::Write { .. })));
 }
+
+/// A shadow that the user wrote as a table of its own.
+#[test]
+fn a_table_of_a_theme_is_changed_and_removed() {
+    let tmp = Tmp::new();
+    let head = "schema = 2\nid = \"mine\"\nname = \"Mine\"\nextends = \"index\"\n";
+    let table = "\n[grounds.light.elevation.overlay.shadow]\ncolor = \"#000000FF\" # ink\ny = 4\nblur = 8\n";
+    tmp.write(
+        "home/.config/midgard/themes/mine.toml",
+        format!("{head}{table}"),
+    );
+    let config = config(&tmp);
+    let shadow = toml::toml! {
+        color = "#000000FF"
+        y = 6
+        blur = 8
+    };
+    config
+        .edit_theme("mine")
+        .set("grounds.light.elevation.overlay.shadow", shadow)
+        .save()
+        .unwrap();
+    let file =
+        || std::fs::read_to_string(tmp.path("home/.config/midgard/themes/mine.toml")).unwrap();
+    assert_eq!(file(), format!("{head}{table}").replace("y = 4", "y = 6"));
+    config
+        .edit_theme("mine")
+        .remove("grounds.light.elevation.overlay.shadow")
+        .save()
+        .unwrap();
+    assert_eq!(file(), format!("{head}\n# ink\n"));
+}
