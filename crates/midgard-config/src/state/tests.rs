@@ -4,7 +4,7 @@ use std::os::unix::fs::PermissionsExt;
 use rusqlite::config::DbConfig;
 
 use super::*;
-use crate::testing::Tmp;
+use crate::testing::{in_time, Tmp};
 
 const NOTES: Upgrade = |tx| tx.execute_batch("CREATE TABLE note (text TEXT NOT NULL)");
 const SHORT_WAIT: Duration = Duration::from_millis(50);
@@ -798,4 +798,28 @@ fn a_wal_that_was_moved_alone_is_reported_by_the_next_start() {
     die_after_move(&tmp);
     let (_db, moved_to) = replaced(&tmp);
     assert_eq!(moved_to, tmp.path("app/state-damaged-1.db-wal"));
+}
+
+#[test]
+fn a_named_pipe_as_journal_is_an_error_not_a_wait() {
+    let tmp = Tmp::new();
+    let pipe = tmp.pipe("app/state.db-journal");
+    let database = tmp.path("app/state.db");
+    let found = in_time(&pipe, move || schema::has_unused_journal(&database));
+    assert!(found.is_err(), "{found:?}");
+}
+
+#[test]
+fn a_database_with_a_named_pipe_as_journal_is_refused_not_waited_for() {
+    let tmp = Tmp::new();
+    drop(good(&tmp, &[NOTES]));
+    // SQLite opens the journal of a database by its name, and would wait.
+    let pipe = tmp.pipe("app/state.db-journal");
+    let folder = tmp.path("");
+    let (opened, error) = in_time(&pipe, move || {
+        let opened = open_with(&folder, "app", &[NOTES], SHORT_WAIT);
+        (opened.database.is_some(), opened.error)
+    });
+    assert!(!opened);
+    assert!(matches!(error, Some(StateError::File { .. })), "{error:?}");
 }

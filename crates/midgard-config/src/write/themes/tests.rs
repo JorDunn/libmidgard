@@ -3,7 +3,7 @@ use std::os::unix::fs::{symlink, MetadataExt as _};
 use midgard_theme::{Color, Loaded, Selection, SystemAppearance};
 
 use super::*;
-use crate::testing::Tmp;
+use crate::testing::{in_time, Tmp};
 
 const MINE: &str = "home/.config/midgard/themes/mine.toml";
 const DATA: &str = "home/.local/share/midgard/themes/mine.toml";
@@ -769,4 +769,19 @@ fn a_table_of_a_theme_is_changed_and_removed() {
         .save()
         .unwrap();
     assert_eq!(file(), format!("{head}\n# ink\n"));
+}
+
+#[test]
+fn a_named_pipe_in_the_place_of_a_theme_is_an_error_not_a_wait() {
+    let tmp = Tmp::new();
+    let pipe = tmp.pipe(MINE);
+    let config = config(&tmp);
+    let error = in_time(&pipe, move || {
+        config.edit_theme("mine").set("name", "Mine").save()
+    })
+    .unwrap_err();
+    assert!(
+        matches!(&error, ConfigError::Read { path, .. } if *path == pipe),
+        "{error:?}"
+    );
 }

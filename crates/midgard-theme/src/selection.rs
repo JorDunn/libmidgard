@@ -93,7 +93,7 @@ impl Selection {
 
     /// Read a selection file.
     pub fn from_path(path: impl AsRef<Path>) -> Result<Selection, ThemeError> {
-        Selection::from_toml_str(&std::fs::read_to_string(path)?)
+        Selection::from_toml_str(&crate::open::read_to_string(path.as_ref())?)
     }
 
     /// Find and read the selection file for `env`: `<config>/theme.toml`,

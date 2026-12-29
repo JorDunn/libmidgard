@@ -1,7 +1,9 @@
 //! A temp folder for tests, removed on drop.
 
+use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 use midgard_theme::paths::Env;
 use serde::Deserialize;
@@ -30,6 +32,26 @@ pub fn panel(position: &str) -> Panel {
     }
 }
 
+/// Run `call` on another thread with a time limit, so that a call that waits
+/// on `pipe` fails the test instead of hanging the suite. On a timeout the pipe
+/// gets a writer, which lets the thread end before the test fails.
+pub fn in_time<T: Send + 'static>(pipe: &Path, call: impl FnOnce() -> T + Send + 'static) -> T {
+    let (done, result) = std::sync::mpsc::channel();
+    let thread = std::thread::spawn(move || {
+        let _ = done.send(call());
+    });
+    let found = result.recv_timeout(Duration::from_secs(10));
+    if found.is_err() {
+        while !thread.is_finished() {
+            // Open for reading and writing never waits on a pipe.
+            let _ = OpenOptions::new().read(true).write(true).open(pipe);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    thread.join().expect("the call panicked");
+    found.expect("the call waited on the named pipe")
+}
+
 pub struct Tmp(PathBuf);
 
 impl Tmp {
@@ -51,6 +73,19 @@ impl Tmp {
         let path = self.path(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
+    }
+
+    /// Put a named pipe with no writer at `rel`. An ordinary open of it for
+    /// reading never returns.
+    pub fn pipe(&self, rel: &str) -> PathBuf {
+        let path = self.path(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let status = std::process::Command::new("mkfifo")
+            .arg(&path)
+            .status()
+            .expect("run mkfifo");
+        assert!(status.success(), "mkfifo failed: {status}");
+        path
     }
 
     /// Save as most editors do: a new file, renamed into place.
