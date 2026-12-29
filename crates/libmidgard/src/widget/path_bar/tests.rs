@@ -135,3 +135,23 @@ fn the_bar_is_as_high_with_the_field_as_with_the_trail() {
         assert_eq!(trail.node.size().height, field.node.size().height);
     }
 }
+
+/// The trail of a deep path has no room for its bar beside the names, so the
+/// bar is under them, inside the height of the path bar.
+#[test]
+fn a_trail_that_overflows_keeps_its_height_and_its_scroll_bar_off_the_names() {
+    let deep = "/home/kari/projects/libmidgard/crates/libmidgard/src/widget";
+    for (t, cx) in every_theme_and_chrome() {
+        let t = embedded_face(&t);
+        let room = Size::new(240.0, 100.0);
+        let mut trail = App::new(room, bar(&t, cx, deep, None));
+        let field = App::new(room, bar(&t, cx, deep, Some(deep)));
+        assert_eq!(trail.node.size().height, field.node.size().height);
+        let seen = trail.seen();
+        let scroll = seen.scrolls[0].0;
+        assert!(scroll.y >= 0.0, "{scroll:?}");
+        assert!(scroll.y + scroll.height <= trail.node.size().height);
+        let pill = seen.texts[0].1.height + 2.0 * midgard_theme::PADDINGS.breadcrumb[0];
+        assert!(scroll.height >= pill + t.sizes.progress_girth + t.sizes.gap_tight);
+    }
+}

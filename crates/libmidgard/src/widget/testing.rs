@@ -27,6 +27,23 @@ pub(crate) struct App<M: 'static> {
     pub room: Size,
     pub renderer: iced::Renderer,
     pub captured: bool,
+    pub clipboard: Board,
+}
+
+/// A clipboard that keeps what is written to it, and always holds `paste`.
+#[derive(Default)]
+pub(crate) struct Board {
+    pub written: Vec<String>,
+}
+
+impl clipboard::Clipboard for Board {
+    fn read(&self, _kind: clipboard::Kind) -> Option<String> {
+        Some("pasted".to_owned())
+    }
+
+    fn write(&mut self, _kind: clipboard::Kind, contents: String) {
+        self.written.push(contents);
+    }
 }
 
 impl<M> App<M> {
@@ -45,6 +62,7 @@ impl<M> App<M> {
             room,
             renderer,
             captured: false,
+            clipboard: Board::default(),
         };
         app.lay_out();
         app.redraw();
@@ -108,19 +126,14 @@ impl<M> App<M> {
     pub fn send(&mut self, event: Event, at: Option<Point>) -> Vec<M> {
         let mut messages = Vec::new();
         let mut cursor = at.map_or(mouse::Cursor::Unavailable, mouse::Cursor::Available);
+        let mut board = std::mem::take(&mut self.clipboard);
         let over = self.over(|mut over, node, renderer| {
             let mut shell = Shell::new(&mut messages);
             let layout = Layout::new(node);
-            over.update(
-                &event,
-                layout,
-                cursor,
-                renderer,
-                &mut clipboard::Null,
-                &mut shell,
-            );
+            over.update(&event, layout, cursor, renderer, &mut board, &mut shell);
             (shell.is_event_captured(), shell.is_layout_invalid())
         });
+        self.clipboard = board;
         let (captured, mut stale) = over.unwrap_or_default();
         self.captured = captured;
         if stale {
@@ -141,7 +154,7 @@ impl<M> App<M> {
                 Layout::new(&self.node),
                 cursor,
                 &self.renderer,
-                &mut clipboard::Null,
+                &mut self.clipboard,
                 &mut shell,
                 &Rectangle::with_size(self.room),
             );

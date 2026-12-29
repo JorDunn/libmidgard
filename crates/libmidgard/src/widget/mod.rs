@@ -39,6 +39,7 @@
 //! in the [`text`] submodule.
 
 mod agent;
+mod at_least;
 mod banner;
 mod clearable;
 mod color_picker;
@@ -48,6 +49,8 @@ mod directory_view;
 mod disclosure_row;
 mod focus;
 mod font_picker;
+#[cfg(test)]
+mod footer_tests;
 mod panel;
 mod path_bar;
 mod pick_list;
@@ -91,10 +94,15 @@ pub use settings_row::{
 pub use sidebar_list::{sidebar_list, SidebarEntry};
 pub use split_view::split_view;
 pub use tab_bar::{tab_bar, TabSpec};
-pub use text_field::{text_field, text_field_disabled};
+pub use text_field::{
+    mono_field, mono_field_disabled, password_field, password_field_disabled, text_field,
+    text_field_disabled,
+};
 pub use thumbnail::{thumbnail, Thumbnail, ThumbnailError, ThumbnailImage};
 
 use std::borrow::Cow;
+
+use at_least::AtLeast;
 
 use iced::widget::scrollable::{Anchor, Direction, Scrollbar};
 use iced::widget::text as text_widget;
@@ -329,9 +337,25 @@ pub fn quiet_row<'a, M: 'a>(t: &Theme, cx: Chrome, label: &'a str) -> Element<'a
 /// regular text in the `tertiary` role, centered both ways in all the
 /// space the parent gives it.
 ///
+/// `message` is a `&str`, a `String` or a `Cow<str>`, so an app can build it
+/// when it draws:
+///
+/// ```no_run
+/// use midgard::{widget, Chrome, Theme};
+///
+/// let t = Theme::default();
+/// let search = "tax";
+/// let _none: iced::Element<'_, ()> =
+///     widget::empty_state(&t, Chrome::Window, format!("Nothing matches {search}"));
+/// ```
+///
 /// Promoted from saola-files, where `dirview::list`, `dirview::grid`, and
 /// `trashview` carried three byte-identical copies.
-pub fn empty_state<'a, M: 'a>(t: &Theme, cx: Chrome, message: &'a str) -> Element<'a, M> {
+pub fn empty_state<'a, M: 'a>(
+    t: &Theme,
+    cx: Chrome,
+    message: impl IntoFragment<'a>,
+) -> Element<'a, M> {
     container(
         text_widget(message)
             .size(t.typography.role(TypeRole::Secondary).size)
@@ -462,11 +486,15 @@ pub fn focus_frame<'a, M: 'a>(
 }
 
 /// The footer band a window docks its transient chrome into (a progress
-/// strip, an undo toast): a [`style::container::card`] at fixed
-/// `sizes.ops_strip` height, full width, `popover_padding / 2` horizontal
-/// padding, content vertically centered (the strip has no vertical padding,
-/// so without the centering its contents render flush against the card's
-/// top edge).
+/// strip, an undo toast): a [`style::container::card`] at least
+/// `sizes.ops_strip` tall, full width, `popover_padding / 2` horizontal
+/// padding, content vertically centered.
+///
+/// **Height.** Content up to `ops_strip` tall leaves the strip at that height,
+/// with no vertical padding. Taller content, such as three lines of text, makes
+/// the strip taller, with the vertical padding of `PADDINGS.strip` round it.
+/// Content that fills the height (`height(Fill)`, or a row that holds such a
+/// widget) gets `ops_strip`, and does not make the strip taller.
 ///
 /// Promoted from saola-files, where `dialogs::progress` and
 /// `dialogs::undo_toast` built identical strips and documented that the two
@@ -485,12 +513,15 @@ pub fn footer_strip<'a, M: 'a>(
     cx: Chrome,
     content: impl Into<Element<'a, M>>,
 ) -> Element<'a, M> {
+    let content = Element::new(AtLeast {
+        content: content.into(),
+        height: t.sizes.ops_strip,
+        gap: PADDINGS.strip[0],
+    });
     container(content)
         .style(style::container::card(t, cx))
         .width(Fill)
-        .height(t.sizes.ops_strip)
         .padding([0.0, t.sizes.popover_padding / 2.0])
-        .align_y(Center)
         .into()
 }
 
@@ -842,11 +873,14 @@ pub fn hover_pill<'a, M: Clone + 'a>(
 /// Emphasis::Rest)` for an ordinary item, `Emphasis::Disabled` for a dead
 /// one, matching what the label will do at rest. (Promoted from saola-files
 /// `menus.rs`, two near-identical clones; saola-panel's tray rows.)
+///
+/// `label` is a `&str`, a `String` or a `Cow<str>`, so an app can build it
+/// when it draws.
 pub fn menu_row<'a, M: Clone + 'a>(
     t: &Theme,
     cx: Chrome,
     kind: Option<Icon>,
-    label: &'a str,
+    label: impl IntoFragment<'a>,
     tint: iced::Color,
     on_press: Option<M>,
 ) -> Element<'a, M> {
@@ -919,10 +953,10 @@ pub fn menu_row<'a, M: Clone + 'a>(
 ///   `Shrink` a deep path grows until it paints over the controls beside it.
 ///
 /// The scrollbar is a `Scrollbar` slimmed to `sizes.progress_girth` (the
-/// crate's thin-rail thickness, shared with [`style::progress`]), left
-/// floating rather than embedded — iced only reserves layout space for a
-/// scrollbar given an explicit `spacing`, so a one-line trail keeps its own
-/// height, and the rail is painted only while the content actually overflows.
+/// crate's thin-rail thickness, shared with [`style::progress`]). It is under
+/// the crumbs, never over them: while the trail overflows, it is
+/// `sizes.gap_tight` and the rail taller, so do not give it a fixed height of
+/// one line. A trail that fits is as high as its crumbs, with no rail.
 ///
 /// ```no_run
 /// use midgard::{widget, Chrome, Theme};
@@ -978,7 +1012,9 @@ where
     }
     let rail = Scrollbar::new()
         .width(t.sizes.progress_girth)
-        .scroller_width(t.sizes.progress_girth);
+        .scroller_width(t.sizes.progress_girth)
+        // Embeds the rail: iced then keeps room for it under the trail.
+        .spacing(t.sizes.gap_tight);
     scrollable(trail)
         .direction(Direction::Horizontal(rail))
         .anchor_x(Anchor::End)
@@ -1817,6 +1853,28 @@ mod tests {
         let _: Element<'_, ()> = group_header(&t, cx, "Settings", 0, true, None);
         let _: iced::widget::Text<'_> = text::body(&t, s, "body");
         let _: iced::widget::Text<'_> = text::error(&t, s, "wrong password");
+    }
+
+    /// The forms of label that a caller may pass.
+    #[test]
+    fn menu_row_and_empty_state_take_borrowed_and_owned_labels() {
+        let t = Theme::default();
+        let cx = Chrome::Window;
+        let tint = role(&t, cx, Emphasis::Rest);
+        let string = String::from("Open");
+        let cow: Cow<'_, str> = Cow::Borrowed("Open");
+
+        let _: Element<'_, ()> = menu_row(&t, cx, None, "Open", tint, None);
+        let _: Element<'_, ()> = menu_row(&t, cx, None, &string, tint, None);
+        let _: Element<'_, ()> = menu_row(&t, cx, None, &cow, tint, None);
+        let _: Element<'static, ()> = menu_row(&t, cx, None, string.clone(), tint, None);
+        let _: Element<'_, ()> = menu_row(&t, cx, None, cow.clone(), tint, None);
+        let _: Element<'_, ()> = empty_state(&t, cx, "Empty");
+        let _: Element<'_, ()> = empty_state(&t, cx, &string);
+        let _: Element<'_, ()> = empty_state(&t, cx, &cow);
+        let _: Element<'static, ()> = empty_state(&t, cx, string.clone());
+        let _: Element<'_, ()> = empty_state::<()>(&t, cx, cow);
+        let _: fn(&Theme, Chrome, &'static str) -> Element<'static, ()> = empty_state;
     }
 
     /// A breadcrumb crumb with `on_press: None` is the current-folder crumb
