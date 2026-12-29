@@ -28,6 +28,8 @@ use crate::style;
 #[derive(Debug, Clone)]
 pub struct SidebarEntry<'a> {
     /// The title. It stays on one line, and what does not fit ends in `…`.
+    /// The text is drawn as it is otherwise; for names of directories, use
+    /// [`places_sidebar`](super::places_sidebar).
     pub title: Cow<'a, str>,
     /// The icon before the title.
     pub icon: Option<Icon>,

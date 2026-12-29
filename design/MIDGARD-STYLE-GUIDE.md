@@ -891,6 +891,10 @@ the root, or in their place a [text field](#text-fields) with the path, for typi
 The bar is as high in both, so nothing moves, and the trail starts in line with the edge
 of the field.
 
+The names in the trail and in the places sidebar are drawn by the same rule as in a
+[directory list or grid](#directory-list-and-grid): hidden direction characters show as
+`�`. The text of the field is the app's own, and is drawn as it is.
+
 #### Directory list and grid
 
 The entries of a directory in a file browser, as a list (`widget::directory_list`) or as
@@ -910,9 +914,10 @@ The icon shows the kind of file by its shape, never by a color. Icons are `text.
 and `on_selection` on a selected row or tile.
 
 A name stays on one line and ends in `…` where it does not fit. No name changes the height
-of a row or a tile, and none can pass for another by turning its letters round: a character
-that sets the direction of text shows as `�`, as bytes that are not UTF-8 do. A control
-character shows as a space. Names in scripts from right to left show as usual.
+of a row or a tile, and no hidden character can turn the letters of a name round: a
+character that sets the direction of text shows as `�`, as bytes that are not UTF-8 do.
+Visible letters of a script from right to left still run that way, as they should. A control
+character shows as a space.
 
 Dates are in UTC unless the app writes them itself (`DirectoryView::dates`), such as in the
 time zone of the user.

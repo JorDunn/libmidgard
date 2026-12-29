@@ -5,6 +5,7 @@
 //! by themselves.
 
 use std::borrow::Cow;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use iced::widget::Id;
@@ -12,6 +13,7 @@ use iced::Element;
 use midgard_theme::{Chrome, Theme};
 
 use super::places::{Place, PlaceKind};
+use super::shown_name::shown;
 use super::{sidebar_list, SidebarEntry};
 use crate::icon::Icon;
 
@@ -20,7 +22,7 @@ use crate::icon::Icon;
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct PlacesRow<'a, M> {
-    /// The title.
+    /// The title. [`places_sidebar`] draws it as it draws the name of a place.
     pub title: Cow<'a, str>,
     /// The icon before the title.
     pub icon: Option<Icon>,
@@ -50,6 +52,13 @@ impl<'a, M> PlacesRow<'a, M> {
 /// row sends its `on_press`. The marked entry is the first row that is
 /// `current`, or else the first place whose directory is `current`. Paths are
 /// compared as text, part by part: links are not followed.
+///
+/// **Labels and titles**, of places and of rows, can come from anywhere, such
+/// as the bookmarks file or the label of a drive. None can turn its letters
+/// round: a character that sets the direction of text shows as `U+FFFD`, and
+/// names in scripts from right to left show as usual. A control character
+/// shows as a space, and a text of more than 255 characters is cut. Only the
+/// drawing changes: [`Place::label`] and the paths stay as they are.
 ///
 /// Size, look, keys, the focus ring and scrolling are those of
 /// [`sidebar_list`](super::sidebar_list): one stop for the Tab key, the arrows,
@@ -96,7 +105,7 @@ pub fn places_sidebar<'a, M: Clone + 'a>(
     let mut entries: Vec<SidebarEntry<'a>> = places
         .iter()
         .map(|place| SidebarEntry {
-            title: place.label.clone().into(),
+            title: title(&place.label),
             icon: Some(icon(place.kind)),
         })
         .collect();
@@ -108,7 +117,7 @@ pub fn places_sidebar<'a, M: Clone + 'a>(
             current_row = Some(entries.len());
         }
         entries.push(SidebarEntry {
-            title: row.title,
+            title: title(&row.title),
             icon: row.icon,
         });
         messages.push(row.on_press);
@@ -121,6 +130,11 @@ pub fn places_sidebar<'a, M: Clone + 'a>(
             None => messages[index - paths.len()].clone(),
         }
     })
+}
+
+/// The title of an entry, as it is drawn.
+fn title<'a>(name: &str) -> Cow<'a, str> {
+    shown(OsStr::new(name)).into()
 }
 
 /// The icon of a place.

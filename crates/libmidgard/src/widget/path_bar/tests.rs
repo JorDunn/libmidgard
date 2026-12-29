@@ -76,6 +76,44 @@ fn a_line_break_in_a_name_shows_as_a_space() {
     assert_eq!(segments(Path::new("/a\nb"))[1].0, "a b");
 }
 
+#[test]
+fn a_name_in_the_trail_cannot_turn_its_letters_round() {
+    let t = embedded_face(&Theme::default());
+    let controls = ['\u{61c}', '\u{200e}', '\u{200f}']
+        .into_iter()
+        .chain('\u{202a}'..='\u{202e}')
+        .chain('\u{2066}'..='\u{2069}');
+    for control in controls {
+        let directory = format!("/a{control}gnp.exe");
+        let path = format!("{directory}/b");
+        let mut app = App::new(ROOM, bar(&t, Chrome::Window, &path, None));
+        let got = press(&mut app, "a\u{fffd}gnp.exe");
+        assert_eq!(got, [Msg::Open(directory.into())], "the real path");
+    }
+}
+
+#[test]
+fn names_in_scripts_from_right_to_left_show_in_the_trail_as_they_are() {
+    let t = embedded_face(&Theme::default());
+    let names = ["שלום", "مرحبا ١٢", "می\u{200c}خواهم"];
+    let path = format!("/{}", names.join("/"));
+    let mut app = App::new(ROOM, bar(&t, Chrome::Window, &path, None));
+    let texts = app.seen().texts;
+    for name in names {
+        assert!(
+            texts.iter().any(|(text, _)| text == name),
+            "{name}: {texts:?}"
+        );
+    }
+}
+
+#[test]
+fn a_long_name_is_cut_before_it_is_shaped() {
+    let label = &segments(Path::new(&format!("/{}", "\u{200b}".repeat(20_000))))[1].0;
+    assert_eq!(label.chars().count(), 256);
+    assert!(label.ends_with('…'));
+}
+
 fn bar(t: &Theme, cx: Chrome, path: &str, edit: Option<&str>) -> Element<'static, Msg> {
     path_bar(
         t,
