@@ -279,10 +279,6 @@ impl Choice for Menu {
         }
     }
 
-    fn holds_characters(&self) -> bool {
-        true
-    }
-
     fn open(&mut self) {
         self.cursor = self.given.selected;
         self.follow();

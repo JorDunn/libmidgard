@@ -38,6 +38,8 @@ struct Page {
     top: f32,
     /// Every color that a picker has reported.
     said: Vec<(usize, Color)>,
+    /// Whether the last character stayed from the page under the widgets.
+    captured: bool,
 }
 
 fn view(t: &Theme, cx: Chrome, colors: &[Color], top: f32) -> Element<'static, Msg> {
@@ -63,6 +65,7 @@ impl Page {
             colors: colors.to_vec(),
             top,
             said: Vec::new(),
+            captured: false,
         }
     }
 
@@ -161,6 +164,7 @@ impl Page {
             repeat: false,
         });
         let got = self.app.send(event, None);
+        self.captured = self.app.captured;
         self.answer(got);
     }
 
@@ -393,6 +397,45 @@ fn escape_with_a_modifier_does_not_take_the_focus_from_the_field() {
     assert!(!page.app.captured, "it is the app's");
     assert!(page.is_open());
     assert_eq!(page.focus(), "field");
+}
+
+#[test]
+fn a_letter_does_not_reach_the_page_from_any_part() {
+    let mut page = Page::open();
+    for part in ["shade", "hue", "alpha", "field"] {
+        assert_eq!(page.focus(), part);
+        for (text, modifiers) in [
+            ("q", Modifiers::empty()),
+            ("/", Modifiers::empty()),
+            ("Q", Modifiers::SHIFT),
+        ] {
+            page.character(text, modifiers);
+            assert!(page.captured, "{text} on the {part}");
+        }
+        page.app.press(Named::Space);
+        assert!(page.app.captured, "Space on the {part}");
+        page.app.tab();
+    }
+    assert!(page.said.is_empty());
+}
+
+#[test]
+fn a_shortcut_with_ctrl_alt_or_super_reaches_the_page_from_the_parts() {
+    let mut page = Page::open();
+    // The field takes some of these for itself.
+    for part in ["shade", "hue", "alpha"] {
+        assert_eq!(page.focus(), part);
+        for modifiers in [
+            Modifiers::CTRL,
+            Modifiers::ALT,
+            Modifiers::LOGO,
+            Modifiers::CTRL | Modifiers::SHIFT,
+        ] {
+            page.character("q", modifiers);
+            assert!(!page.captured, "{modifiers:?} on the {part}");
+        }
+        page.app.tab();
+    }
 }
 
 #[test]
