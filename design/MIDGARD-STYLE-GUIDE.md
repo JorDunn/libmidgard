@@ -875,6 +875,11 @@ selected, including its metadata (`button::list_row`). In a pane of a
 (`button::menu_row`, `widget::menu_row`). Breadcrumbs are `widget::breadcrumb`. A list
 with nothing to show uses `widget::empty_state` or `widget::empty_state_row`.
 
+A file browser shows where it is with a path bar (`widget::path_bar`): breadcrumbs from
+the root, or in their place a [text field](#text-fields) with the path, for typing one.
+The bar is as high in both, so nothing moves, and the trail starts in line with the edge
+of the field.
+
 #### Tree rows
 
 A tree row is a list row with an indent and a chevron (`widget::disclosure_row`). It
@@ -931,6 +936,10 @@ in view.
 
 The entries are for a pointer and the keyboard: `list_row` is under the
 [touch minimum](#touch).
+
+The places sidebar of a file browser (`widget::places_sidebar`) is this list: Home, the
+user's directories and bookmarks, then the app's own rows, such as Trash. The selected
+entry is where the user is.
 
 #### Settings row
 
