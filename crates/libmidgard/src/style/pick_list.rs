@@ -52,6 +52,7 @@ pub fn field(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + 
             // focused, so this doubles as the focus ring.
             Status::Opened { .. } => border(focus, ring_width),
         };
+        let border = super::border_over(border, background);
         Style {
             text_color,
             placeholder_color,
@@ -75,7 +76,7 @@ pub fn menu(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> menu::Style + Clo
     let width = t.geometry.stroke.hairline;
     let background = g.surface.raised.into_iced();
     let text_color = g.text.primary.into_iced();
-    let border_color = g.rule.hairline.into_iced();
+    let border_color = super::line_over(g.rule.hairline.into_iced(), background);
     let selected_background = g.interaction.selection.into_iced();
     let selected_text_color = g.interaction.on_selection.into_iced();
     let shadow = super::elevation_shadow(g.elevation.popover);
@@ -130,7 +131,10 @@ mod tests {
                 Background::Color(g.surface.raised.into_iced())
             );
             assert_eq!(s.text_color, g.text.primary.into_iced());
-            assert_eq!(s.border.color, g.rule.hairline.into_iced());
+            assert_eq!(
+                s.border.color,
+                crate::style::line_over(g.rule.hairline.into_iced(), g.surface.raised.into_iced())
+            );
             assert_eq!(s.border.width, t.geometry.stroke.hairline);
             assert_eq!(s.border.radius, t.geometry.radius.popover.into());
             assert_eq!(

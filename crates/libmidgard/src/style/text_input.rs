@@ -92,9 +92,10 @@ fn border_widths(t: &Theme) -> (f32, f32) {
 }
 
 fn style(f: Fill, background: TokenColor, text: Option<TokenColor>, border: Border) -> Style {
+    let background = background.into_iced();
     Style {
-        background: Background::Color(background.into_iced()),
-        border,
+        background: Background::Color(background),
+        border: super::border_over(border, background),
         icon: text.unwrap_or(f.icon).into_iced(),
         placeholder: text.unwrap_or(f.placeholder).into_iced(),
         value: text.unwrap_or(f.value).into_iced(),

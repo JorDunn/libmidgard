@@ -87,10 +87,11 @@ pub fn close(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + 
 }
 
 fn styled(fill: Option<Color>, label: Color, border: iced::Border) -> Style {
+    let fill = fill.map(ColorExt::into_iced);
     Style {
-        background: fill.map(|c| Background::Color(c.into_iced())),
+        background: fill.map(Background::Color),
         text_color: label.into_iced(),
-        border,
+        border: super::border_over(border, fill.unwrap_or(iced::Color::TRANSPARENT)),
         ..Style::default()
     }
 }

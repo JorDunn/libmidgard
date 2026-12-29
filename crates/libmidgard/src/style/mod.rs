@@ -63,11 +63,47 @@ pub fn border_none(radius: f32) -> iced::Border {
     }
 }
 
+/// `line` laid over `fill`: the color for a border on a shape with that fill.
+///
+/// iced's GPU renderer paints a border's color in place of the fill, not on
+/// top of it, so a translucent line would show what is behind the shape.
+/// Laid over the fill first, it is the tint that the software renderer draws,
+/// and an opaque fill stays opaque to its edge. An opaque line, and a line on
+/// no fill, come back unchanged.
+pub(crate) fn line_over(line: iced::Color, fill: iced::Color) -> iced::Color {
+    if line.a >= 1.0 || fill.a <= 0.0 {
+        return line;
+    }
+    let under = fill.a * (1.0 - line.a);
+    let a = line.a + under;
+    let mix = |top: f32, bottom: f32| (top * line.a + bottom * under) / a;
+    iced::Color {
+        r: mix(line.r, fill.r),
+        g: mix(line.g, fill.g),
+        b: mix(line.b, fill.b),
+        a,
+    }
+}
+
+/// `border` with its color [`line_over`] `fill`. A border with no width is not
+/// drawn, so it keeps its color.
+pub(crate) fn border_over(mut border: iced::Border, fill: iced::Color) -> iced::Border {
+    if border.width > 0.0 {
+        border.color = line_over(border.color, fill);
+    }
+    border
+}
+
 /// The accent ring: `interaction.active` at `stroke.ring` (2 px in both
 /// built-in themes) at the given radius — the emphasis stroke for urgency
 /// ([`container::card_urgent`]) and needs-attention (the panel's tray badge
 /// ring). Consumers that need the ring as a raw [`iced::Border`] take it
 /// from here instead of re-deriving the color and width.
+///
+/// The color is the role as the theme has it. On a shape with its own fill,
+/// a theme whose role has alpha needs it laid over that fill
+/// (`Color::over`), or iced's GPU renderer shows what is behind the shape.
+/// The style helpers here do so.
 pub fn accent_ring(t: &Theme, cx: Chrome, radius: f32) -> iced::Border {
     iced::Border {
         color: t.ground(cx).interaction.active.into_iced(),
@@ -85,6 +121,8 @@ pub fn accent_ring(t: &Theme, cx: Chrome, radius: f32) -> iced::Border {
 /// like `text_input`). The ring is drawn as the widget's own border, so it
 /// sits inside the widget's bounds whatever `stroke.ring_offset` says;
 /// an outset ring needs a wrapper (spec section 6.2's `focus_frame`).
+///
+/// As with [`accent_ring`], the color is not laid over any fill.
 pub fn focus_border(t: &Theme, cx: Chrome, radius: f32) -> iced::Border {
     iced::Border {
         color: t.ground(cx).interaction.focus.into_iced(),
@@ -258,6 +296,173 @@ mod tests {
             }
             for cx in [Chrome::Shell, Chrome::Window] {
                 assert_eq!(outline_widths(&t, cx, 0.5), [t.geometry.stroke.hairline; 5]);
+            }
+        }
+    }
+
+    /// Every built-in theme and chrome, and each again with an alpha on every
+    /// color that a helper draws a border in, over opaque fills.
+    fn themes_with_alpha_lines() -> Vec<(Theme, Chrome)> {
+        let mut out = super::every_theme_and_chrome();
+        for (mut t, cx) in super::every_theme_and_chrome() {
+            for g in [&mut t.shell, &mut t.window] {
+                let faint = |c: &mut Color| *c = c.with_alpha(40);
+                faint(&mut g.rule.hairline);
+                faint(&mut g.control.border);
+                faint(&mut g.interaction.focus);
+                faint(&mut g.interaction.active);
+                faint(&mut g.status.info);
+                for level in [
+                    &mut g.elevation.window,
+                    &mut g.elevation.popover,
+                    &mut g.elevation.overlay,
+                ] {
+                    level.outline = g.rule.hairline;
+                }
+            }
+            t.geometry.stroke.control_border = 1.0;
+            out.push((t, cx));
+        }
+        out
+    }
+
+    /// Asserts that `border` has the color of `line` laid over `fill`.
+    #[track_caller]
+    fn assert_over(border: iced::Color, line: Color, fill: Color, what: &str) {
+        let want = line.over(fill).into_iced();
+        for (got, want) in [
+            (border.r, want.r),
+            (border.g, want.g),
+            (border.b, want.b),
+            (border.a, want.a),
+        ] {
+            assert!(
+                (got - want).abs() <= 1.0 / 255.0,
+                "{what}: {border:?} is not {line:?} over {fill:?}"
+            );
+        }
+    }
+
+    /// iced's GPU renderer paints the border color in place of the fill, so a
+    /// translucent line must be laid over the fill beforehand.
+    #[test]
+    fn a_border_on_a_filled_surface_is_its_line_over_the_fill() {
+        use super::container::BannerStatus;
+        use super::{button, container, dialog, pick_list, scrollable, tab, text_editor};
+        use super::{radio, slider, text_input, toggles};
+        use iced::widget::{checkbox, scrollable::Status as Scroll, slider::Status as Slide};
+        let th = iced::Theme::Dark;
+        for (t, cx) in themes_with_alpha_lines() {
+            let g = t.ground(cx);
+            let (line, raised) = (g.rule.hairline, g.surface.raised);
+            let (rest, edge) = (g.control.rest, g.control.border);
+
+            let card = container::card(&t, cx)(&th).border.color;
+            assert_over(card, line, raised, "card");
+            let menu = pick_list::menu(&t, cx)(&th).border.color;
+            assert_over(menu, line, raised, "menu");
+            let key = container::keycap(&t, cx)(&th).border.color;
+            assert_over(key, g.fill.default, g.fill.subtle, "keycap");
+            let scroll = scrollable::rest(&t, cx)(
+                &th,
+                Scroll::Active {
+                    is_horizontal_scrollbar_disabled: false,
+                    is_vertical_scrollbar_disabled: false,
+                },
+            );
+            assert_over(scroll.auto_scroll.border.color, line, raised, "auto-scroll");
+
+            let banner = container::banner(&t, cx, BannerStatus::Info)(&th);
+            assert_over(banner.border.color, g.status.info, raised, "banner");
+            let urgent = container::card_urgent(&t, cx)(&th).border.color;
+            assert_over(urgent, g.interaction.active, raised, "urgent card");
+
+            let level = g.elevation.popover.outline;
+            if level.a > 0 {
+                let popover = container::popover(&t, cx)(&th).border.color;
+                assert_over(popover, level, raised, "popover");
+                let tooltip = container::tooltip(&t, cx)(&th).border.color;
+                assert_over(tooltip, level, raised, "tooltip");
+            }
+            let level = g.elevation.window.outline;
+            if level.a > 0 {
+                let window = container::window(&t, cx)(&th).border.color;
+                assert_over(window, level, g.surface.base, "window");
+            }
+            let level = g.elevation.overlay.outline;
+            if level.a > 0 {
+                let surface = dialog::surface(&t, cx)(&th).border.color;
+                assert_over(surface, level, raised, "dialog");
+                let card = container::notification_card(&t, cx, 1.0)(&th);
+                assert_over(card.border.color, level, raised, "notification");
+            }
+
+            let button = button::rest(&t, cx)(&th, iced::widget::button::Status::Active);
+            if button.border.width > 0.0 {
+                assert_over(button.border.color, line, rest, "button");
+            }
+            let field = pick_list::field(&t, cx)(&th, iced::widget::pick_list::Status::Active);
+            if field.border.width > 0.0 {
+                assert_over(field.border.color, edge, rest, "pick list");
+            }
+            let input = text_input::rest(&t, cx)(&th, iced::widget::text_input::Status::Hovered);
+            assert_over(input.border.color, edge, rest, "text input");
+            let editor = text_editor::rest(&t, cx)(&th, iced::widget::text_editor::Status::Hovered);
+            assert_over(editor.border.color, edge, rest, "text editor");
+
+            let off =
+                toggles::checkbox(&t, cx)(&th, checkbox::Status::Active { is_checked: false });
+            assert_over(off.border.color, edge, rest, "checkbox");
+            let off = radio::radio(&t, cx)(
+                &th,
+                iced::widget::radio::Status::Active { is_selected: false },
+            );
+            assert_over(off.border_color, edge, rest, "radio");
+            let off = toggles::toggler(&t, cx)(
+                &th,
+                iced::widget::toggler::Status::Active { is_toggled: false },
+            );
+            assert_over(off.background_border_color, edge, rest, "toggler");
+            let knob = slider::rest(&t, cx)(&th, Slide::Active).handle;
+            assert_over(
+                knob.border_color,
+                g.interaction.active,
+                g.interaction.on_active,
+                "slider handle",
+            );
+
+            let row =
+                button::list_row(&t, cx, true, true)(&th, iced::widget::button::Status::Active);
+            let focus = g.interaction.focus;
+            assert_over(row.border.color, focus, g.interaction.selection, "row");
+            let open = tab::tab(&t, cx, tab::TabState::Active, true)(
+                &th,
+                iced::widget::button::Status::Active,
+            );
+            assert_over(open.border.color, focus, g.fill.strong, "tab");
+        }
+    }
+
+    /// The border fades with its card, from the line over the fill, and is
+    /// gone at the end.
+    #[test]
+    fn a_fading_card_fades_its_border_from_the_tinted_fill() {
+        use super::container;
+        let th = iced::Theme::Dark;
+        for (t, cx) in themes_with_alpha_lines() {
+            let g = t.ground(cx);
+            for alpha in [0.0, 0.5, 1.0] {
+                let urgent = container::notification_card_urgent(&t, cx, alpha)(&th);
+                let mut want = g.interaction.active.over(g.surface.raised).into_iced();
+                want.a *= alpha;
+                assert!((urgent.border.color.a - want.a).abs() <= 1.0 / 255.0);
+                let level = g.elevation.overlay.outline;
+                if level.a > 0 {
+                    let card = container::notification_card(&t, cx, alpha)(&th);
+                    let mut want = level.over(g.surface.raised).into_iced();
+                    want.a *= alpha;
+                    assert!((card.border.color.a - want.a).abs() <= 1.0 / 255.0);
+                }
             }
         }
     }

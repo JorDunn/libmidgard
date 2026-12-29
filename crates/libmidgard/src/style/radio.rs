@@ -59,11 +59,12 @@ pub fn radio(
                 }
             }
         };
+        let background = background.into_iced();
         radio_widget::Style {
-            background: Background::Color(background.into_iced()),
+            background: Background::Color(background),
             dot_color: dot_color.into_iced(),
             border_width,
-            border_color: border_color.into_iced(),
+            border_color: super::line_over(border_color.into_iced(), background),
             text_color: None,
         }
     }
@@ -85,7 +86,10 @@ mod tests {
                 off.background,
                 Background::Color(g.control.rest.into_iced())
             );
-            assert_eq!(off.border_color, g.control.border.into_iced());
+            assert_eq!(
+                off.border_color,
+                crate::style::line_over(g.control.border.into_iced(), g.control.rest.into_iced())
+            );
             assert_eq!(off.border_width, t.geometry.stroke.checkbox_border);
             let on = style(&th, Status::Active { is_selected: true });
             assert_eq!(

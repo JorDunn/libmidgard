@@ -289,7 +289,11 @@ fn close_button<'a, M: Clone + 'a>(
         .padding([0.0, PADDINGS.icon_button[1]])
         .style(move |theme, status| {
             let mut look = bare(theme, status);
-            if let Some(ring) = ring {
+            if let Some(mut ring) = ring {
+                // On the button's own fill, when a hover or press gives it one.
+                if let Some(iced::Background::Color(fill)) = look.background {
+                    ring.color = style::line_over(ring.color, fill);
+                }
                 look.border = ring;
             }
             look

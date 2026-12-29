@@ -101,11 +101,12 @@ pub fn checkbox(
                 c.disabled_content,
             ),
         };
+        let background = background.into_iced();
         checkbox_widget::Style {
-            background: Background::Color(background.into_iced()),
+            background: Background::Color(background),
             icon_color: icon_color.into_iced(),
             border: Border {
-                color: border_color.into_iced(),
+                color: super::line_over(border_color.into_iced(), background),
                 width,
                 radius: radius.into(),
             },
@@ -150,10 +151,11 @@ pub fn toggler(
                 c.disabled_content,
             ),
         };
+        let track = track.into_iced();
         toggler_widget::Style {
-            background: Background::Color(track.into_iced()),
+            background: Background::Color(track),
             background_border_width: border_width,
-            background_border_color: track_border.into_iced(),
+            background_border_color: super::line_over(track_border.into_iced(), track),
             foreground: Background::Color(knob.into_iced()),
             foreground_border_width: 0.0,
             foreground_border_color: iced::Color::TRANSPARENT,
@@ -185,7 +187,10 @@ mod tests {
                 off.foreground,
                 Background::Color(g.control.rest_text.into_iced())
             );
-            assert_eq!(off.background_border_color, g.control.border.into_iced());
+            assert_eq!(
+                off.background_border_color,
+                crate::style::line_over(g.control.border.into_iced(), g.control.rest.into_iced())
+            );
             assert_eq!(
                 off.background_border_width,
                 t.geometry.stroke.control_border
@@ -256,7 +261,13 @@ mod tests {
                     off.background,
                     Background::Color(g.control.rest.into_iced())
                 );
-                assert_eq!(off.border.color, g.control.border.into_iced());
+                assert_eq!(
+                    off.border.color,
+                    crate::style::line_over(
+                        g.control.border.into_iced(),
+                        g.control.rest.into_iced()
+                    )
+                );
                 assert_eq!(off.border.width, t.geometry.stroke.checkbox_border);
                 let on = f(&th, checkbox_widget::Status::Active { is_checked: true });
                 assert_eq!(

@@ -86,8 +86,12 @@ pub fn rest(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + C
     let disabled_text = g.text.disabled.into_iced();
 
     move |_, status| {
+        let fill = match status {
+            Status::Disabled => disabled_bg,
+            _ => background,
+        };
         let border = |color, width| Border {
-            color,
+            color: super::line_over(color, fill),
             width,
             radius: radius.into(),
         };

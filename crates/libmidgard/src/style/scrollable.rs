@@ -37,6 +37,7 @@ pub fn rest(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + C
     // style helper in this crate.
     let auto_scroll_bg = g.surface.raised.into_iced();
     let auto_scroll_border = g.rule.hairline.into_iced();
+    let auto_scroll_border = super::line_over(auto_scroll_border, auto_scroll_bg);
     let auto_scroll_border_width = t.geometry.stroke.hairline;
     let auto_scroll_radius = t.geometry.radius.control;
     let (auto_scroll_shadow_color, auto_scroll_shadow_blur) = match g.elevation.popover.shadow {
