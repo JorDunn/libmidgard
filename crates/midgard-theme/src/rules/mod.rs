@@ -7,7 +7,7 @@
 
 use crate::resolved::{Ground, Theme};
 use crate::warning::Unit;
-use crate::{Color, Warning};
+use crate::{Color, Warning, MIN_BAR_TEXT_SIZE, MIN_RING_WIDTH};
 
 const TEXT_MIN: f64 = 4.5;
 const MARK_MIN: f64 = 3.0;
@@ -15,8 +15,6 @@ const CLOCK_MIN: f64 = 3.0;
 const STATUS_DELTA_E: f64 = 25.0;
 const CATEGORY_DELTA_E: f64 = 20.0;
 const ACTIVE_DELTA_E: f64 = 20.0;
-const RING_MIN_PX: f64 = 2.0;
-const BAR_TEXT_MIN_PX: f64 = 13.0;
 const TEXT_MIN_PX: f64 = 11.0;
 /// Lab chroma below which `interaction.active` counts as neutral, so A11's
 /// "not neutral" clause skips it. Not in the spec; see the PR assumptions.
@@ -321,25 +319,27 @@ impl Run<'_> {
             ("stroke.window_border", stroke.window_border),
         ];
         for (name, px) in strokes {
-            if f64::from(px) < RING_MIN_PX {
-                self.fail("A9", name.to_string(), f64::from(px), RING_MIN_PX, Unit::Px);
+            if px < MIN_RING_WIDTH {
+                let minimum = f64::from(MIN_RING_WIDTH);
+                self.fail("A9", name.to_string(), f64::from(px), minimum, Unit::Px);
             }
         }
 
         let roles = &self.theme.typography.roles;
         let bar = f64::from(roles.bar.size);
-        if bar < BAR_TEXT_MIN_PX {
+        let bar_minimum = f64::from(MIN_BAR_TEXT_SIZE);
+        if bar < bar_minimum {
             self.fail(
                 "A10",
                 "type.bar.size".to_string(),
                 bar,
-                BAR_TEXT_MIN_PX,
+                bar_minimum,
                 Unit::Px,
             );
         }
         for role in crate::resolved::TypeRole::ALL {
             // The bar already warned against its own 13 px minimum.
-            if role.key() == "bar" && bar < BAR_TEXT_MIN_PX {
+            if role.key() == "bar" && bar < bar_minimum {
                 continue;
             }
             let size = f64::from(self.theme.typography.role(role).size);

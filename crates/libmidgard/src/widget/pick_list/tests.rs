@@ -361,6 +361,8 @@ fn a_letter_of_an_open_menu_does_not_reach_the_page() {
         page.character(text, modifiers);
         assert!(page.captured, "{text}");
     }
+    page.app.press_with(Named::Space, Modifiers::SHIFT, false);
+    assert!(page.app.captured, "Shift+Space");
     assert!(page.is_open());
     assert_eq!(page.said, Vec::<String>::new());
 }

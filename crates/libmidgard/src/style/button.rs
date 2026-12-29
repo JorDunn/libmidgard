@@ -63,6 +63,12 @@
 //! Disabled` — there is no focus variant, so the focus ring cannot be
 //! expressed here. Use [`crate::style::focus_border`] from consumer code
 //! that tracks keyboard focus itself.
+//!
+//! [`list_row`], [`selection_tile`] and [`app_tile`] draw that border when
+//! `focused`. On a `selected` one it cannot be seen where the theme has one
+//! color for `focus` and `selection`, as both built-in themes do. Put
+//! [`crate::widget::row_cursor_ring`] or [`crate::widget::tile_cursor_ring`]
+//! round the button to show the cursor there too.
 
 use iced::widget::button::{Status, Style};
 use iced::Background;
@@ -204,6 +210,10 @@ pub fn muted(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + 
 /// here, and the row draws the [`crate::style::focus_border`] ring in place
 /// of its transparent border. It has to be a parameter rather than an
 /// overlay because `button::Style` has exactly one `border` field.
+///
+/// A row that can be `selected` and `focused` at once also needs
+/// [`crate::widget::row_cursor_ring`] round it, or the ring cannot be seen on
+/// the selection in either built-in theme.
 pub fn list_row(
     t: &Theme,
     cx: Chrome,
@@ -222,6 +232,9 @@ pub fn list_row(
 ///   `active_hover` when the selection is the active color);
 /// - selected press: `on_selection` at 0.12 over `selection` (the ground's
 ///   `active_pressed` when the selection is the active color).
+///
+/// A tile that can be `selected` and `focused` at once also needs
+/// [`crate::widget::tile_cursor_ring`] round it; see [`list_row`].
 pub fn selection_tile(
     t: &Theme,
     cx: Chrome,
@@ -256,7 +269,8 @@ pub fn selection_tile(
 ///   `active_pressed` when the selection is the active color).
 ///
 /// `focused` draws the [`crate::style::focus_border`] ring, as in
-/// [`list_row`]. `Status::Disabled` draws the rest state: an app that can't
+/// [`list_row`]; a tile that can be both also needs
+/// [`crate::widget::tile_cursor_ring`]. `Status::Disabled` draws the rest state: an app that can't
 /// launch is removed from the grid rather than grayed out.
 pub fn app_tile(
     t: &Theme,
@@ -326,8 +340,13 @@ pub(crate) fn selectable(
         super::border_none(radius)
     };
     move |_, status| {
+        // The focus ring is this button's border, so it goes over this fill.
+        let styled = |background: Option<iced::Color>, text| {
+            let fill = background.unwrap_or(iced::Color::TRANSPARENT);
+            styled(background, text, super::ring_over(border, fill))
+        };
         let selected_look =
-            |background: Color| styled(Some(background.into_iced()), look.text.into_iced(), border);
+            |background: Color| styled(Some(background.into_iced()), look.text.into_iced());
         if selected {
             return selected_look(match status {
                 Status::Hovered => look.hover,
@@ -337,9 +356,9 @@ pub(crate) fn selectable(
         }
         match status {
             Status::Pressed if press_selects => selected_look(look.fill),
-            Status::Hovered => styled(Some(subtle.into_iced()), label.into_iced(), border),
-            Status::Pressed => styled(Some(default.into_iced()), label.into_iced(), border),
-            Status::Active | Status::Disabled => styled(None, label.into_iced(), border),
+            Status::Hovered => styled(Some(subtle.into_iced()), label.into_iced()),
+            Status::Pressed => styled(Some(default.into_iced()), label.into_iced()),
+            Status::Active | Status::Disabled => styled(None, label.into_iced()),
         }
     }
 }
@@ -447,11 +466,16 @@ pub fn emphasis_faded(
         let border = if emphasized {
             super::border_none(radius)
         } else {
-            iced::Border {
-                color: r.outline.with_opacity(alpha),
-                width: r.outline_width,
-                radius: radius.into(),
-            }
+            let mut border = super::border_over(
+                iced::Border {
+                    color: r.outline.into_iced(),
+                    width: r.outline_width,
+                    radius: radius.into(),
+                },
+                background.into_iced(),
+            );
+            border.color.a *= alpha;
+            border
         };
         styled(
             Some(background.with_opacity(alpha)),

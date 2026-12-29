@@ -4,7 +4,7 @@ use midgard_theme::paths::Env;
 use serde::Deserialize;
 
 use super::*;
-use crate::testing::{panel, Panel, Tmp};
+use crate::testing::{in_time, panel, Panel, Tmp};
 
 const USER: &str = "home/.config/midgard/config.toml";
 const SYSTEM: &str = "etc/midgard/config.toml";
@@ -191,4 +191,32 @@ fn a_file_that_cannot_be_read_is_an_error_not_a_missing_file() {
         "{:?}",
         loaded.error
     );
+}
+
+#[test]
+fn a_named_pipe_is_an_error_not_a_wait() {
+    let tmp = Tmp::new();
+    tmp.write(SYSTEM, "[panel]\nposition = \"left\"\n");
+    let pipe = tmp.pipe(USER);
+    let config = Config::from_env(&tmp.env());
+    let loaded = in_time(&pipe, move || config.load::<Panel>("panel"));
+    // Like any file that cannot be read: the system file does not stand in.
+    assert_eq!(loaded.settings, Panel::default());
+    assert!(
+        matches!(&loaded.error, Some(ConfigError::Read { path, .. }) if *path == pipe),
+        "{:?}",
+        loaded.error
+    );
+}
+
+#[test]
+fn a_link_to_a_regular_file_is_read() {
+    let tmp = Tmp::new();
+    tmp.write("dots/config.toml", "[panel]\nposition = \"left\"\n");
+    let link = tmp.path(USER);
+    std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(tmp.path("dots/config.toml"), link).unwrap();
+    let loaded = load(&tmp);
+    assert_eq!(loaded.settings, panel("left"));
+    assert!(loaded.error.is_none(), "{:?}", loaded.error);
 }

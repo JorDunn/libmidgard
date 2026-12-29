@@ -10,12 +10,12 @@
 //! `midgard-config` does the same for `config.toml` with its own copy
 //! (`src/watch.rs`).
 
-use std::fs::File;
 use std::io::Read as _;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use midgard_theme::paths::Env;
-use midgard_theme::{Selection, ThemeError};
+use midgard_theme::{open_without_waiting, Selection, ThemeError};
 
 /// How long an empty or broken file must stay as it is before it is believed.
 const HALF_SAVED: Duration = Duration::from_millis(500);
@@ -60,9 +60,15 @@ fn read_with(env: &Env, between: impl FnOnce()) -> Read {
             age: None,
         };
     };
+    read_file(&path, between)
+}
+
+/// The part of [`read_with`] that comes after the look for a file. The path
+/// may be another kind of thing by now.
+fn read_file(path: &Path, between: impl FnOnce()) -> Read {
     let mut whole = false;
     let mut age = None;
-    let selection = File::open(path)
+    let selection = open_without_waiting(path)
         .map_err(ThemeError::from)
         .and_then(|mut file| {
             let mut text = String::new();

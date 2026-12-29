@@ -46,7 +46,9 @@ use crate::convert::ColorExt;
 
 /// The dialog card: `surface.raised` at `radius.card` with `text.primary`,
 /// outlined and shadowed by the ground's `overlay` elevation level (spec
-/// section 3.4 lists dialogs under `overlay`). A dialog floats over a scrim,
+/// section 3.4 lists dialogs under `overlay`). On a dark ground, a level with
+/// no outline gets an edge in `rule.hairline` at `stroke.hairline`, laid over
+/// the surface. A dialog floats over a scrim,
 /// so shell dialogs pass [`Chrome::Shell`] and in-app dialogs
 /// [`Chrome::Window`].
 pub fn surface(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
@@ -54,7 +56,8 @@ pub fn surface(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone 
     let background = g.surface.raised.into_iced();
     let text = g.text.primary.into_iced();
     let radius = t.geometry.radius.card;
-    let border = super::elevation_outline(t, g.elevation.overlay, radius);
+    let border = super::overlay_edge(t, g, g.elevation.overlay, radius);
+    let border = super::border_over(border, background);
     let shadow = super::elevation_shadow(g.elevation.overlay);
     move |_| Style {
         text_color: Some(text),
@@ -81,12 +84,17 @@ mod tests {
                 Some(iced::Background::Color(g.surface.raised.into_iced()))
             );
             assert_eq!(s.text_color, Some(g.text.primary.into_iced()));
-            assert_eq!(s.border.color, level.outline.into_iced());
-            let width = if level.outline.a > 0 {
-                t.geometry.stroke.hairline
+            // A dark ground gives an edge where the theme has no outline.
+            let dark = g.surface.base.relative_luminance() < 0.5;
+            let (color, width) = if level.outline.a > 0 {
+                (level.outline, t.geometry.stroke.hairline)
+            } else if dark {
+                let edge = g.rule.hairline.over(g.surface.raised);
+                (edge, t.geometry.stroke.hairline)
             } else {
-                0.0
+                (level.outline, 0.0)
             };
+            assert_eq!(s.border.color, color.into_iced());
             assert_eq!(s.border.width, width);
             assert_eq!(s.border.radius, t.geometry.radius.card.into());
             assert_eq!(

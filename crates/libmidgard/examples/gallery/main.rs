@@ -20,13 +20,14 @@
 mod appearance;
 mod pages;
 
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use iced::keyboard::{self, key::Named};
 use iced::widget::{
-    button, canvas, checkbox, column, combo_box, container, pane_grid, pick_list, progress_bar,
-    radio, row, scrollable, slider, table, text, text_editor, text_input, toggler, tooltip,
-    vertical_slider, Space,
+    button, canvas, checkbox, column, combo_box, container, pane_grid, pick_list, radio, row,
+    scrollable, slider, table, text, text_editor, text_input, toggler, tooltip, vertical_slider,
+    Space,
 };
 use iced::{Element, Fill, Point, Rectangle, Size, Task};
 use midgard::canvas::SelectionChrome;
@@ -36,8 +37,9 @@ use midgard::live::system::sync_color_scheme_change;
 use midgard::marquee::marquee;
 use midgard::style::container::{DashState, ScrimKind, SessionStatus};
 use midgard::widget::{
-    Banner, BannerStatus, Disclosure, DisclosureRow, Dock, Emphasis, PanelSpec, SettingsGroup,
-    SettingsRow, SidebarEntry, TabSpec, Thumbnail,
+    Banner, BannerStatus, Directory, DirectoryAction, DirectoryEntry, DirectoryEvent, Disclosure,
+    DisclosureRow, Dock, Emphasis, EntryKind, PanelSpec, Place, PlacesRow, SelectionMode,
+    SettingsGroup, SettingsRow, SidebarEntry, TabSpec, Thumbnail,
 };
 use midgard::{
     avatar, chrome, convert, icon, motion, style, widget, Chrome, ColorExt, Icon, Theme,
@@ -313,17 +315,13 @@ fn main() -> iced::Result {
     let start = || {
         let fonts = FontFamilies::installed().map(Message::FontsFound);
         let thumbnails = PAINTINGS.iter().enumerate().map(|(i, (_, size, paint))| {
-            let (w, h) = *size;
-            // A fixed scale factor, sharp on most screens.
-            Thumbnail::load(THUMBNAIL, 2.0, move |_| {
-                let places = (0..h).flat_map(|y| (0..w).map(move |x| (x, y)));
-                let share = |at: u32, of: u32| at as f32 / of as f32;
-                let pixels = places.flat_map(|(x, y)| paint(share(x, w), share(y, h)));
-                Some((Size::new(w, h), pixels.collect()))
-            })
-            .map(move |thumbnail| Message::ThumbnailLoaded(i, thumbnail))
+            load_painting(THUMBNAIL, *size, *paint)
+                .map(move |thumbnail| Message::ThumbnailLoaded(i, thumbnail))
         });
-        let tasks = std::iter::once(fonts).chain(thumbnails);
+        let (w, h) = (1600, 900);
+        let preview = load_painting(large_preview(&Theme::default()), (w, h), sunset)
+            .map(Message::PreviewLoaded);
+        let tasks = [fonts, preview].into_iter().chain(thumbnails);
         (Gallery::new(), Task::batch(tasks))
     };
     iced::application(start, Gallery::update, Gallery::view)
@@ -338,8 +336,33 @@ fn main() -> iced::Result {
 /// The box of the thumbnail specimens.
 const THUMBNAIL: Size = Size::new(160.0, 100.0);
 
+/// The box of a large preview (style guide §8, "Thumbnail"): 16:9, as wide as
+/// the narrowest pane less the frame and the room of the focus ring on each side.
+fn large_preview(t: &Theme) -> Size {
+    let stroke = t.geometry.stroke;
+    let ring_space = if stroke.ring_offset > 0.0 {
+        stroke.ring_offset
+    } else {
+        stroke.ring
+    };
+    let around = t.sizes.gap_tight + ring_space + stroke.ring;
+    let width = t.sizes.pane_min_width - 2.0 * around;
+    Size::new(width, width * 9.0 / 16.0)
+}
+
 /// The color at a place in a painting, across and down from 0 to 1.
 type Paint = fn(f32, f32) -> [u8; 4];
+
+/// Paints an image of `w` by `h` pixels for `target`, as an app decodes a file.
+fn load_painting(target: Size, (w, h): (u32, u32), paint: Paint) -> Task<Thumbnail> {
+    // A fixed scale factor, sharp on most screens.
+    Thumbnail::load(target, 2.0, move |_| {
+        let places = (0..h).flat_map(|y| (0..w).map(move |x| (x, y)));
+        let share = |at: u32, of: u32| at as f32 / of as f32;
+        let pixels = places.flat_map(|(x, y)| paint(share(x, w), share(y, h)));
+        Some((Size::new(w, h), pixels.collect()))
+    })
+}
 
 /// The images of the thumbnail specimens, which stand in for decoded files: a
 /// caption, the size in pixels and the painting.
@@ -420,6 +443,8 @@ enum Message {
     ChoiceMade(usize, &'static str),
     /// One of the [`PAINTINGS`], by its index.
     ThumbnailLoaded(usize, Thumbnail),
+    /// The painting of the large preview.
+    PreviewLoaded(Thumbnail),
     /// Steps the thumbnail that can be pressed to its next state.
     ThumbnailPressed,
     /// The action of a banner specimen.
@@ -445,6 +470,17 @@ enum Message {
     TabSelected(usize),
     /// Index of the open page, shared by the sidebar list specimens.
     SidebarSelected(usize),
+    /// The directory of the path bar and places sidebar specimens: a crumb or
+    /// a place was chosen.
+    DirectoryOpened(PathBuf),
+    /// The text of the path field specimens.
+    PathTextChanged(String),
+    /// Enter in a path field specimen.
+    PathSubmitted,
+    /// The app's own Trash row of the places sidebar specimens.
+    TrashOpened,
+    /// Something done in a directory list or grid specimen.
+    Files(DirectoryAction),
     /// Tab, or Shift+Tab when `true`: iced leaves both to the app.
     TabPressed(bool),
     /// A press in a pane of a split view specimen, which share one state.
@@ -505,6 +541,8 @@ struct Gallery {
     picked_fonts: [String; 3],
     /// The [`PAINTINGS`].
     thumbnails: [Thumbnail; 5],
+    /// The painting of the large preview.
+    preview: Thumbnail,
     /// How often the thumbnail that can be pressed was pressed.
     thumbnail_presses: usize,
     /// The dismissed [`BANNERS`], and how often an action was pressed.
@@ -523,6 +561,18 @@ struct Gallery {
     tab_selected: usize,
     /// The open page of the sidebar list specimens.
     sidebar_selected: usize,
+    /// The places of the places sidebar specimens.
+    places: Vec<Place>,
+    /// Where the path bar and places specimens are.
+    directory: PathBuf,
+    /// The text of the path field specimens.
+    path_text: String,
+    /// Whether the Trash row of the places specimens is where they are.
+    trash_open: bool,
+    /// The directory of the list and grid specimens, which all show it.
+    files: Directory,
+    /// What was opened in them last.
+    files_opened: String,
     /// The folded and the selected rows of the tree specimens.
     tree_folded: Vec<usize>,
     tree_selected: usize,
@@ -583,6 +633,7 @@ impl Gallery {
             fonts: None,
             picked_fonts: ["IBM Plex Sans", "Nowhere Sans", "IBM Plex Mono"].map(String::from),
             thumbnails: Default::default(),
+            preview: Thumbnail::default(),
             thumbnail_presses: 0,
             banners_dismissed: Vec::new(),
             banner_presses: 0,
@@ -595,6 +646,12 @@ impl Gallery {
             view_selected: 0,
             tab_selected: 0,
             sidebar_selected: 1,
+            places: gallery_places(),
+            directory: PathBuf::from(GALLERY_HOME).join("Music"),
+            path_text: format!("{GALLERY_HOME}/Music"),
+            trash_open: false,
+            files: gallery_files(),
+            files_opened: "Double-click, or press Enter".to_owned(),
             tree_folded: vec![4],
             tree_selected: 2,
             split,
@@ -630,6 +687,7 @@ impl Gallery {
             Message::FontPicked(index, family) => self.picked_fonts[index] = family,
             Message::ChoiceMade(row, choice) => self.made_choices[row] = Some(choice),
             Message::ThumbnailLoaded(index, thumbnail) => self.thumbnails[index] = thumbnail,
+            Message::PreviewLoaded(preview) => self.preview = preview,
             Message::ThumbnailPressed => self.thumbnail_presses += 1,
             Message::BannerAction => self.banner_presses += 1,
             Message::BannerDismissed(status) => self.banners_dismissed.push(status),
@@ -643,6 +701,23 @@ impl Gallery {
             Message::ViewSelected(index) => self.view_selected = index,
             Message::TabSelected(index) => self.tab_selected = index,
             Message::SidebarSelected(index) => self.sidebar_selected = index,
+            Message::DirectoryOpened(directory) => {
+                self.path_text = directory.to_string_lossy().into_owned();
+                self.directory = directory;
+                self.trash_open = false;
+            }
+            Message::PathTextChanged(text) => self.path_text = text,
+            Message::PathSubmitted => {
+                self.directory = PathBuf::from(&self.path_text);
+                self.trash_open = false;
+            }
+            Message::TrashOpened => self.trash_open = true,
+            Message::Files(action) => {
+                if self.files.perform(action) == Some(DirectoryEvent::Activated) {
+                    let names = self.files.selected().map(|e| e.name.to_string_lossy());
+                    self.files_opened = format!("Opened {}", names.collect::<Vec<_>>().join(", "));
+                }
+            }
             Message::TabPressed(back) => {
                 return if back {
                     iced::widget::operation::focus_previous()
@@ -923,6 +998,12 @@ impl Gallery {
                 text("Sidebar list").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.sidebar_list_specimen(primary)),
                 self.labeled_surface_row(secondary, self.sidebar_list_specimen(secondary)),
+                text("Path bar and places").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(primary, self.files_specimen(primary)),
+                self.labeled_surface_row(secondary, self.files_specimen(secondary)),
+                text("Directory list and grid").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(primary, self.directory_specimen(primary)),
+                self.labeled_surface_row(secondary, self.directory_specimen(secondary)),
                 text("Settings rows").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.settings_specimen(primary)),
                 self.labeled_surface_row(secondary, self.settings_specimen(secondary)),
@@ -977,11 +1058,11 @@ impl Gallery {
                 self.labeled_surface_row(Chrome::Shell, self.avatar_row()),
                 text("Selection chrome").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(Chrome::Shell, self.selection_chrome_pane()),
-                // The modal dialog kit: a dialog only ever floats over its
-                // scrim, so — like Scrims/Marquee/Avatar/Selection chrome
-                // above — this specimen exists only in shell chrome.
+                // The modal dialog kit, on both grounds: the shell and apps
+                // both open dialogs, and the edge differs by ground.
                 text("Dialog").size(t.typography.role(TypeRole::Section).size),
-                self.labeled_surface_row(Chrome::Shell, self.dialog_column()),
+                self.labeled_surface_row(primary, self.dialog_column(primary)),
+                self.labeled_surface_row(secondary, self.dialog_column(secondary)),
                 // The toast internals: like Dialog above, a toast only ever
                 // floats on the shell layer, so this section is
                 // shell-only too.
@@ -1926,16 +2007,14 @@ impl Gallery {
     /// (`sizes.dialog_width`) centered on top of it — title at
     /// `size.dialog_title` in the display face, body text, and a
     /// `widget::footer_strip` holding `button::rest` (Cancel) /
-    /// `button::active` (Discard) actions. Shell chrome only: a dialog only
-    /// ever floats over its scrim, so unlike most Widgets sections there is
-    /// no window-chrome twin.
-    fn dialog_column(&self) -> Element<'_, Message> {
+    /// `button::active` (Discard) actions.
+    fn dialog_column(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
         let size = t.typography.role(TypeRole::Body).size;
 
         let title = widget::text::role(
             t,
-            Chrome::Shell,
+            s,
             TypeRole::DialogTitle,
             widget::text::TextTier::Primary,
             "Discard changes?",
@@ -1943,19 +2022,19 @@ impl Gallery {
 
         let body = text("This file has unsaved edits. Discarding them can't be undone.")
             .size(size)
-            .color(convert::ColorExt::into_iced(t.shell.text.secondary));
+            .color(convert::ColorExt::into_iced(t.ground(s).text.secondary));
 
         let footer = widget::footer_strip(
             t,
-            Chrome::Shell,
+            s,
             row![
                 button(text("Cancel").size(size))
-                    .style(style::button::rest(t, Chrome::Shell))
+                    .style(style::button::rest(t, s))
                     .padding(PADDINGS.dialog_button)
                     .on_press(Message::DemoPressed),
                 Space::new().width(Fill),
                 button(text("Discard").size(size))
-                    .style(style::button::active(t, Chrome::Shell))
+                    .style(style::button::active(t, s))
                     .padding(PADDINGS.dialog_button)
                     .on_press(Message::DemoPressed),
             ]
@@ -1963,7 +2042,7 @@ impl Gallery {
         );
 
         let dialog = container(column![title, body, footer].spacing(16))
-            .style(style::dialog::surface(t, Chrome::Shell))
+            .style(style::dialog::surface(t, s))
             .padding(t.sizes.popover_padding)
             .width(t.sizes.dialog_width);
 
@@ -1972,7 +2051,7 @@ impl Gallery {
         // guide's 7px compositor blur (`sizes.scrim_blur_modal`) has no
         // iced-side render step — see `style::dialog`'s module docs.
         container(dialog)
-            .style(style::container::scrim(t, Chrome::Shell, ScrimKind::Modal))
+            .style(style::container::scrim(t, s, ScrimKind::Modal))
             .width(Fill)
             .height(320)
             .align_x(iced::Center)
@@ -1981,7 +2060,7 @@ impl Gallery {
     }
 
     /// The notification toast internals: `notification_card` +
-    /// `notification::icon_tile` + `notification::life_rule`, as a
+    /// `notification::icon_tile` + `widget::life_rule`, as a
     /// fixed-elapsed-times filmstrip — the gallery has no animation clock
     /// (same device as [`Self::marquee_column`]'s sweep and
     /// [`Self::session_status_column`]'s breath), so three frames stand in
@@ -2047,10 +2126,7 @@ impl Gallery {
             let body =
                 container(row![tile, texts].spacing(12).align_y(iced::Center)).padding([14, 18]);
 
-            let rule = progress_bar(0.0..=1.0, life)
-                .length(Fill)
-                .girth(t.sizes.life_rule)
-                .style(style::notification::life_rule(t, Chrome::Shell, alpha));
+            let rule = widget::life_rule(t, Chrome::Shell, life, alpha);
 
             container(column![body, rule])
                 .style(style::container::notification_card(t, Chrome::Shell, alpha))
@@ -2338,7 +2414,8 @@ impl Gallery {
 
     /// `widget::disclosure_row`: a three-level tree with expanded, collapsed
     /// and leaf rows, one selected and one with the keyboard cursor's ring.
-    /// The chevrons fold, and a press on a row selects it.
+    /// The chevrons fold, and a press on a row selects it. The row under the
+    /// tree is always selected and has the cursor.
     fn tree_column(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
         let g = t.ground(s);
@@ -2383,11 +2460,25 @@ impl Gallery {
             };
             tree = tree.push(widget::disclosure_row(t, s, spec, content));
         }
-        container(tree).width(300).into()
+        let both = DisclosureRow {
+            depth: 0,
+            disclosure: Disclosure::Collapsed,
+            selected: true,
+            focused: true,
+            height: t.sizes.list_row,
+            on_toggle: Some(Message::DemoPressed),
+            on_press: Some(Message::DemoPressed),
+        };
+        let label = text("Selected, with the cursor")
+            .font(convert::ui_font(t))
+            .size(t.typography.role(TypeRole::Body).size);
+        let both = widget::disclosure_row(t, s, both, label);
+        column![tree, both].spacing(16).width(300).into()
     }
 
-    /// The file-manager kit: `button::list_row` rest/selected/focused side
-    /// by side, the same rows composed inside a `container::inset` panel
+    /// The file-manager kit: `button::list_row` rest, selected, focused and
+    /// both (with `widget::row_cursor_ring`) side by side, the same rows
+    /// composed inside a `container::inset` panel
     /// (the sidebar/toolbar shape — `tile`'s recipe at `radius.inset`), the
     /// grid-view `selection_tile` twins, the `menu_row` treatment (styled
     /// and bundled), and the `widget::hairline`/`vertical_hairline`
@@ -2403,14 +2494,16 @@ impl Gallery {
                 .on_press(Message::DemoPressed)
         };
 
-        // Rest, selected, and focused side by side, at their natural width.
+        // Rest, selected, focused and both, at their natural width.
         // `focused` is the keyboard cursor: iced buttons have no
         // `Status::Focused`, so the consumer tracks it and the row draws the
-        // focus ring in place of its transparent border.
+        // focus ring in place of its transparent border. That border cannot be
+        // seen on the selection, so a row that is both needs `row_cursor_ring`.
         let rows = row![
             list_row("Rest row", false, false),
             list_row("Selected row", true, false),
             list_row("Focused row", false, true),
+            widget::row_cursor_ring(t, s, true, true, list_row("Both", true, true)),
         ]
         .spacing(12);
 
@@ -2431,7 +2524,7 @@ impl Gallery {
         // `selection_tile`: `list_row`'s exact recipe at `radius.tile` — the
         // grid-view analogue of a list row, at the `grid_tile` geometry.
         let tile = |label: &'static str, selected: bool, focused: bool| {
-            button(
+            let tile = button(
                 container(text(label).size(t.typography.role(TypeRole::Secondary).size))
                     .align_x(iced::Center)
                     .align_y(iced::Center)
@@ -2441,12 +2534,14 @@ impl Gallery {
             .style(style::button::selection_tile(t, s, selected, focused))
             .width(t.sizes.grid_tile)
             .height(t.sizes.grid_tile)
-            .on_press(Message::DemoPressed)
+            .on_press(Message::DemoPressed);
+            widget::tile_cursor_ring(t, s, selected, focused, tile)
         };
         let tiles = row![
             tile("Rest", false, false),
             tile("Selected", true, false),
             tile("Focused", false, true),
+            tile("Both", true, true),
         ]
         .spacing(t.sizes.grid_tile_gap);
 
@@ -2458,7 +2553,7 @@ impl Gallery {
         // icon-bearing composite is the shell-only "Launcher grid" section
         // further down.
         let app_tile = |label: &'static str, selected: bool, focused: bool| {
-            button(
+            let tile = button(
                 container(text(label).size(t.typography.role(TypeRole::Secondary).size))
                     .align_x(iced::Center)
                     .align_y(iced::Center)
@@ -2468,12 +2563,14 @@ impl Gallery {
             .style(style::button::app_tile(t, s, selected, focused))
             .width(t.sizes.launcher_tile)
             .height(t.sizes.launcher_tile)
-            .on_press(Message::DemoPressed)
+            .on_press(Message::DemoPressed);
+            widget::tile_cursor_ring(t, s, selected, focused, tile)
         };
         let app_tiles = row![
             app_tile("Rest", false, false),
             app_tile("Selected", true, false),
             app_tile("Focused", false, true),
+            app_tile("Both", true, true),
         ]
         .spacing(t.sizes.launcher_tile_gap);
 
@@ -2516,6 +2613,15 @@ impl Gallery {
                 widget::menu_row(
                     t,
                     s,
+                    Some(Icon::ExternalLink),
+                    // A label that the app builds when it draws.
+                    format!("Open with {}", "Loupe"),
+                    widget::role(t, s, Emphasis::Rest),
+                    Some(Message::DemoPressed),
+                ),
+                widget::menu_row(
+                    t,
+                    s,
                     Some(Icon::Trash2),
                     "Unavailable",
                     widget::role(t, s, Emphasis::Disabled),
@@ -2524,6 +2630,8 @@ impl Gallery {
             ]
             .spacing(2),
         )
+        .style(style::container::popover(t, s))
+        .padding(t.sizes.popover_padding)
         .width(t.sizes.menu_width);
 
         // The vertical hairline needs a bounded height to fill (a shrink
@@ -2766,6 +2874,102 @@ impl Gallery {
         row![sidebar, page].spacing(24).height(320).into()
     }
 
+    /// `widget::path_bar` with its trail and with its field, and
+    /// `widget::places_sidebar` with a Trash row of the app's own (style guide
+    /// §8). A crumb, a place or Enter in the field moves all of them.
+    fn files_specimen(&self, s: Chrome) -> Element<'_, Message> {
+        let t = &self.theme;
+        let (trail, field, sidebar) = match s {
+            Chrome::Shell => (
+                "gallery-trail-shell",
+                "gallery-path-shell",
+                "gallery-places-shell",
+            ),
+            Chrome::Window => (
+                "gallery-trail-window",
+                "gallery-path-window",
+                "gallery-places-window",
+            ),
+        };
+        let bar = |id: &'static str, edit| {
+            widget::path_bar(
+                t,
+                s,
+                &self.directory,
+                edit,
+                iced::widget::Id::new(id),
+                Message::DirectoryOpened,
+                Message::PathTextChanged,
+                Message::PathSubmitted,
+            )
+        };
+        let mut trash = PlacesRow::new("Trash", Message::TrashOpened);
+        trash.icon = Some(Icon::Trash2);
+        trash.current = self.trash_open;
+        let places = widget::places_sidebar(
+            t,
+            s,
+            sidebar,
+            &self.places,
+            [trash],
+            &self.directory,
+            Message::DirectoryOpened,
+        );
+        let caption = |label: &'static str| widget::text::label(t, s, label);
+        column![
+            caption("The trail"),
+            bar(trail, None),
+            caption("The field, for Ctrl+L in an app"),
+            bar(field, Some(self.path_text.as_str())),
+            caption("Places, with a row of the app's own"),
+            container(places).height(360),
+        ]
+        .spacing(12)
+        .into()
+    }
+
+    /// `widget::directory_list` and `widget::directory_grid` (style guide §8) of
+    /// one directory of 100,000 entries, so the selection and the order are the
+    /// same in all of them. The pictures have the thumbnails of the thumbnail
+    /// specimens. The last three have nothing to show.
+    fn directory_specimen(&self, s: Chrome) -> Element<'_, Message> {
+        let t = &self.theme;
+        let (list, grid) = match s {
+            Chrome::Shell => ("gallery-list-shell", "gallery-grid-shell"),
+            Chrome::Window => ("gallery-list-window", "gallery-grid-window"),
+        };
+        let image = |entry: &DirectoryEntry| {
+            let mut paintings = PAINTINGS.iter().zip(&self.thumbnails);
+            let (_, image) = paintings.find(|((name, ..), _)| entry.name == *name)?;
+            match image {
+                Thumbnail::Ready(image) => Some(image),
+                _ => None,
+            }
+        };
+        let list = widget::directory_list(t, s, list, &self.files, Message::Files);
+        let grid = widget::directory_grid(t, s, grid, &self.files, Message::Files);
+        let caption = |label| widget::text::label(t, s, label);
+        let notice = |id: &'static str, directory: &'static Directory| {
+            let view = widget::directory_list(t, s, id, directory, Message::Files);
+            container(view).height(80)
+        };
+        let [loading, empty, error] = &*NOTICES;
+        column![
+            caption(self.files_opened.as_str()),
+            container(list.thumbnails(image)).height(340),
+            container(grid.thumbnails(image)).height(340),
+            caption("Loading, empty, and an error from the app"),
+            row![
+                notice("gallery-files-loading", loading),
+                notice("gallery-files-empty", empty),
+                notice("gallery-files-error", error),
+            ]
+            .spacing(12),
+        ]
+        .spacing(12)
+        .into()
+    }
+
     /// `widget::settings_row` and `settings_group` (style guide §8), with every
     /// kind of control, live and disabled, beside the same rows in a narrow
     /// window. Each side is `keep_focus_in_view` round a page that scrolls:
@@ -2845,9 +3049,9 @@ impl Gallery {
         )
     }
 
-    /// Form fields at the end of rows (style guide §8, "Text fields"): a
-    /// text field, a pick list, a field with a unit and step buttons and a
-    /// disabled field line up. Too wide for the narrow page of the specimen above.
+    /// Form fields at the end of rows (style guide §8, "Text fields"): text,
+    /// password and mono fields, a pick list, a field with a unit and step
+    /// buttons and disabled fields line up. Too wide for the narrow page of the specimen above.
     fn form_fields(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
         let row = |label: &'static str, reason: Option<&'static str>, control| {
@@ -2898,8 +3102,40 @@ impl Gallery {
         .spacing(t.sizes.gap_tight)
         .align_y(iced::Center);
 
+        // The same text as the name, as dots.
+        let password = widget::password_field(
+            t,
+            s,
+            "Password",
+            &self.kit_text_input_value,
+            Message::KitTextInputChanged,
+            Some(Message::DemoPressed),
+            iced::widget::Id::unique(),
+        );
+        let address = widget::mono_field(
+            t,
+            s,
+            "Address",
+            &self.path_text,
+            Message::PathTextChanged,
+            None,
+            iced::widget::Id::unique(),
+        );
+
         let rows = [
             row("Name", None, name),
+            row("Password", None, password),
+            row("Folder", None, address),
+            row(
+                "Saved password",
+                Some("The server holds it"),
+                widget::password_field_disabled(t, s, "Password", "hunter2"),
+            ),
+            row(
+                "Server",
+                Some("Set by the administrator"),
+                widget::mono_field_disabled(t, s, "Address", "sftp://files.example.org/home"),
+            ),
             row("Mode", None, modes),
             row("Brightness", None, amount.into()),
             row(
@@ -3112,7 +3348,9 @@ impl Gallery {
 
     /// `widget::thumbnail` (style guide §8): the loading and failed states, also
     /// in a box that is too small for words, the painted images, and one that
-    /// can be pressed. A press takes it from loading to an image to failed.
+    /// can be pressed. A press takes it from loading to an image to failed. Under
+    /// them is a large preview in a card as wide as the narrowest pane, which its
+    /// frame and focus ring fill; a press on it steps the same thumbnail.
     fn thumbnail_specimen(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
         let captioned = |label: &'static str, thumbnail| {
@@ -3140,13 +3378,25 @@ impl Gallery {
             "Press me",
             widget::thumbnail(t, s, pressed, THUMBNAIL, press),
         ));
-        row(specimens).spacing(t.sizes.grid_tile_gap).wrap().into()
+        let size = large_preview(t);
+        let press = Some(Message::ThumbnailPressed);
+        let preview = widget::thumbnail(t, s, &self.preview, size, press);
+        let pane = container(preview)
+            .width(t.sizes.pane_min_width)
+            .style(style::container::card(t, s));
+        column![
+            row(specimens).spacing(t.sizes.grid_tile_gap).wrap(),
+            captioned("Large preview in the narrowest pane", pane.into()),
+        ]
+        .spacing(t.sizes.grid_tile_gap)
+        .into()
     }
 
     /// `widget::split_view` (style guide §8): two file lists, each with its
-    /// second row selected. The left pane has the keyboard focus until you
-    /// press in the right one; the other pane is dimmed and its selected row
-    /// is softer. Drag the divider.
+    /// second row selected, with the cursor on it. The left pane has the
+    /// keyboard focus until you press in the right one; the other pane is
+    /// dimmed, its selected row is softer and its cursor does not show. Drag
+    /// the divider.
     /// Every color in a row comes from the theme that `view` is given.
     fn split_view_specimen(&self, s: Chrome) -> Element<'_, Message> {
         let split = widget::split_view(
@@ -3163,7 +3413,7 @@ impl Gallery {
                     } else {
                         (g.text.primary, g.text.tertiary)
                     };
-                    button(widget::centered(
+                    let file = button(widget::centered(
                         row![
                             icon(t, *glyph, t.sizes.icon_row, label.into_iced()),
                             text(*name).size(t.typography.role(TypeRole::Body).size),
@@ -3175,12 +3425,12 @@ impl Gallery {
                         .spacing(t.sizes.pill_gap)
                         .align_y(iced::Center),
                     ))
-                    .style(t.list_row(selected, false))
+                    .style(t.list_row(selected, selected))
                     .width(Fill)
                     .height(t.sizes.list_row)
                     .padding(PADDINGS.strip)
-                    .on_press(Message::DemoPressed)
-                    .into()
+                    .on_press(Message::DemoPressed);
+                    t.row_cursor_ring(selected, selected, file)
                 });
                 // The caption sets no color, so it shows the inherited one.
                 let caption = container(text("Name").size(t.typography.role(TypeRole::Label).size))
@@ -3330,6 +3580,11 @@ impl Gallery {
         let empty = container(widget::empty_state(t, s, "This folder is empty"))
             .width(Fill)
             .height(90);
+        // With a message that the app builds when it draws.
+        let no_match = format!("Nothing matches “{}”", "tax");
+        let no_match = container(widget::empty_state(t, s, no_match))
+            .width(Fill)
+            .height(90);
 
         // `empty_state_row`: the same tertiary-text treatment, laid out at a
         // fixed `sizes.list_row` height instead — for a layer-shell surface
@@ -3337,7 +3592,7 @@ impl Gallery {
         // a Fill×Fill box to center in.
         let empty_row = widget::empty_state_row(t, s, "No notifications");
 
-        // `footer_strip`: the fixed-height card band a window docks its
+        // `footer_strip`: the card band a window docks its
         // transient chrome into (a progress readout, an undo toast). The
         // card is the `surface.raised` of the ground `s` names, so its
         // content is built for `s` too.
@@ -3352,6 +3607,16 @@ impl Gallery {
             .spacing(12)
             .align_y(iced::Center),
         );
+        // The strip grows with content that is taller than `ops_strip`.
+        let tall = widget::footer_strip(
+            t,
+            s,
+            column![
+                widget::text::secondary(t, s, "Moving 3 items…"),
+                widget::text::secondary(t, s, "Field notes.md to Documents"),
+                widget::text::meta(t, s, "About 2 minutes left"),
+            ],
+        );
 
         column![
             buttons,
@@ -3360,8 +3625,10 @@ impl Gallery {
             widget::quiet_row(t, s, "Media — no player"),
             widget::separator(t, s),
             empty,
+            no_match,
             empty_row,
             footer,
+            tall,
             self.status_bar_specimen(s),
         ]
         .spacing(16)
@@ -3817,7 +4084,7 @@ impl Gallery {
     /// (`launcher_tile_icon`) over a label band (`launcher_tile_label`).
     /// The gallery bundles no app icons, so every cell shows the
     /// missing-icon fallback — `container::icon_placeholder` with
-    /// `Icon::LayoutGrid` — in its rest, selected and focused states.
+    /// `Icon::LayoutGrid` — at rest, selected, focused and both.
     fn launcher_grid_row(&self) -> Element<'_, Message> {
         let t = &self.theme;
         let caption = convert::ColorExt::into_iced(t.shell.text.tertiary);
@@ -3838,12 +4105,13 @@ impl Gallery {
             let name = container(text(label).size(t.typography.role(TypeRole::Label).size))
                 .height(t.sizes.launcher_tile_label)
                 .align_y(iced::Center);
-            button(column![placeholder, name].align_x(iced::Center).width(Fill))
+            let tile = button(column![placeholder, name].align_x(iced::Center).width(Fill))
                 .style(style::button::app_tile(t, Chrome::Shell, selected, focused))
                 .width(t.sizes.launcher_tile)
                 .height(t.sizes.launcher_tile)
                 .padding(0)
-                .on_press(Message::DemoPressed)
+                .on_press(Message::DemoPressed);
+            widget::tile_cursor_ring(t, Chrome::Shell, selected, focused, tile)
         };
 
         row![
@@ -3851,6 +4119,7 @@ impl Gallery {
                 cell("Files", false, false),
                 cell("Terminal", true, false),
                 cell("Settings", false, true),
+                cell("Monitor", true, true),
             ]
             .spacing(t.sizes.launcher_tile_gap),
             column![
@@ -3970,6 +4239,65 @@ impl<Message> canvas::Program<Message> for SelectionDemo {
         vec![frame.into_geometry()]
     }
 }
+
+/// A home directory that no machine needs to have.
+const GALLERY_HOME: &str = "/home/kari";
+
+/// The places of the specimens, built from text, not from the files of this
+/// machine.
+fn gallery_places() -> Vec<Place> {
+    let user_dirs = b"XDG_DOWNLOAD_DIR=\"$HOME/Downloads\"\n\
+        XDG_DOCUMENTS_DIR=\"$HOME/Documents\"\n\
+        XDG_MUSIC_DIR=\"$HOME/Music\"\n\
+        XDG_PICTURES_DIR=\"$HOME/Pictures\"\n";
+    let bookmarks = b"file:///home/kari/Developer\n\
+        file:///srv/photos Photos from the summer in the mountains\n";
+    widget::places(Path::new(GALLERY_HOME), user_dirs, bookmarks)
+}
+
+/// The directory of the list and grid specimens: a few names of each kind, and
+/// many files.
+fn gallery_files() -> Directory {
+    use std::os::unix::ffi::OsStringExt as _;
+
+    let directories = ["Documents", "Music", "Pictures"];
+    let directories = directories.map(|name| DirectoryEntry::new(name, EntryKind::Directory));
+    let pictures = PAINTINGS.map(|(name, ..)| DirectoryEntry::new(name, EntryKind::File));
+    let not_utf_8 = std::ffi::OsString::from_vec(b"caf\xe9.txt".to_vec());
+    let odd = [
+        "A film with a name that is far too long for its row and for its tile.mkv".into(),
+        "two\nlines.txt".into(),
+        // It must not read as `exe.png`.
+        "\u{202e}gnp.exe".into(),
+        "מסמך חשוב.pdf".into(),
+        "日本語のとても長いファイル名のドキュメント.pdf".into(),
+        not_utf_8,
+    ];
+    let odd = odd.map(|name| DirectoryEntry::new(name, EntryKind::File));
+    let mut link = DirectoryEntry::new("Link to Music", EntryKind::Directory);
+    link.is_symlink = true;
+    let numbered =
+        (1..100_000 - 14).map(|i| DirectoryEntry::new(format!("track {i}.flac"), EntryKind::File));
+    let entries = (directories.into_iter().chain(pictures).chain(odd))
+        .chain([link])
+        .chain(numbered);
+    let mut files = Directory::new(SelectionMode::Multiple);
+    files.set_entries(entries.zip(1u64..).map(|(mut entry, i)| {
+        entry.size = i * i * 997;
+        let age = Duration::from_secs(1_786_354_860 - i * 7919);
+        entry.modified = Some(std::time::UNIX_EPOCH + age);
+        entry
+    }));
+    files
+}
+
+/// Directories with nothing to show.
+static NOTICES: std::sync::LazyLock<[Directory; 3]> = std::sync::LazyLock::new(|| {
+    let mut notices = [(); 3].map(|()| Directory::new(SelectionMode::Single));
+    notices[1].set_entries([]);
+    notices[2].set_error("You don't have permission to open this folder");
+    notices
+});
 
 #[cfg(test)]
 mod tests {

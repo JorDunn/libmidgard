@@ -128,20 +128,27 @@ impl Page {
 
     fn write(&mut self, text: &str) {
         for c in text.chars() {
-            let c = c.to_string();
-            let key = Key::Character(c.as_str().into());
-            let event = Event::Keyboard(keyboard::Event::KeyPressed {
-                key: key.clone(),
-                modified_key: key,
-                physical_key: Physical::Code(Code::KeyA),
-                location: keyboard::Location::Standard,
-                modifiers: Modifiers::empty(),
-                text: Some(c.into()),
-                repeat: false,
-            });
-            let got = self.app.send(event, None);
-            self.answer(got);
+            self.character(&c.to_string(), Modifiers::empty());
         }
+    }
+
+    /// Presses a key that types `text`. Returns whether it stayed from the page
+    /// under the widgets.
+    fn character(&mut self, text: &str, modifiers: Modifiers) -> bool {
+        let key = Key::Character(text.into());
+        let event = Event::Keyboard(keyboard::Event::KeyPressed {
+            key: key.clone(),
+            modified_key: key,
+            physical_key: Physical::Code(Code::KeyA),
+            location: keyboard::Location::Standard,
+            modifiers,
+            text: modifiers.is_empty().then(|| text.into()),
+            repeat: false,
+        });
+        let got = self.app.send(event, None);
+        let captured = self.app.captured;
+        self.answer(got);
+        captured
     }
 
     fn click(&mut self, at: Point) {
@@ -429,6 +436,46 @@ fn the_clear_button_clears_from_the_keyboard_and_chooses_no_font() {
         page.write("fira");
         assert_eq!(page.search().query, "fira");
     }
+}
+
+#[test]
+fn a_letter_on_the_clear_button_does_not_reach_the_page() {
+    let mut page = Page::new("Inter", Some(few())).open();
+    page.write("noto");
+    page.app.tab();
+    assert_eq!(page.focus(), "clear");
+    for (text, modifiers) in [
+        ("q", Modifiers::empty()),
+        ("/", Modifiers::empty()),
+        ("Q", Modifiers::SHIFT),
+    ] {
+        assert!(page.character(text, modifiers), "{text}");
+    }
+    assert_eq!(page.search().query, "noto");
+    for modifiers in [
+        Modifiers::CTRL,
+        Modifiers::ALT,
+        Modifiers::LOGO,
+        Modifiers::CTRL | Modifiers::SHIFT,
+    ] {
+        assert!(!page.character("q", modifiers), "{modifiers:?}");
+    }
+    assert!(page.is_open());
+}
+
+#[test]
+fn space_on_the_focused_button_closes_the_list() {
+    use iced::mouse::{Button::Left, Event::*};
+    let mut page = Page::new("Inter", Some(few())).open();
+    let button = page.button().center();
+    let far = Point::new(ROOM.width - 1.0, ROOM.height - 1.0);
+    page.app
+        .send(Event::Mouse(ButtonPressed(Left)), Some(button));
+    page.app.send(Event::Mouse(ButtonReleased(Left)), Some(far));
+    page.show();
+    assert_eq!(page.focus(), "button");
+    page.key(Named::Space);
+    assert!(!page.is_open());
 }
 
 #[test]

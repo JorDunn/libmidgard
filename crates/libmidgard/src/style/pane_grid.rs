@@ -166,7 +166,8 @@ impl<'a> PaneTheme<'a> {
     /// `fill.subtle` on hover and `fill.default` on press lie over it.
     ///
     /// `cursor` is the keyboard cursor. Its ring shows in the focused pane
-    /// only; an unfocused pane ignores it.
+    /// only; an unfocused pane ignores it. On a selected row it needs
+    /// [`PaneTheme::row_cursor_ring`] round the button to show.
     pub fn list_row(
         &self,
         selected: bool,
@@ -176,7 +177,8 @@ impl<'a> PaneTheme<'a> {
     }
 
     /// [`crate::style::button::selection_tile`] for a tile in this pane; see
-    /// [`PaneTheme::list_row`].
+    /// [`PaneTheme::list_row`]. The ring of a selected tile is
+    /// [`PaneTheme::tile_cursor_ring`].
     pub fn selection_tile(
         &self,
         selected: bool,
@@ -196,6 +198,32 @@ impl<'a> PaneTheme<'a> {
     ) -> Element<'e, M> {
         row.focused &= self.focused;
         widget::disclosure_row_with(&self.theme, self.cx, self.selected, row, content.into())
+    }
+
+    /// [`crate::widget::row_cursor_ring`] for a row in this pane: put it round
+    /// the button that has [`PaneTheme::list_row`], with the same `selected`
+    /// and `cursor`. An unfocused pane draws no ring.
+    pub fn row_cursor_ring<'e, M: 'e>(
+        &self,
+        selected: bool,
+        cursor: bool,
+        row: impl Into<Element<'e, M>>,
+    ) -> Element<'e, M> {
+        let cursor = cursor && self.focused;
+        widget::row_cursor_ring(&self.theme, self.cx, selected, cursor, row)
+    }
+
+    /// [`crate::widget::tile_cursor_ring`] for a tile in this pane, round the
+    /// button that has [`PaneTheme::selection_tile`]; see
+    /// [`PaneTheme::row_cursor_ring`].
+    pub fn tile_cursor_ring<'e, M: 'e>(
+        &self,
+        selected: bool,
+        cursor: bool,
+        tile: impl Into<Element<'e, M>>,
+    ) -> Element<'e, M> {
+        let cursor = cursor && self.focused;
+        widget::tile_cursor_ring(&self.theme, self.cx, selected, cursor, tile)
     }
 
     /// The color of text and icons on a selected row or tile of this pane:

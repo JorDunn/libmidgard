@@ -213,6 +213,10 @@ Only true overlays cast shadows: popovers and menus (and tooltips), dialogs, the
 launcher, notification cards and windows. Plain cards, tiles, insets and controls
 never cast one. A theme may use outlines instead of shadows.
 
+A shadow cannot be seen on a dark ground. So on a dark ground, [menus and popovers](#popovers-1)
+and [dialogs](#dialogs) always have an edge, and a theme with no outline for their level does
+not remove it.
+
 ### 2. State rules
 
 | State | How it is drawn |
@@ -223,6 +227,7 @@ never cast one. A theme may use outlines instead of shadows.
 | On, live, primary action | `interaction.active` with `interaction.on_active`; hover and press use `active_hover` and `active_pressed` |
 | Selected | `interaction.selection` with `interaction.on_selection` |
 | Focused | A ring in `interaction.focus`, `stroke.ring` wide |
+| Selected and focused, a row or tile | The selected fill, with a [ring inside it](#focus) in `interaction.on_selection` |
 | Disabled | `text.disabled` on `fill.subtle`, or no fill where the element has none at rest |
 
 - `active` is never decoration. An element in `active` is on, is running, or is what
@@ -358,6 +363,17 @@ not show. The space between the ring and the target is `stroke.ring_offset`, or
 the ring's own are always reserved, so focus moves nothing. The maintainer approved the
 exception for the sidebar list on 2026-12-26 and the one for `focus_stop` on 2026-12-27.
 
+One exception changes the color. A list row, a grid tile, a launcher tile or a tree row that
+is **both selected and focused** has its ring in `interaction.on_selection`, the color of its
+text. The ring is `stroke.ring` wide and lies inside the item, `stroke.ring` in from its
+edge, so the selection shows on both sides of it. In both built-in themes `focus` and
+`selection` are the same color, so a ring in `focus` would not show there, and a ring
+outside would need space round every row. Nothing moves, and the ring lies over the content.
+`widget::disclosure_row` draws it itself. Put `widget::row_cursor_ring` round a list row and
+`widget::tile_cursor_ring` round a tile, because a button style has only one border. An item
+that has the focus and is not selected keeps its ring in `focus`, at its edge. The
+maintainer approved the exception on 2026-12-28.
+
 #### Touch
 
 `sizes.hit_target_bar` is the minimum target in the bar. `sizes.hit_target_touch` is the
@@ -464,7 +480,7 @@ numbers into an app. All values are logical pixels.
 | Window | `panel_side_min` | 180 | Narrowest docked side panel |
 | Window | `panel_bottom_default` | 220 | Default height of a docked bottom panel |
 | Window | `panel_bottom_min` | 120 | Shortest docked bottom panel |
-| Window | `ops_strip` | 56 | Footer strip |
+| Window | `ops_strip` | 56 | Footer strip, at least |
 | Window | `grid_tile` | 96 | File grid tile |
 | Window | `grid_tile_label` | 34 | Label band under a grid tile |
 | Window | `grid_tile_gap` | 12 | Between grid tiles |
@@ -836,6 +852,12 @@ with the style `text_input::rest`; its text is `Body`. A field on a scrim is
 `text_input::prompt`. `text_input::rejected` and `prompt_rejected` ring it in
 `status.danger`. The search field is `widget::search_field`. The caret takes the text color.
 
+A password is typed in `widget::password_field`, which shows each character as a dot and
+lets no text be copied or cut. A form field for an address, a path, a hex value or a D-Bus
+name is `widget::mono_field`: its text is `Code`. Both have the look and size of a form
+field, and a disabled form (`widget::password_field_disabled`,
+`widget::mono_field_disabled`).
+
 The clear button of the search field is a bare `Icon::X` at the end, shown only while there
 is text. It is a stop for the Tab key after the field, and its [ring](#focus) is inside the
 field, outside or inside the button as the theme says. Where the ring is outside, the button
@@ -858,9 +880,56 @@ takes no pointer, key or focus.
 A row is `radius.row`, transparent at rest, and `selection` with `on_selection` when
 selected, including its metadata (`button::list_row`). In a pane of a
 [split view](#split-view) without the keyboard focus it is softer. A grid tile is the same at
-`radius.tile` (`button::selection_tile`). In a menu, hover previews the selection
-(`button::menu_row`, `widget::menu_row`). Breadcrumbs are `widget::breadcrumb`. A list
+`radius.tile` (`button::selection_tile`). The keyboard cursor on a selected row or tile is a
+[ring inside it](#focus) (`widget::row_cursor_ring`, `widget::tile_cursor_ring`). In a menu, hover previews the selection
+(`button::menu_row`, `widget::menu_row`). Breadcrumbs are `widget::breadcrumb`; the scroll
+bar of a trail that does not fit is `gap_tight` under it, never over the names. A list
 with nothing to show uses `widget::empty_state` or `widget::empty_state_row`.
+
+A file browser shows where it is with a path bar (`widget::path_bar`): breadcrumbs from
+the root, or in their place a [text field](#text-fields) with the path, for typing one.
+The bar is as high in both, so nothing moves, and the trail starts in line with the edge
+of the field.
+
+The names in the trail and in the places sidebar are drawn by the same rule as in a
+[directory list or grid](#directory-list-and-grid): hidden direction characters show as
+`�`. The text of the field is the app's own, and is drawn as it is.
+
+#### Directory list and grid
+
+The entries of a directory in a file browser, as a list (`widget::directory_list`) or as
+tiles (`widget::directory_grid`). Both are built from the parts of
+[lists and grids](#lists-menus-and-grids), and show the same `widget::Directory`.
+
+| Part | Recipe |
+|---|---|
+| Row | A list row, `list_row` tall, with an `icon_row` icon and the name in `Body` type. Then the size and the date, in `Secondary` size and the mono family |
+| Column heads | A `list_row` band over the rows, with buttons in `Label` type (`button::bare`). The one that sorts has an `ArrowDownAZ` icon, or `ArrowUpAZ` when the order is descending. The size and its head are at the right of their column, three times `pill_gap` before the date, so that the two do not read as one value |
+| Tile | A grid tile, `grid_tile` wide and `grid_tile_label` taller than that, with `grid_tile_gap` between tiles and round them. An `icon_bare` icon over the name in `Secondary` type |
+| Picture | The [thumbnail](#thumbnail) of the entry in place of its icon, if the app has one. In a tile it is `gap_tight` in from each side, so that the ring and the selection show round it |
+| Link | A `Link` icon after the name, as large as its type |
+| Nothing to show | `widget::empty_state`: "Loading…", "This folder is empty", "No items to show" when all are hidden, or the app's error |
+
+The icon shows the kind of file by its shape, never by a color. Icons are `text.primary`,
+and `on_selection` on a selected row or tile.
+
+A name stays on one line and ends in `…` where it does not fit. No name changes the height
+of a row or a tile, and no hidden character can turn the letters of a name round: a
+character that sets the direction of text shows as `�`, as bytes that are not UTF-8 do.
+Visible letters of a script from right to left still run that way, as they should. A control
+character shows as a space.
+
+Dates are in UTC unless the app writes them itself (`DirectoryView::dates`), such as in the
+time zone of the user.
+
+The grid has as many columns as the width holds, and the scrollbar is beside the entries.
+
+The view is one stop for the Tab key. The [ring](#focus) is on the entry with the cursor,
+as on any row or tile, and only while the view has the focus. While there is no cursor, as in
+an empty folder, the ring is round the inside of the view.
+
+Rows and tiles are for a pointer and the keyboard. `list_row` is under the
+[touch minimum](#touch).
 
 #### Tree rows
 
@@ -882,7 +951,8 @@ keyboard focus, the chevron of a selected row is the undimmed `text.primary` ins
 Pressing the chevron folds or opens the row and does not select it. Its press area is the
 full row height, from the left padding to the content: 30 wide, under the
 [touch minimum](#touch). Under the pointer it takes a fill at `radius.control`: a square
-`gap_tight` wider than the glyph on every side, clear of the ring and the row's corners.
+`gap_tight` wider than the glyph on every side, clear of the ring and the row's corners. Only
+in the lowest row, 30 high, does the ring inside a selected row cross it, by 1 px.
 The fill is `fill.default` on hover and `fill.strong` when pressed. On a selected row it
 is `on_selection` at 0.12 and 0.22, and in an unfocused pane `text.primary` at the same
 two steps.
@@ -917,6 +987,10 @@ in view.
 
 The entries are for a pointer and the keyboard: `list_row` is under the
 [touch minimum](#touch).
+
+The places sidebar of a file browser (`widget::places_sidebar`) is this list: Home, the
+user's directories and bookmarks, then the app's own rows, such as Trash. The selected
+entry is where the user is.
 
 #### Settings row
 
@@ -961,7 +1035,8 @@ The [ring](#focus) is outside the target in every theme, so it also shows on an 
 button.
 
 A page of settings scrolls inside `widget::keep_focus_in_view`, which brings the row of
-the focused control into view.
+the focused control into view. A message that appears under a control, such as a failed
+save, is brought into view with `widget::show_in_view`.
 
 #### Tab bar
 
@@ -1036,7 +1111,8 @@ shows which file the keyboard acts on. The grid of an
 [embedded terminal](#embedded-terminal) is the exception: it has colors of its own. Style
 the rows with the pane's own theme
 (`PaneTheme::list_row`, `disclosure_row`, `selection_tile` and `selected_text`). The keyboard cursor, which
-is the [ring](#focus) on one row, shows in the focused pane only.
+is the [ring](#focus) on one row, shows in the focused pane only. On a selected row or tile
+it comes from `PaneTheme::row_cursor_ring` and `tile_cursor_ring`.
 
 A window needs a minimum width that holds its panes and their dividers. iced does not
 hold `pane_min_width` in a narrower one: the first pane shrinks, and the others keep
@@ -1238,8 +1314,23 @@ The icons are `icon_menu` and the words `Secondary` type, both in `text.secondar
 of the [zoom steps](#zoom-steps) has the icon only; the two differ in shape. Nothing moves
 while the image loads.
 
-A tile in a file grid takes the `grid_tile` of its zoom step. A large preview has no size
-token yet.
+A tile in a file grid takes the `grid_tile` of its zoom step. In a
+[directory grid](#directory-list-and-grid) the box is inset from that.
+
+A large preview is an image that is the main thing on a page, such as the chosen wallpaper on
+a settings page. It has no size token of its own. It is as wide as the narrowest pane,
+`pane_min_width`, less the space around a control, so that it fits, and its shape is 16:9.
+The space around a control is, on each side:
+
+- the frame of a thumbnail that can be pressed, `gap_tight`;
+- the space between a control and its [focus ring](#focus): `stroke.ring_offset`, or
+  `stroke.ring` where the offset is not above zero;
+- the ring itself, `stroke.ring`.
+
+The width is `pane_min_width` less twice the sum of the three, and the height is the width
+times 9 / 16. In both built-in themes that is 224 by 126. A preview that cannot be pressed
+has the same size. The strokes come from `theme.geometry`, so a theme with a wider ring has
+a smaller preview: compute the size from the tokens, and do not copy the numbers into an app.
 
 A thumbnail that can be pressed is a stop for the Tab key in every state, and Enter or Space
 presses it. It has a frame of `gap_tight` round the box: `fill.subtle` on hover and
@@ -1316,13 +1407,30 @@ closed, the arrow keys do nothing to the value.
 
 `container::popover`: opaque `surface.raised`, `radius.popover`, the `popover`
 elevation, `popover_padding`. It sits `popover_top` from the screen top and
-`shell_edge_gap` from the near side. The [popover rules](#popovers) apply.
+`shell_edge_gap` from the near side. The [popover rules](#popovers) apply. It is also the
+surface of a context menu, `menu_width` wide.
+
+On a dark ground it has an [edge](#edge-on-a-dark-ground).
 
 #### Dialogs
 
 A `Modal` scrim, then `dialog::surface` at `dialog_width` in the centre: `surface.raised`,
 `radius.card`, the `overlay` elevation. The title uses `TypeRole::DialogTitle`. Actions
-sit in a footer: `button::rest` to dismiss, `button::active` to confirm.
+sit in a footer: `button::rest` to dismiss, `button::active` to confirm. On a dark ground
+it has an [edge](#edge-on-a-dark-ground).
+
+#### Edge on a dark ground
+
+A ground is dark when its `text.primary` is lighter than its `surface.base`. It is the
+ground that counts, not the mode: the Classic shell is a dark ground in both modes, and
+the Classic window is one in dark mode only.
+
+On a dark ground a menu, a popover and a dialog have an edge. Where the theme's elevation
+level has an outline, as in Index, that outline is the edge. Where it has none, as in
+Classic, the edge is `rule.hairline` laid over `surface.raised`, `stroke.hairline` wide. On
+a light ground the theme's outline and shadow stand as they are. Tooltips and
+notification cards get no added edge. The menu of a [pick list](#pick-lists) and of a
+combo box has a `rule.hairline` outline on every ground. An app sets nothing.
 
 #### Notification card
 
@@ -1330,7 +1438,10 @@ sit in a footer: `button::rest` to dismiss, `button::active` to confirm.
 `radius.card`, the `overlay` elevation. It holds an `icon_tile` square
 (`notification::icon_tile`: `fill.subtle`, `radius.tile`), a title in `BodyStrong` with
 the app name right-aligned in `text.tertiary`, body text, optional buttons at rest, and
-a life rule across the bottom (`notification::life_rule`, in `active`). An urgent card
+a life rule along the bottom (`widget::life_rule`, in `active` on a `fill.subtle`
+track). The rule and its track are inset from each side by `radius.card`, so they stay on
+the straight part of the edge and never show outside a rounded corner; on a square card
+they run from edge to edge. An urgent card
 is `notification_card_urgent`: a ring in `interaction.active` at `stroke.ring` and no
 life rule. The ring says "live"; the wording says how serious it is.
 
@@ -1356,7 +1467,7 @@ holds the title and the do-not-disturb toggle in a `widget::bar_row_container`.
 | Divider | `rule.hairline` | `widget::hairline`, `widget::separator` |
 | Section label | `Label` role in `text.tertiary` | `widget::section_label` |
 | Window section heading | `Section` role, with the theme's section mark | `widget::section_heading` |
-| Status band, footer strip | `ops_strip` tall | `widget::status_bar`, `widget::footer_strip` |
+| Status band, footer strip | `ops_strip` tall; a footer strip grows with taller content | `widget::status_bar`, `widget::footer_strip` |
 
 #### Icons
 
@@ -2002,3 +2113,5 @@ black draws only its dividers.
 | 2026-12-26 | The [sidebar list](#sidebar-list) draws its focus ring outside the entry in every theme, Classic included, where a negative `stroke.ring_offset` otherwise draws it inside. `focus` and `selection` are the same color there, so a ring inside the selected entry would not show. The maintainer approved the exception, for this component only |
 | 2026-12-26 | The greeter's power icons sit on a [top scrim](#scrims-over-the-wallpaper), at the existing `Boot` alpha, so they clear 3:1 on any wallpaper. The lock scrims and the icon colors do not change. Set from measured contrast |
 | 2026-12-27 | `widget::focus_stop`, and the components built on it, draw the [focus ring](#focus) outside the control in every theme, with a gap: the second exception to the rule for a negative `stroke.ring_offset`, after the sidebar list. In Classic, a ring inside a filled button or a selected row would not show. No color changes. The maintainer approved the exception |
+| 2026-12-28 | A row or tile that is selected and has the focus draws its [ring](#focus) inside itself, in `interaction.on_selection`: an exception to the rule that the ring is in `interaction.focus`, for such an item only. In both built-in themes `focus` and `selection` are the same color, so the ring did not show. No color and no layout changes. The maintainer approved the exception |
+| 2026-12-29 | A large image preview has no size token. It is as wide as the narrowest pane (`pane_min_width`) less the space around a control, in the shape 16:9: [thumbnail](#thumbnail) |

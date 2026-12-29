@@ -52,6 +52,7 @@ pub fn window(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
     let text = g.text.primary.into_iced();
     let radius = t.geometry.radius.window;
     let border = super::elevation_outline(t, g.elevation.window, radius);
+    let border = super::border_over(border, background);
     let shadow = super::elevation_shadow(g.elevation.window);
     move |_| Style {
         border,
@@ -108,11 +109,14 @@ pub fn card(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
     let background = g.surface.raised.into_iced();
     let text = g.text.primary.into_iced();
     let radius = t.geometry.radius.card;
-    let outline = Border {
-        color: g.rule.hairline.into_iced(),
-        width: t.geometry.stroke.hairline,
-        radius: radius.into(),
-    };
+    let outline = super::border_over(
+        Border {
+            color: g.rule.hairline.into_iced(),
+            width: t.geometry.stroke.hairline,
+            radius: radius.into(),
+        },
+        background,
+    );
     move |_| Style {
         border: outline,
         ..filled(background, text, radius)
@@ -143,14 +147,17 @@ pub fn bar_pill(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone
     move |_| filled(background, text, radius)
 }
 
-/// A popover: `surface.raised` at `radius.popover` with `text.primary`,
-/// outlined and shadowed by the ground's `popover` elevation level.
+/// A popover or a menu: `surface.raised` at `radius.popover` with
+/// `text.primary`, outlined and shadowed by the ground's `popover` elevation
+/// level. On a dark ground, a level with no outline gets an edge in
+/// `rule.hairline` at `stroke.hairline`, laid over the surface.
 pub fn popover(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
     let g = t.ground(cx);
     let background = g.surface.raised.into_iced();
     let text = g.text.primary.into_iced();
     let radius = t.geometry.radius.popover;
-    let border = super::elevation_outline(t, g.elevation.popover, radius);
+    let border = super::overlay_edge(t, g, g.elevation.popover, radius);
+    let border = super::border_over(border, background);
     let shadow = super::elevation_shadow(g.elevation.popover);
     move |_| Style {
         border,
@@ -230,11 +237,14 @@ pub fn banner(
     let g = t.ground(cx);
     let background = g.surface.raised.into_iced();
     let text = g.text.primary.into_iced();
-    let border = Border {
-        color: status.color(t, cx).into_iced(),
-        width: t.geometry.stroke.hairline,
-        radius: t.geometry.radius.inset.into(),
-    };
+    let border = super::border_over(
+        Border {
+            color: status.color(t, cx).into_iced(),
+            width: t.geometry.stroke.hairline,
+            radius: t.geometry.radius.inset.into(),
+        },
+        background,
+    );
     move |_| Style {
         text_color: Some(text),
         background: Some(Background::Color(background)),
@@ -262,7 +272,7 @@ pub fn card_urgent(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Cl
     let background = g.surface.raised.into_iced();
     let text = g.text.primary.into_iced();
     let radius = t.geometry.radius.card;
-    let ring = super::accent_ring(t, cx, radius);
+    let ring = super::border_over(super::accent_ring(t, cx, radius), background);
     move |_| Style {
         border: ring,
         ..filled(background, text, radius)
@@ -279,14 +289,19 @@ pub fn keycap(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
     let radius = t.geometry.radius.tile;
     let border_width = t.geometry.stroke.hairline;
     let (background, outline, text) = (g.fill.subtle, g.fill.default, g.text.secondary);
-    move |_| Style {
-        text_color: Some(text.into_iced()),
-        background: Some(Background::Color(background.into_iced())),
-        border: Border {
+    let background = background.into_iced();
+    let border = super::border_over(
+        Border {
             color: outline.into_iced(),
             width: border_width,
             radius: radius.into(),
         },
+        background,
+    );
+    move |_| Style {
+        text_color: Some(text.into_iced()),
+        background: Some(Background::Color(background)),
+        border,
         ..Style::default()
     }
 }
@@ -570,6 +585,7 @@ pub fn tooltip(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone 
     let text = g.text.primary.into_iced();
     let radius = t.geometry.radius.tile;
     let border = super::elevation_outline(t, g.elevation.popover, radius);
+    let border = super::border_over(border, background);
     let shadow = super::elevation_shadow(g.elevation.popover);
     move |_| Style {
         border,
@@ -706,7 +722,9 @@ pub fn notification_card(
     let background = g.surface.raised.with_opacity(alpha);
     let text = g.text.primary.with_opacity(alpha);
     let radius = t.geometry.radius.card;
-    let mut border = super::elevation_outline(t, g.elevation.overlay, radius);
+    // The tint is made from the colors before the fade, then faded as one.
+    let border = super::elevation_outline(t, g.elevation.overlay, radius);
+    let mut border = super::border_over(border, g.surface.raised.into_iced());
     border.color.a *= alpha;
     let mut shadow = super::elevation_shadow(g.elevation.overlay);
     shadow.color.a *= alpha;
@@ -736,11 +754,11 @@ pub fn notification_card_urgent(
     let radius = t.geometry.radius.card;
     let mut shadow = super::elevation_shadow(g.elevation.overlay);
     shadow.color.a *= alpha;
-    let ring = Border {
-        color: g.interaction.active.with_opacity(alpha),
-        width: t.geometry.stroke.ring,
-        radius: radius.into(),
-    };
+    let mut ring = super::border_over(
+        super::accent_ring(t, cx, radius),
+        g.surface.raised.into_iced(),
+    );
+    ring.color.a *= alpha;
     move |_| Style {
         border: ring,
         shadow,
@@ -823,7 +841,10 @@ mod tests {
             let s = card(t, cx)(&TH);
             assert_eq!(s.background, flat(g.surface.raised));
             assert_eq!(s.text_color, Some(g.text.primary.into_iced()));
-            assert_eq!(s.border.color, g.rule.hairline.into_iced());
+            assert_eq!(
+                s.border.color,
+                crate::style::line_over(g.rule.hairline.into_iced(), g.surface.raised.into_iced())
+            );
             assert_eq!(s.border.width, t.geometry.stroke.hairline);
             assert_eq!(s.border.radius, t.geometry.radius.card.into());
             assert_eq!(s.shadow, iced::Shadow::default());
@@ -856,16 +877,27 @@ mod tests {
     fn popover_and_tooltip_are_raised_with_the_popover_elevation() {
         each(|t, cx, g| {
             let r = &t.geometry.radius;
-            for (s, radius) in [
-                (popover(t, cx)(&TH), r.popover),
-                (tooltip(t, cx)(&TH), r.tile),
+            let level = g.elevation.popover;
+            let (outline, shadow) = elevation(t, level, r.popover);
+            // A popover on a dark ground has an edge where the theme has no
+            // outline; a tooltip has none.
+            let dark = g.surface.base.relative_luminance() < 0.5;
+            let edge = if dark && level.outline.a == 0 {
+                Border {
+                    color: g.rule.hairline.over(g.surface.raised).into_iced(),
+                    width: t.geometry.stroke.hairline,
+                    ..outline
+                }
+            } else {
+                outline
+            };
+            for (s, border) in [
+                (popover(t, cx)(&TH), edge),
+                (tooltip(t, cx)(&TH), elevation(t, level, r.tile).0),
             ] {
                 assert_eq!(s.background, flat(g.surface.raised));
                 assert_eq!(s.text_color, Some(g.text.primary.into_iced()));
-                assert_eq!(
-                    (s.border, s.shadow),
-                    elevation(t, g.elevation.popover, radius)
-                );
+                assert_eq!((s.border, s.shadow), (border, shadow));
             }
         });
     }
@@ -906,7 +938,10 @@ mod tests {
             let s = keycap(t, cx)(&TH);
             assert_eq!(s.background, flat(g.fill.subtle));
             assert_eq!(s.text_color, Some(g.text.secondary.into_iced()));
-            assert_eq!(s.border.color, g.fill.default.into_iced());
+            assert_eq!(
+                s.border.color,
+                crate::style::line_over(g.fill.default.into_iced(), g.fill.subtle.into_iced())
+            );
             assert_eq!(s.border.width, t.geometry.stroke.hairline);
             assert_eq!(s.border.radius, t.geometry.radius.tile.into());
         });

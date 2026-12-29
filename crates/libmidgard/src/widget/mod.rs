@@ -39,16 +39,26 @@
 //! in the [`text`] submodule.
 
 mod agent;
+mod at_least;
 mod banner;
 mod clearable;
 mod color_picker;
+mod cursor_ring;
+mod directory;
+mod directory_view;
 mod disclosure_row;
 mod focus;
 mod font_picker;
+#[cfg(test)]
+mod footer_tests;
 mod panel;
+mod path_bar;
 mod pick_list;
 mod picker;
+mod places;
+mod places_sidebar;
 mod settings_row;
+mod shown_name;
 mod sidebar_list;
 mod split_view;
 mod still;
@@ -63,23 +73,37 @@ pub use crate::style::container::BannerStatus;
 pub use agent::{agent_badge, agent_tile};
 pub use banner::{banner, Banner};
 pub use color_picker::color_picker;
+pub use cursor_ring::{row_cursor_ring, tile_cursor_ring};
+pub use directory::{
+    Directory, DirectoryAction, DirectoryEntry, DirectoryEvent, EntryKind, SelectionMode, Sort,
+    SortKey,
+};
+pub use directory_view::{directory_grid, directory_list, DirectoryView};
 pub(crate) use disclosure_row::build as disclosure_row_with;
 pub use disclosure_row::{disclosure_row, Disclosure, DisclosureRow};
 pub(crate) use focus::button_stop;
-pub use focus::{focus_stop, keep_focus_in_view, stop_room};
+pub use focus::{focus_stop, keep_focus_in_view, show_in_view, stop_room};
 pub use font_picker::font_picker;
 pub use panel::{panel, Dock, PanelSpec};
+pub use path_bar::path_bar;
 pub use pick_list::pick_list;
+pub use places::{places, read_places, Place, PlaceKind};
+pub use places_sidebar::{places_sidebar, PlacesRow};
 pub use settings_row::{
     settings_group, settings_group_with, settings_row, SettingsGroup, SettingsRow,
 };
 pub use sidebar_list::{sidebar_list, SidebarEntry};
 pub use split_view::split_view;
 pub use tab_bar::{tab_bar, TabSpec};
-pub use text_field::{text_field, text_field_disabled};
+pub use text_field::{
+    mono_field, mono_field_disabled, password_field, password_field_disabled, text_field,
+    text_field_disabled,
+};
 pub use thumbnail::{thumbnail, Thumbnail, ThumbnailError, ThumbnailImage};
 
 use std::borrow::Cow;
+
+use at_least::AtLeast;
 
 use iced::widget::scrollable::{Anchor, Direction, Scrollbar};
 use iced::widget::text as text_widget;
@@ -204,6 +228,43 @@ pub fn capacity_meter<'a>(t: &Theme, cx: Chrome, used_fraction: f32) -> Progress
         .style(style::progress::meter(t, cx))
 }
 
+/// A notification card's bottom-edge life rule: an iced `progress_bar` at
+/// `value` (`0.0..=1.0`, from [`crate::motion::life_fraction`]), styled by
+/// [`style::notification::life_rule`] at `sizes.life_rule`.
+///
+/// The rule runs along the straight part of the card's bottom edge: it is
+/// inset from each side by `radius.card`, so that neither the bar nor its
+/// track shows outside a rounded corner. A square card has no inset. iced
+/// clips only to rectangles, so clipping the card does not do this.
+///
+/// Make it the last child of a
+/// [`style::container::notification_card`] that has no padding. As there,
+/// the urgent card gets no rule.
+///
+/// ```no_run
+/// use midgard::{motion, style, widget, Chrome, Theme};
+/// use std::time::Duration;
+///
+/// let t = Theme::default();
+/// let life = motion::life_fraction(&t, Duration::from_millis(400));
+/// let _card: iced::Element<'_, ()> = iced::widget::container(iced::widget::column![
+///     "Screenshot saved",
+///     widget::life_rule(&t, Chrome::Shell, life, 1.0),
+/// ])
+/// .style(style::container::notification_card(&t, Chrome::Shell, 1.0))
+/// .width(t.sizes.notification_card_width)
+/// .into();
+/// ```
+pub fn life_rule<'a, M: 'a>(t: &Theme, cx: Chrome, value: f32, alpha: f32) -> Element<'a, M> {
+    let rule = iced::widget::progress_bar(0.0..=1.0, value)
+        .length(Fill)
+        .girth(t.sizes.life_rule)
+        .style(style::notification::life_rule(t, cx, alpha));
+    container(rule)
+        .padding([0.0, t.geometry.radius.card])
+        .into()
+}
+
 // ---------------------------------------------------------------------------
 // Centering & envelopes
 // ---------------------------------------------------------------------------
@@ -277,9 +338,25 @@ pub fn quiet_row<'a, M: 'a>(t: &Theme, cx: Chrome, label: &'a str) -> Element<'a
 /// regular text in the `tertiary` role, centered both ways in all the
 /// space the parent gives it.
 ///
+/// `message` is a `&str`, a `String` or a `Cow<str>`, so an app can build it
+/// when it draws:
+///
+/// ```no_run
+/// use midgard::{widget, Chrome, Theme};
+///
+/// let t = Theme::default();
+/// let search = "tax";
+/// let _none: iced::Element<'_, ()> =
+///     widget::empty_state(&t, Chrome::Window, format!("Nothing matches {search}"));
+/// ```
+///
 /// Promoted from saola-files, where `dirview::list`, `dirview::grid`, and
 /// `trashview` carried three byte-identical copies.
-pub fn empty_state<'a, M: 'a>(t: &Theme, cx: Chrome, message: &'a str) -> Element<'a, M> {
+pub fn empty_state<'a, M: 'a>(
+    t: &Theme,
+    cx: Chrome,
+    message: impl IntoFragment<'a>,
+) -> Element<'a, M> {
     container(
         text_widget(message)
             .size(t.typography.role(TypeRole::Secondary).size)
@@ -410,11 +487,15 @@ pub fn focus_frame<'a, M: 'a>(
 }
 
 /// The footer band a window docks its transient chrome into (a progress
-/// strip, an undo toast): a [`style::container::card`] at fixed
-/// `sizes.ops_strip` height, full width, `popover_padding / 2` horizontal
-/// padding, content vertically centered (the strip has no vertical padding,
-/// so without the centering its contents render flush against the card's
-/// top edge).
+/// strip, an undo toast): a [`style::container::card`] at least
+/// `sizes.ops_strip` tall, full width, `popover_padding / 2` horizontal
+/// padding, content vertically centered.
+///
+/// **Height.** Content up to `ops_strip` tall leaves the strip at that height,
+/// with no vertical padding. Taller content, such as three lines of text, makes
+/// the strip taller, with the vertical padding of `PADDINGS.strip` round it.
+/// Content that fills the height (`height(Fill)`, or a row that holds such a
+/// widget) gets `ops_strip`, and does not make the strip taller.
 ///
 /// Promoted from saola-files, where `dialogs::progress` and
 /// `dialogs::undo_toast` built identical strips and documented that the two
@@ -433,12 +514,15 @@ pub fn footer_strip<'a, M: 'a>(
     cx: Chrome,
     content: impl Into<Element<'a, M>>,
 ) -> Element<'a, M> {
+    let content = Element::new(AtLeast {
+        content: content.into(),
+        height: t.sizes.ops_strip,
+        gap: PADDINGS.strip[0],
+    });
     container(content)
         .style(style::container::card(t, cx))
         .width(Fill)
-        .height(t.sizes.ops_strip)
         .padding([0.0, t.sizes.popover_padding / 2.0])
-        .align_y(Center)
         .into()
 }
 
@@ -790,11 +874,14 @@ pub fn hover_pill<'a, M: Clone + 'a>(
 /// Emphasis::Rest)` for an ordinary item, `Emphasis::Disabled` for a dead
 /// one, matching what the label will do at rest. (Promoted from saola-files
 /// `menus.rs`, two near-identical clones; saola-panel's tray rows.)
+///
+/// `label` is a `&str`, a `String` or a `Cow<str>`, so an app can build it
+/// when it draws.
 pub fn menu_row<'a, M: Clone + 'a>(
     t: &Theme,
     cx: Chrome,
     kind: Option<Icon>,
-    label: &'a str,
+    label: impl IntoFragment<'a>,
     tint: iced::Color,
     on_press: Option<M>,
 ) -> Element<'a, M> {
@@ -848,6 +935,9 @@ pub fn menu_row<'a, M: Clone + 'a>(
 /// label type per call: `L` is monomorphic, so a trail mixing `&str` and
 /// `String` converts everything to one of them first.
 ///
+/// Labels are drawn as they are. For the names of a path, which can hold
+/// characters that turn their letters round, use [`path_bar`].
+///
 /// ## The width budget
 ///
 /// A path is unbounded but the toolbar it sits in is not, so the trail is a
@@ -867,10 +957,10 @@ pub fn menu_row<'a, M: Clone + 'a>(
 ///   `Shrink` a deep path grows until it paints over the controls beside it.
 ///
 /// The scrollbar is a `Scrollbar` slimmed to `sizes.progress_girth` (the
-/// crate's thin-rail thickness, shared with [`style::progress`]), left
-/// floating rather than embedded — iced only reserves layout space for a
-/// scrollbar given an explicit `spacing`, so a one-line trail keeps its own
-/// height, and the rail is painted only while the content actually overflows.
+/// crate's thin-rail thickness, shared with [`style::progress`]). It is under
+/// the crumbs, never over them: while the trail overflows, it is
+/// `sizes.gap_tight` and the rail taller, so do not give it a fixed height of
+/// one line. A trail that fits is as high as its crumbs, with no rail.
 ///
 /// ```no_run
 /// use midgard::{widget, Chrome, Theme};
@@ -926,7 +1016,9 @@ where
     }
     let rail = Scrollbar::new()
         .width(t.sizes.progress_girth)
-        .scroller_width(t.sizes.progress_girth);
+        .scroller_width(t.sizes.progress_girth)
+        // Embeds the rail: iced then keeps room for it under the trail.
+        .spacing(t.sizes.gap_tight);
     scrollable(trail)
         .direction(Direction::Horizontal(rail))
         .anchor_x(Anchor::End)
@@ -1767,6 +1859,28 @@ mod tests {
         let _: iced::widget::Text<'_> = text::error(&t, s, "wrong password");
     }
 
+    /// The forms of label that a caller may pass.
+    #[test]
+    fn menu_row_and_empty_state_take_borrowed_and_owned_labels() {
+        let t = Theme::default();
+        let cx = Chrome::Window;
+        let tint = role(&t, cx, Emphasis::Rest);
+        let string = String::from("Open");
+        let cow: Cow<'_, str> = Cow::Borrowed("Open");
+
+        let _: Element<'_, ()> = menu_row(&t, cx, None, "Open", tint, None);
+        let _: Element<'_, ()> = menu_row(&t, cx, None, &string, tint, None);
+        let _: Element<'_, ()> = menu_row(&t, cx, None, &cow, tint, None);
+        let _: Element<'static, ()> = menu_row(&t, cx, None, string.clone(), tint, None);
+        let _: Element<'_, ()> = menu_row(&t, cx, None, cow.clone(), tint, None);
+        let _: Element<'_, ()> = empty_state(&t, cx, "Empty");
+        let _: Element<'_, ()> = empty_state(&t, cx, &string);
+        let _: Element<'_, ()> = empty_state(&t, cx, &cow);
+        let _: Element<'static, ()> = empty_state(&t, cx, string.clone());
+        let _: Element<'_, ()> = empty_state::<()>(&t, cx, cow);
+        let _: fn(&Theme, Chrome, &'static str) -> Element<'static, ()> = empty_state;
+    }
+
     /// A breadcrumb crumb with `on_press: None` is the current-folder crumb
     /// — [`breadcrumb`]'s documented convention, mirroring [`menu_row`]'s
     /// "enabled derived from `on_press.is_some()`". This only asserts the
@@ -2579,6 +2693,93 @@ mod tests {
                 let below = end * WALLPAPER.width as usize * 4;
                 assert!(with[below..] == without[below..], "{kind:?}");
             }
+        }
+    }
+
+    /// The pixels of a notification card with `last` as its bottom child.
+    fn card_pixels(t: &Theme, cx: Chrome, last: Element<'static, ()>) -> Vec<u8> {
+        use iced::advanced::{renderer, Layout, Renderer as _};
+        use iced::{mouse, Rectangle, Size};
+
+        let body = iced::widget::Space::new().width(Fill).height(80);
+        let card = container(iced::widget::column![body, last])
+            .style(style::container::notification_card(t, cx, 1.0))
+            .width(CARD.0);
+        let room = Size::new(CARD.0 as f32, CARD.1 as f32);
+        let mut app = testing::App::new(room, card);
+        app.renderer.reset(Rectangle::with_size(room));
+        app.element.as_widget().draw(
+            &app.tree,
+            &mut app.renderer,
+            &iced::Theme::Dark,
+            &renderer::Style {
+                text_color: iced::Color::WHITE,
+            },
+            Layout::new(&app.node),
+            mouse::Cursor::Unavailable,
+            &Rectangle::with_size(room),
+        );
+        iced::advanced::renderer::Headless::screenshot(
+            &mut app.renderer,
+            Size::new(CARD.0, CARD.1),
+            1.0,
+            iced::Color::BLACK,
+        )
+    }
+
+    /// Width and height of the card in [`card_pixels`]: an 80 px body over
+    /// the 3 px rule.
+    const CARD: (u32, u32) = (300, 83);
+
+    /// The pixels the life rule changes on the card, as `(x, y)`.
+    fn rule_pixels(t: &Theme, cx: Chrome, value: f32) -> Vec<(u32, u32)> {
+        let space = iced::widget::Space::new()
+            .width(Fill)
+            .height(t.sizes.life_rule);
+        let bare = card_pixels(t, cx, space.into());
+        let ruled = card_pixels(t, cx, life_rule(t, cx, value, 1.0));
+        bare.chunks(4)
+            .zip(ruled.chunks(4))
+            .enumerate()
+            .filter(|(_, (a, b))| a != b)
+            .map(|(i, _)| (i as u32 % CARD.0, i as u32 / CARD.0))
+            .collect()
+    }
+
+    #[test]
+    fn life_rule_stays_inside_a_rounded_cards_corners() {
+        for mode in [Mode::Light, Mode::Dark] {
+            let t = Theme::classic(mode);
+            let r = t.geometry.radius.card;
+            assert!(r > 0.0);
+            for value in [1.0, 0.98, 0.5, 0.02, 0.0] {
+                let drawn = rule_pixels(&t, Chrome::Shell, value);
+                assert!(!drawn.is_empty(), "{value}: no rule drawn");
+                for (x, y) in drawn {
+                    let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                    // Distance past the corner circle's centre, towards the corner.
+                    let dx = (r - px).max(px - (CARD.0 as f32 - r)).max(0.0);
+                    let dy = (py - (CARD.1 as f32 - r)).max(0.0);
+                    assert!(
+                        dx.hypot(dy) <= r,
+                        "{mode:?} at {value}: ({x}, {y}) is outside the card"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn life_rule_spans_a_square_card_edge_to_edge() {
+        let t = Theme::index(Mode::Light);
+        assert_eq!(t.geometry.radius.card, 0.0);
+        let drawn = rule_pixels(&t, Chrome::Shell, 0.5);
+        for y in CARD.1 - 3..CARD.1 {
+            assert!(drawn.contains(&(0, y)), "no rule at the left edge, row {y}");
+            assert!(
+                drawn.contains(&(CARD.0 - 1, y)),
+                "no track at the right edge, row {y}"
+            );
         }
     }
 }

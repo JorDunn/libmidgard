@@ -1,10 +1,11 @@
 //! Saving the user's own theme files, in `<config>/themes`.
 
 use std::fs;
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use midgard_theme::open_without_waiting;
 use midgard_theme::paths::RESERVED_IDS;
 use midgard_theme::schema::{is_theme_id, SCHEMA};
 use midgard_theme::{
@@ -13,7 +14,7 @@ use midgard_theme::{
 use serde::Serialize;
 
 use super::replace::{check_unchanged, resolve_outside, Place};
-use super::Change;
+use super::{to_toml, Change, Op};
 use crate::config::tables;
 use crate::{Config, ConfigError};
 
@@ -127,18 +128,22 @@ impl Config {
 }
 
 impl ThemeEdit<'_> {
-    /// Give `key` this value, whether it is in the file or not.
+    /// Give `key` this value, whether it is in the file or not. A table that
+    /// is written under a header or as dotted keys is changed as
+    /// [`Edit::set`](crate::Edit::set) does it.
     ///
     /// A color is a [`Color`](midgard_theme::Color), or a string as in a theme
     /// file, such as `"@black/0.5"`. A struct or a map is written as an inline
     /// table. [`ThemeEdit`] says which keys there are.
     pub fn set(mut self, key: &str, value: impl Serialize) -> Self {
-        self.changes.push(Change::set(key, value));
+        let op = Op::Set(to_toml(value));
+        self.changes.push(Change::new(key, op));
         self
     }
 
     /// Take `key` out of the file, so that the value of the base theme applies
-    /// again.
+    /// again. A table goes with everything in it, as
+    /// [`Edit::remove`](crate::Edit::remove) does it.
     ///
     /// A key that is not in the file is no error if a theme could have it. If
     /// not, it is a typing mistake and an error, as in [`set`](ThemeEdit::set).
@@ -148,7 +153,7 @@ impl ThemeEdit<'_> {
     ///
     /// The comments around it stay, and so does its table, even when empty.
     pub fn remove(mut self, key: &str) -> Self {
-        self.changes.push(Change::remove(key));
+        self.changes.push(Change::new(key, Op::Remove));
         self
     }
 
@@ -278,7 +283,9 @@ impl ThemeEdit<'_> {
         if RESERVED_IDS.contains(&self.id.as_str()) {
             return Err(missing());
         }
-        let bytes = fs::read(target).map_err(|e| {
+        let mut bytes = Vec::new();
+        let read = open_without_waiting(target).and_then(|mut file| file.read_to_end(&mut bytes));
+        read.map_err(|e| {
             if is_missing(&e) {
                 return missing();
             }
@@ -297,7 +304,7 @@ impl ThemeEdit<'_> {
             let refuse = |message| (change.key.clone(), message);
             let new = change.apply(&text, None).map_err(refuse)?;
             // A key that this version does not know can still be cleaned up.
-            if change.value.is_some() || new == text {
+            if matches!(change.op, Op::Set(_)) || new == text {
                 if let Some(path) = unknown_key(change) {
                     return Err(refuse(format!("a theme has no key `{path}`")));
                 }
@@ -471,8 +478,8 @@ fn wrong_type(error: &toml::de::Error) -> Option<String> {
 /// The first name in `change` that no theme file has. The loader only warns
 /// about those, for the sake of newer files.
 fn unknown_key(change: &Change) -> Option<String> {
-    let value = match &change.value {
-        Some(Ok(value)) => value,
+    let value = match &change.op {
+        Op::Set(Ok(value)) => value,
         _ => "0",
     };
     let text = format!("schema = {SCHEMA}\nid = \"x\"\n{} = {value}\n", change.key);

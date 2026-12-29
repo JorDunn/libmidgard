@@ -45,12 +45,6 @@ pub(super) trait Choice: 'static {
         focus: Option<usize>,
     ) -> Option<Answer<Self::Value>>;
 
-    /// Whether a key that types a character, without Ctrl, Alt or Super, goes
-    /// no further. For a popover with no part to type in.
-    fn holds_characters(&self) -> bool {
-        false
-    }
-
     /// The height of the popover when it shows all that it can. The side of the
     /// button is chosen for this height, so that a popover that gets lower
     /// while the user works stays where it is. Zero for one that does not.
@@ -91,6 +85,10 @@ impl<V> Answer<V> {
 
 /// The button, and the popover that it opens. This function
 /// sets the `on_press` of `button`; Enter and Space press it too.
+///
+/// **Typing.** In the open popover, a key that types a character without Ctrl,
+/// Alt or Super, Space included, does not reach the page. Space with no
+/// modifier still presses the button while that has the focus.
 ///
 /// **Closing.** Apart from the answers of the [`Choice`], a press outside, a
 /// press on the button, and the Tab key past either end of the popover close
@@ -492,6 +490,31 @@ impl<C: Choice, M> Widget<M, iced::Theme, iced::Renderer> for Picker<'_, C, M> {
     }
 }
 
+/// Whether `event` is a key that types a character, without Ctrl, Alt or
+/// Super.
+fn types_a_character(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key: Key::Character(_) | Key::Named(Named::Space),
+            modifiers,
+            ..
+        }) if modifiers.difference(keyboard::Modifiers::SHIFT).is_empty()
+    )
+}
+
+/// Whether `event` is Space with no modifier, which presses a focused button.
+fn is_plain_space(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key: Key::Named(Named::Space),
+            modifiers,
+            ..
+        }) if modifiers.is_empty()
+    )
+}
+
 /// The open picker.
 struct Popover<'a, 'b, C: Choice, M> {
     content: &'b mut Option<Element<'static, C::Act>>,
@@ -636,17 +659,6 @@ impl<C: Choice, M> overlay::Overlay<M, iced::Theme, iced::Renderer> for Popover<
                     return;
                 }
             }
-            // Or the app would take it for a shortcut of its own.
-            Event::Keyboard(keyboard::Event::KeyPressed {
-                key: Key::Character(_),
-                modifiers,
-                ..
-            }) if self.state.choice.holds_characters()
-                && modifiers.difference(keyboard::Modifiers::SHIFT).is_empty() =>
-            {
-                shell.capture_event();
-                return;
-            }
             // The app's. iced's text field would let go of the focus.
             Event::Keyboard(keyboard::Event::KeyPressed {
                 key: Key::Named(Named::Escape),
@@ -688,6 +700,23 @@ impl<C: Choice, M> overlay::Overlay<M, iced::Theme, iced::Renderer> for Popover<
             shell,
             &layout.bounds(),
         );
+        // The app would take it for a shortcut of its own, also from a part
+        // that has no use for it. Space is left to a button with the focus,
+        // which it presses.
+        if types_a_character(event) {
+            let presses_the_button = is_plain_space(event)
+                && stop(
+                    self.button,
+                    self.button_tree,
+                    self.button_layout,
+                    renderer,
+                    None,
+                )
+                .is_some();
+            if !presses_the_button {
+                shell.capture_event();
+            }
+        }
         let now = stop(content, &mut open.tree, layout, renderer, None);
         let mut stale = open.focus != now;
         open.focus = now;

@@ -55,6 +55,10 @@ use crate::style;
 /// iced's focus order, in the place of the button on the page. Do not wrap the
 /// picker in a [`focus_stop`]. The Tab key is up to the app, as there.
 ///
+/// **Typing** goes to the hex field while that has the focus. On the area and
+/// the strips a letter, digit, sign or space does nothing. In the open picker,
+/// no key that types a character without Ctrl, Alt or Super reaches the page.
+///
 /// A page that scrolls needs [`keep_focus_in_view`]. Without it, Enter on a
 /// focused button that is already out of view opens a picker that is never
 /// drawn and closes at the next event, so the focus is lost. No color changes.

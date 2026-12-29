@@ -272,11 +272,6 @@ fn close_button<'a, M: Clone + 'a>(
     on_close: M,
 ) -> Element<'a, M> {
     let sizes = t.sizes;
-    let radius = t.geometry.radius.control;
-    let bare = style::button::bare(t, cx);
-    // Where the offset is above zero the frame draws the ring outside.
-    let ring = (focused && t.geometry.stroke.ring_offset <= 0.0)
-        .then(|| style::focus_border(t, cx, radius));
     let glyph = icon(
         t,
         Icon::X,
@@ -287,15 +282,33 @@ fn close_button<'a, M: Clone + 'a>(
         .width(sizes.icon_row + 2.0 * PADDINGS.icon_button[1])
         .height(sizes.hit_target_bar)
         .padding([0.0, PADDINGS.icon_button[1]])
-        .style(move |theme, status| {
-            let mut look = bare(theme, status);
-            if let Some(ring) = ring {
-                look.border = ring;
-            }
-            look
-        })
+        .style(close_style(t, cx, focused))
         .on_press(on_close);
     focus_frame(t, cx, focused, close)
+}
+
+/// The style of the close button: [`style::button::bare`], with the focus ring
+/// inside it where `stroke.ring_offset` leaves no room for one outside.
+fn close_style(
+    t: &Theme,
+    cx: Chrome,
+    focused: bool,
+) -> impl Fn(&iced::Theme, button::Status) -> button::Style + Clone {
+    let bare = style::button::bare(t, cx);
+    // Where the offset is above zero the frame draws the ring outside.
+    let ring = (focused && t.geometry.stroke.ring_offset <= 0.0)
+        .then(|| style::focus_border(t, cx, t.geometry.radius.control));
+    move |theme, status| {
+        let mut look = bare(theme, status);
+        if let Some(mut ring) = ring {
+            // On the button's own fill, when a hover or press gives it one.
+            if let Some(iced::Background::Color(fill)) = look.background {
+                ring = style::ring_over(ring, fill);
+            }
+            look.border = ring;
+        }
+        look
+    }
 }
 
 /// What is dragging the handle.
@@ -804,6 +817,44 @@ mod tests {
         Content,
         Moved,
         Other,
+    }
+
+    /// A translucent ring goes over the hover or press fill of the button,
+    /// and stays as it is at rest, where the button has none.
+    #[test]
+    fn the_close_ring_is_tinted_over_the_fill_of_the_button() {
+        use iced::widget::button::Status;
+        for (mut t, cx) in every_theme_and_chrome() {
+            t.geometry.stroke.ring_offset = 0.0;
+            let g = match cx {
+                Chrome::Shell => &mut t.shell,
+                Chrome::Window => &mut t.window,
+            };
+            let focus = g.interaction.focus.with_alpha(40);
+            g.interaction.focus = focus;
+            let (subtle, strong) = (g.fill.subtle, g.fill.default);
+            let style = close_style(&t, cx, true);
+            let th = iced::Theme::Dark;
+            let rest = style(&th, Status::Active).border;
+            assert_eq!(rest.color, focus.into_iced());
+            assert_eq!(rest.width, t.geometry.stroke.ring);
+            for (status, fill) in [(Status::Hovered, subtle), (Status::Pressed, strong)] {
+                let got = style(&th, status).border.color;
+                let want = focus.over(fill).into_iced();
+                assert!((got.a - want.a).abs() <= 1.0 / 255.0, "{got:?} {want:?}");
+                assert!((got.r - want.r).abs() <= 1.0 / 255.0, "{got:?} {want:?}");
+            }
+
+            // A ring in the color of the fill is still drawn.
+            let g = match cx {
+                Chrome::Shell => &mut t.shell,
+                Chrome::Window => &mut t.window,
+            };
+            g.fill.subtle = focus;
+            let ring = close_style(&t, cx, true)(&th, Status::Hovered).border;
+            assert_eq!(ring.width, t.geometry.stroke.ring);
+            assert!(ring.color.a > focus.into_iced().a, "{ring:?}");
+        }
     }
 
     const ROOM: Size = Size::new(800.0, 600.0);
