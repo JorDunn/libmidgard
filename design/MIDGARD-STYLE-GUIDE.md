@@ -975,7 +975,8 @@ The [ring](#focus) is outside the target in every theme, so it also shows on an 
 button.
 
 A page of settings scrolls inside `widget::keep_focus_in_view`, which brings the row of
-the focused control into view.
+the focused control into view. A message that appears under a control, such as a failed
+save, is brought into view with `widget::show_in_view`.
 
 #### Tab bar
 
