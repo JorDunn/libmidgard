@@ -2,11 +2,17 @@
 //! `on_input` still takes the focus, from a press and from the Tab key, and
 //! shows no ring for it.
 
-use iced::advanced::widget::{tree, Tree};
-use iced::advanced::{layout, mouse, renderer, Layout, Widget};
-use iced::{Element, Length, Rectangle, Size};
+#[cfg(test)]
+mod tests;
 
-/// A widget that is only drawn.
+use iced::advanced::widget::{tree, Tree};
+use iced::advanced::{layout, mouse, renderer, Clipboard, Layout, Shell, Widget};
+use iced::{touch, Element, Event, Length, Rectangle, Size};
+
+/// A widget that is only drawn: what it holds gets no events and no operations.
+///
+/// It captures a press on it, so that a `stack!` does not hand the press to
+/// the layer under it. Releases, the wheel and the pointer's moves go on.
 ///
 /// Its tree is not that of the field, so a field that had the focus when it
 /// became disabled has lost it when it is enabled again.
@@ -61,5 +67,29 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Still<'_, M> {
             cursor,
             viewport,
         );
+    }
+
+    fn update(
+        &mut self,
+        _tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _renderer: &iced::Renderer,
+        _clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+        _viewport: &Rectangle,
+    ) {
+        // The presses that a layer can listen to. Not a `mouse_interaction`
+        // instead: iced_layershell shows `Idle` as the busy cursor.
+        let press = matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonPressed(
+                mouse::Button::Left | mouse::Button::Right | mouse::Button::Middle
+            )) | Event::Touch(touch::Event::FingerPressed { .. })
+        );
+        if press && cursor.is_over(layout.bounds()) {
+            shell.capture_event();
+        }
     }
 }
