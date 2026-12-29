@@ -109,11 +109,14 @@ pub fn card(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
     let background = g.surface.raised.into_iced();
     let text = g.text.primary.into_iced();
     let radius = t.geometry.radius.card;
-    let outline = Border {
-        color: super::line_over(g.rule.hairline.into_iced(), background),
-        width: t.geometry.stroke.hairline,
-        radius: radius.into(),
-    };
+    let outline = super::border_over(
+        Border {
+            color: g.rule.hairline.into_iced(),
+            width: t.geometry.stroke.hairline,
+            radius: radius.into(),
+        },
+        background,
+    );
     move |_| Style {
         border: outline,
         ..filled(background, text, radius)
@@ -232,11 +235,14 @@ pub fn banner(
     let g = t.ground(cx);
     let background = g.surface.raised.into_iced();
     let text = g.text.primary.into_iced();
-    let border = Border {
-        color: super::line_over(status.color(t, cx).into_iced(), background),
-        width: t.geometry.stroke.hairline,
-        radius: t.geometry.radius.inset.into(),
-    };
+    let border = super::border_over(
+        Border {
+            color: status.color(t, cx).into_iced(),
+            width: t.geometry.stroke.hairline,
+            radius: t.geometry.radius.inset.into(),
+        },
+        background,
+    );
     move |_| Style {
         text_color: Some(text),
         background: Some(Background::Color(background)),
@@ -282,15 +288,18 @@ pub fn keycap(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
     let border_width = t.geometry.stroke.hairline;
     let (background, outline, text) = (g.fill.subtle, g.fill.default, g.text.secondary);
     let background = background.into_iced();
-    let outline = super::line_over(outline.into_iced(), background);
-    move |_| Style {
-        text_color: Some(text.into_iced()),
-        background: Some(Background::Color(background)),
-        border: Border {
-            color: outline,
+    let border = super::border_over(
+        Border {
+            color: outline.into_iced(),
             width: border_width,
             radius: radius.into(),
         },
+        background,
+    );
+    move |_| Style {
+        text_color: Some(text.into_iced()),
+        background: Some(Background::Color(background)),
+        border,
         ..Style::default()
     }
 }

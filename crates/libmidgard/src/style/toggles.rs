@@ -102,14 +102,15 @@ pub fn checkbox(
             ),
         };
         let background = background.into_iced();
+        let border = Border {
+            color: border_color.into_iced(),
+            width,
+            radius: radius.into(),
+        };
         checkbox_widget::Style {
             background: Background::Color(background),
             icon_color: icon_color.into_iced(),
-            border: Border {
-                color: super::line_over(border_color.into_iced(), background),
-                width,
-                radius: radius.into(),
-            },
+            border: super::border_over(border, background),
             text_color: Some(text_color.into_iced()),
         }
     }
@@ -152,10 +153,12 @@ pub fn toggler(
             ),
         };
         let track = track.into_iced();
+        let (track_border, border_width) =
+            super::outline(track_border.into_iced(), track, border_width);
         toggler_widget::Style {
             background: Background::Color(track),
             background_border_width: border_width,
-            background_border_color: super::line_over(track_border.into_iced(), track),
+            background_border_color: track_border,
             foreground: Background::Color(knob.into_iced()),
             foreground_border_width: 0.0,
             foreground_border_color: iced::Color::TRANSPARENT,

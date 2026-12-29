@@ -76,18 +76,21 @@ pub fn menu(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> menu::Style + Clo
     let width = t.geometry.stroke.hairline;
     let background = g.surface.raised.into_iced();
     let text_color = g.text.primary.into_iced();
-    let border_color = super::line_over(g.rule.hairline.into_iced(), background);
+    let border = super::border_over(
+        Border {
+            color: g.rule.hairline.into_iced(),
+            width,
+            radius: radius.into(),
+        },
+        background,
+    );
     let selected_background = g.interaction.selection.into_iced();
     let selected_text_color = g.interaction.on_selection.into_iced();
     let shadow = super::elevation_shadow(g.elevation.popover);
 
     move |_| menu::Style {
         background: Background::Color(background),
-        border: Border {
-            color: border_color,
-            width,
-            radius: radius.into(),
-        },
+        border,
         text_color,
         selected_text_color,
         selected_background: Background::Color(selected_background),

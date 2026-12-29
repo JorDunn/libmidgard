@@ -60,11 +60,13 @@ pub fn radio(
             }
         };
         let background = background.into_iced();
+        let (border_color, border_width) =
+            super::outline(border_color.into_iced(), background, border_width);
         radio_widget::Style {
             background: Background::Color(background),
             dot_color: dot_color.into_iced(),
             border_width,
-            border_color: super::line_over(border_color.into_iced(), background),
+            border_color,
             text_color: None,
         }
     }

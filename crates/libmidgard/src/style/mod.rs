@@ -70,7 +70,7 @@ pub fn border_none(radius: f32) -> iced::Border {
 /// Laid over the fill first, it is the tint that the software renderer draws,
 /// and an opaque fill stays opaque to its edge. An opaque line, and a line on
 /// no fill, come back unchanged.
-pub(crate) fn line_over(line: iced::Color, fill: iced::Color) -> iced::Color {
+fn line_over(line: iced::Color, fill: iced::Color) -> iced::Color {
     if line.a >= 1.0 || fill.a <= 0.0 {
         return line;
     }
@@ -85,11 +85,27 @@ pub(crate) fn line_over(line: iced::Color, fill: iced::Color) -> iced::Color {
     }
 }
 
-/// `border` with its color [`line_over`] `fill`. A border with no width is not
-/// drawn, so it keeps its color.
+/// The color and width of a `line` of `width` round a shape of `fill`.
+///
+/// Over a translucent fill, a line in the color of the fill (a disabled
+/// checkbox), or a fully clear one, means "no outline", and gets no width.
+/// Laid over the fill it would double it into a ring, and so would the
+/// software renderer, which draws a border on top of the fill. Any other line
+/// is [`line_over`] the fill.
+pub(crate) fn outline(line: iced::Color, fill: iced::Color, width: f32) -> (iced::Color, f32) {
+    let translucent = fill.a > 0.0 && fill.a < 1.0;
+    if translucent && (line == fill || line.a <= 0.0) {
+        (line, 0.0)
+    } else {
+        (line_over(line, fill), width)
+    }
+}
+
+/// `border` as the [`outline`] of a shape of `fill`. A border with no width is
+/// not drawn, so it keeps its color.
 pub(crate) fn border_over(mut border: iced::Border, fill: iced::Color) -> iced::Border {
     if border.width > 0.0 {
-        border.color = line_over(border.color, fill);
+        (border.color, border.width) = outline(border.color, fill, border.width);
     }
     border
 }
@@ -440,6 +456,109 @@ mod tests {
                 iced::widget::button::Status::Active,
             );
             assert_over(open.border.color, focus, g.fill.strong, "tab");
+
+            {
+                use iced::widget::button::Status as Press;
+                let selection = g.interaction.selection;
+                let (hover, press) = super::selected_states(g);
+                let row = button::list_row(&t, cx, true, true);
+                assert_over(row(&th, Press::Hovered).border.color, focus, hover, "hover");
+                assert_over(row(&th, Press::Pressed).border.color, focus, press, "press");
+                assert_over(
+                    row(&th, Press::Active).border.color,
+                    focus,
+                    selection,
+                    "row",
+                );
+                let row = button::list_row(&t, cx, false, true);
+                let got = row(&th, Press::Hovered).border.color;
+                assert_over(got, focus, g.fill.subtle, "unselected hover");
+                let got = row(&th, Press::Pressed).border.color;
+                assert_over(got, focus, g.fill.default, "unselected press");
+            }
+            let opened = iced::widget::pick_list::Status::Opened { is_hovered: false };
+            let field = pick_list::field(&t, cx)(&th, opened);
+            assert_over(field.border.color, focus, rest, "opened pick list");
+            let focused = iced::widget::text_input::Status::Focused { is_hovered: false };
+            let input = text_input::rest(&t, cx)(&th, focused);
+            assert_over(input.border.color, focus, rest, "focused input");
+            let focused = iced::widget::text_editor::Status::Focused { is_hovered: false };
+            let editor = text_editor::rest(&t, cx)(&th, focused);
+            assert_over(editor.border.color, focus, rest, "focused editor");
+        }
+    }
+
+    /// Asserts that a shape whose line is its own fill looks uniform on both
+    /// renderers: no border at all, or an opaque one in the fill's color.
+    #[track_caller]
+    fn assert_no_outline(color: iced::Color, width: f32, fill: Color, what: &str) {
+        assert!(
+            width == 0.0 || (fill.a == u8::MAX && color == fill.into_iced()),
+            "{what}: a {width} px border of {color:?} on {fill:?}"
+        );
+    }
+
+    /// A border in the color of the fill says "no outline". Over a translucent
+    /// fill it must not be drawn: laid over the fill, or drawn on top of it by
+    /// the software renderer, it shows as a ring.
+    #[test]
+    fn a_line_that_is_its_fill_draws_no_ring() {
+        use super::toggles;
+        use iced::widget::{checkbox, radio as radio_status, toggler};
+        let th = iced::Theme::Dark;
+        for (t, cx) in themes_with_alpha_lines() {
+            let g = t.ground(cx);
+            let (on, off) = (g.interaction.active, g.fill.subtle);
+            let hover = g.interaction.active_hover;
+            for checked in [false, true] {
+                let status = checkbox::Status::Disabled {
+                    is_checked: checked,
+                };
+                let b = toggles::checkbox(&t, cx)(&th, status).border;
+                assert_no_outline(b.color, b.width, off, "disabled checkbox");
+                let status = toggler::Status::Disabled {
+                    is_toggled: checked,
+                };
+                let s = toggles::toggler(&t, cx)(&th, status);
+                let (c, w) = (s.background_border_color, s.background_border_width);
+                assert_no_outline(c, w, off, "disabled toggler");
+            }
+
+            let status = checkbox::Status::Active { is_checked: true };
+            let b = toggles::checkbox(&t, cx)(&th, status).border;
+            assert_no_outline(b.color, b.width, on, "checked checkbox");
+            let status = checkbox::Status::Hovered { is_checked: true };
+            let b = toggles::checkbox(&t, cx)(&th, status).border;
+            assert_no_outline(b.color, b.width, hover, "hovered checked checkbox");
+            let status = toggler::Status::Active { is_toggled: true };
+            let s = toggles::toggler(&t, cx)(&th, status);
+            let (c, w) = (s.background_border_color, s.background_border_width);
+            assert_no_outline(c, w, on, "toggled toggler");
+            let status = radio_status::Status::Active { is_selected: true };
+            let s = super::radio::radio(&t, cx)(&th, status);
+            assert_no_outline(s.border_color, s.border_width, on, "selected radio");
+        }
+    }
+
+    /// The same for a fully transparent line, and for one that a theme makes
+    /// equal to the fill of another helper.
+    #[test]
+    fn a_clear_line_or_a_line_like_its_fill_draws_no_ring() {
+        use super::{container, toggles};
+        use iced::widget::checkbox;
+        for (mut t, cx) in super::every_theme_and_chrome() {
+            for g in [&mut t.shell, &mut t.window] {
+                g.control.border = g.control.border.with_alpha(0);
+                g.control.rest = g.fill.subtle;
+                g.fill.default = g.fill.subtle;
+            }
+            let th = iced::Theme::Dark;
+            let fill = t.ground(cx).fill.subtle;
+            let status = checkbox::Status::Active { is_checked: false };
+            let b = toggles::checkbox(&t, cx)(&th, status).border;
+            assert_no_outline(b.color, b.width, fill, "clear control border");
+            let b = container::keycap(&t, cx)(&th).border;
+            assert_no_outline(b.color, b.width, fill, "keycap");
         }
     }
 

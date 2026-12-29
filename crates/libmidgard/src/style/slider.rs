@@ -61,7 +61,8 @@ pub fn rest(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + C
     let fill_hovered = g.interaction.active_hover.into_iced();
     let fill_dragged = g.interaction.active_pressed.into_iced();
     let handle_bg = g.interaction.on_active.into_iced();
-    let handle_border = super::line_over(g.interaction.active.into_iced(), handle_bg);
+    let (handle_border, handle_border_width) =
+        super::outline(g.interaction.active.into_iced(), handle_bg, 2.0);
     let shape = handle_shape(t.geometry.radius.knob);
 
     move |_, status| {
@@ -83,7 +84,7 @@ pub fn rest(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + C
             handle: Handle {
                 shape,
                 background: Background::Color(handle_bg),
-                border_width: 2.0,
+                border_width: handle_border_width,
                 border_color: handle_border,
             },
         }
