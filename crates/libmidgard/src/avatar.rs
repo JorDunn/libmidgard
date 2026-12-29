@@ -210,10 +210,10 @@ fn read_bounded(path: &Path, max_bytes: u64) -> Option<Vec<u8>> {
     let metadata = file.metadata().ok()?;
 
     // Reject anything that isn't a plain file: this is what actually keeps
-    // out FIFOs and device nodes (a socket cannot be opened at all) (a stat-only check cannot tell
-    // `/dev/zero` from a real file by size alone, since some device nodes
-    // report a size of zero). Oversize files are skipped here without
-    // reading a single byte of them.
+    // out FIFOs and device nodes; a socket cannot be opened at all. Size alone
+    // cannot tell `/dev/zero` from a real file, since some device nodes report
+    // a size of zero. Oversize files are skipped here without reading a single
+    // byte of them.
     if !metadata.is_file() || metadata.len() > max_bytes {
         return None;
     }
