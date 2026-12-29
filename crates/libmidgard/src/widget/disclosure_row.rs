@@ -7,6 +7,7 @@ use iced::widget::{button, container, Row, Space};
 use iced::{Center, Element, Fill, Length, Padding, Point, Rectangle, Size};
 use midgard_theme::{Chrome, Color, Theme, PADDINGS};
 
+use super::cursor_ring::row_cursor_ring;
 use crate::convert::ColorExt;
 use crate::icon::{icon, Icon};
 use crate::style;
@@ -83,7 +84,13 @@ pub struct DisclosureRow<M> {
 /// on a selected row. Color your own icon to match: the text in `content`
 /// follows the row, an icon does not. Under the pointer the chevron takes a
 /// fill of its own, a square `sizes.gap_tight` wider than the glyph on every
-/// side, so it stays clear of the ring and the row's corners.
+/// side, so it stays clear of the ring and the row's corners. (Only the ring
+/// inside a selected row of the lowest zoom step crosses it, by 1 px.)
+///
+/// **The ring** of a `focused` row is `interaction.focus`, at the row's edge.
+/// Where the row is also `selected` it is a ring in
+/// `interaction.on_selection`, a little in from the edge, as with
+/// [`row_cursor_ring`](super::row_cursor_ring). The row draws both itself.
 ///
 /// **Keyboard.** The keys that move the cursor and fold a row are the app's.
 ///
@@ -190,7 +197,7 @@ pub(crate) fn build<'a, M: Clone + 'a>(
     let style =
         button_style::selectable(t, cx, selected, focused, t.geometry.radius.row, false, look);
     let padding = Padding::ZERO.right(PADDINGS.strip[1]);
-    match on_press {
+    let row: Element<'a, M> = match on_press {
         Some(message) => button(line)
             .width(Fill)
             .height(height)
@@ -214,7 +221,8 @@ pub(crate) fn build<'a, M: Clone + 'a>(
                 }
             })
             .into(),
-    }
+    };
+    row_cursor_ring(t, cx, selected, focused, row)
 }
 
 /// The chevron button's style. It paints nothing itself: its text color is
