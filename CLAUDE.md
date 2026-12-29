@@ -148,7 +148,8 @@ rules are in `design/MIDGARD-STYLE-GUIDE.md`.
   (`radius.control`, `radius.row`, and so on), not from a fixed pill. One line width is
   fixed instead: the mark in the bar is drawn at `sizes.mark_stroke` in every theme.
   Keyboard focus is always visible, drawn as a ring in `interaction.focus` at least 2 px
-  wide, never a platform default.
+  wide, never a platform default. One exception: on a list row, tile or tree row that is
+  also selected, the ring is drawn inside the item in `interaction.on_selection`.
 - **Contrast is measured, not enforced.** The rules A1 to A14 live in
   `midgard-theme::rules`. A theme that fails one loads and produces a warning naming the
   rule and the measured contrast. Nothing refuses a theme for contrast, the built-in
