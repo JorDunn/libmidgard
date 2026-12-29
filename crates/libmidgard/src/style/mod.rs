@@ -69,20 +69,14 @@ pub fn border_none(radius: f32) -> iced::Border {
 /// top of it, so a translucent line would show what is behind the shape.
 /// Laid over the fill first, it is the tint that the software renderer draws,
 /// and an opaque fill stays opaque to its edge. An opaque line, and a line on
-/// no fill, come back unchanged.
+/// no fill, come back unchanged. Both colors come from the theme, so they lose
+/// nothing on the way back to a token color.
 fn line_over(line: iced::Color, fill: iced::Color) -> iced::Color {
-    if line.a >= 1.0 || fill.a <= 0.0 {
-        return line;
-    }
-    let under = fill.a * (1.0 - line.a);
-    let a = line.a + under;
-    let mix = |top: f32, bottom: f32| (top * line.a + bottom * under) / a;
-    iced::Color {
-        r: mix(line.r, fill.r),
-        g: mix(line.g, fill.g),
-        b: mix(line.b, fill.b),
-        a,
-    }
+    let token = |color: iced::Color| {
+        let [r, g, b, a] = color.into_rgba8();
+        Color::rgba(r, g, b, a)
+    };
+    token(line).over(token(fill)).into_iced()
 }
 
 /// The color and width of a `line` of `width` round a shape of `fill`.
@@ -232,9 +226,8 @@ fn is_dark(g: &Ground) -> bool {
 
 /// The border of a menu or a dialog: the theme's outline of its elevation
 /// level. A level with no outline gets a hairline edge in `rule.hairline` on
-/// a dark ground, where a shadow cannot be seen. The line is laid over the
-/// surface's own fill, because iced's GPU renderer paints a border color in
-/// place of the fill.
+/// a dark ground, where a shadow cannot be seen. The color is the role as the
+/// theme has it: the caller lays it over the surface with [`border_over`].
 pub(crate) fn overlay_edge(
     t: &Theme,
     g: &Ground,
@@ -245,7 +238,7 @@ pub(crate) fn overlay_edge(
         return elevation_outline(t, level, radius);
     }
     iced::Border {
-        color: g.rule.hairline.over(g.surface.raised).into_iced(),
+        color: g.rule.hairline.into_iced(),
         width: t.geometry.stroke.hairline,
         radius: radius.into(),
     }
@@ -366,6 +359,24 @@ mod tests {
         t.window.text.primary = Color::rgb(0xE0, 0xE0, 0xE0);
         for border in menu_and_dialog_borders(&t, Chrome::Window) {
             assert_eq!(border.width, width);
+    /// On a translucent surface the edge is laid over the fill once, and a clear
+    /// `rule.hairline` means no edge.
+    #[test]
+    fn the_dark_ground_edge_is_laid_over_a_translucent_surface_once() {
+        let mut t = Theme::classic(Mode::Dark);
+        t.window.surface.raised = t.window.surface.raised.with_alpha(200);
+        let g = &t.window;
+        let (line, raised) = (g.rule.hairline, g.surface.raised);
+        for border in menu_and_dialog_borders(&t, Chrome::Window) {
+            assert_over(border.color, line, raised, "edge");
+            assert_eq!(border.width, t.geometry.stroke.hairline);
+        }
+        t.window.rule.hairline = line.with_alpha(0);
+        for border in menu_and_dialog_borders(&t, Chrome::Window) {
+            assert_no_outline(border.color, border.width, raised, "clear edge");
+        }
+    }
+
         }
     }
 
