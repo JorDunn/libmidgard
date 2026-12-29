@@ -57,6 +57,7 @@ pub fn surface(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone 
     let text = g.text.primary.into_iced();
     let radius = t.geometry.radius.card;
     let border = super::overlay_edge(t, g, g.elevation.overlay, radius);
+    let border = super::border_over(border, background);
     let shadow = super::elevation_shadow(g.elevation.overlay);
     move |_| Style {
         text_color: Some(text),

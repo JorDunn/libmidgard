@@ -91,6 +91,7 @@ fn border_widths(t: &Theme) -> (f32, f32) {
     (rest, rest.max(t.geometry.stroke.hairline))
 }
 
+/// The style over `background`. `border` is already laid over it.
 fn style(f: Fill, background: TokenColor, text: Option<TokenColor>, border: Border) -> Style {
     Style {
         background: Background::Color(background.into_iced()),
@@ -155,20 +156,24 @@ fn field(f: Fill, t: &Theme, rejected: bool) -> impl Fn(&iced::Theme, Status) ->
     let ring_width = t.geometry.stroke.ring;
     let (rest_width, hover_width) = border_widths(t);
     move |_, status| {
-        let ring = |color: TokenColor| border(color.into_iced(), ring_width, radius);
-        let boundary = |width: f32| border(f.border.into_iced(), width, radius);
-        match status {
-            Status::Disabled => style(
-                f,
-                f.disabled_bg,
-                Some(f.disabled_text),
-                boundary(rest_width),
-            ),
-            _ if rejected => style(f, f.background, None, ring(f.danger)),
-            Status::Active => style(f, f.background, None, boundary(rest_width)),
-            Status::Hovered => style(f, f.background, None, boundary(hover_width)),
-            Status::Focused { .. } => style(f, f.background, None, ring(f.focus)),
-        }
+        let (background, text) = match status {
+            Status::Disabled => (f.disabled_bg, Some(f.disabled_text)),
+            _ => (f.background, None),
+        };
+        let fill = background.into_iced();
+        let ring = |color: TokenColor| {
+            super::ring_over(border(color.into_iced(), ring_width, radius), fill)
+        };
+        let boundary =
+            |width: f32| super::border_over(border(f.border.into_iced(), width, radius), fill);
+        let border = match status {
+            Status::Disabled => boundary(rest_width),
+            _ if rejected => ring(f.danger),
+            Status::Active => boundary(rest_width),
+            Status::Hovered => boundary(hover_width),
+            Status::Focused { .. } => ring(f.focus),
+        };
+        style(f, background, text, border)
     }
 }
 
@@ -196,12 +201,12 @@ pub fn search(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style +
         match status {
             Status::Active => style(f, f.background, None, none),
             Status::Hovered => style(f, hover_bg, None, none),
-            Status::Focused { is_hovered } => style(
-                f,
-                if is_hovered { hover_bg } else { f.background },
-                None,
-                border(f.focus.into_iced(), ring_width, radius),
-            ),
+            Status::Focused { is_hovered } => {
+                let background = if is_hovered { hover_bg } else { f.background };
+                let ring = border(f.focus.into_iced(), ring_width, radius);
+                let ring = super::ring_over(ring, background.into_iced());
+                style(f, background, None, ring)
+            }
             Status::Disabled => style(f, f.background, Some(f.disabled_text), none),
         }
     }

@@ -340,8 +340,13 @@ pub(crate) fn selectable(
         super::border_none(radius)
     };
     move |_, status| {
+        // The focus ring is this button's border, so it goes over this fill.
+        let styled = |background: Option<iced::Color>, text| {
+            let fill = background.unwrap_or(iced::Color::TRANSPARENT);
+            styled(background, text, super::ring_over(border, fill))
+        };
         let selected_look =
-            |background: Color| styled(Some(background.into_iced()), look.text.into_iced(), border);
+            |background: Color| styled(Some(background.into_iced()), look.text.into_iced());
         if selected {
             return selected_look(match status {
                 Status::Hovered => look.hover,
@@ -351,9 +356,9 @@ pub(crate) fn selectable(
         }
         match status {
             Status::Pressed if press_selects => selected_look(look.fill),
-            Status::Hovered => styled(Some(subtle.into_iced()), label.into_iced(), border),
-            Status::Pressed => styled(Some(default.into_iced()), label.into_iced(), border),
-            Status::Active | Status::Disabled => styled(None, label.into_iced(), border),
+            Status::Hovered => styled(Some(subtle.into_iced()), label.into_iced()),
+            Status::Pressed => styled(Some(default.into_iced()), label.into_iced()),
+            Status::Active | Status::Disabled => styled(None, label.into_iced()),
         }
     }
 }
@@ -461,11 +466,16 @@ pub fn emphasis_faded(
         let border = if emphasized {
             super::border_none(radius)
         } else {
-            iced::Border {
-                color: r.outline.with_opacity(alpha),
-                width: r.outline_width,
-                radius: radius.into(),
-            }
+            let mut border = super::border_over(
+                iced::Border {
+                    color: r.outline.into_iced(),
+                    width: r.outline_width,
+                    radius: radius.into(),
+                },
+                background.into_iced(),
+            );
+            border.color.a *= alpha;
+            border
         };
         styled(
             Some(background.with_opacity(alpha)),

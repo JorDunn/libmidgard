@@ -46,11 +46,11 @@ pub fn field(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme, Status) -> Style + 
             radius: radius.into(),
         };
         let border = match status {
-            Status::Active => border(boundary, rest_width),
-            Status::Hovered => border(boundary, hover_width),
+            Status::Active => super::border_over(border(boundary, rest_width), background),
+            Status::Hovered => super::border_over(border(boundary, hover_width), background),
             // The menu can only be open while the field is effectively
             // focused, so this doubles as the focus ring.
-            Status::Opened { .. } => border(focus, ring_width),
+            Status::Opened { .. } => super::ring_over(border(focus, ring_width), background),
         };
         Style {
             text_color,
@@ -75,18 +75,21 @@ pub fn menu(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> menu::Style + Clo
     let width = t.geometry.stroke.hairline;
     let background = g.surface.raised.into_iced();
     let text_color = g.text.primary.into_iced();
-    let border_color = g.rule.hairline.into_iced();
+    let border = super::border_over(
+        Border {
+            color: g.rule.hairline.into_iced(),
+            width,
+            radius: radius.into(),
+        },
+        background,
+    );
     let selected_background = g.interaction.selection.into_iced();
     let selected_text_color = g.interaction.on_selection.into_iced();
     let shadow = super::elevation_shadow(g.elevation.popover);
 
     move |_| menu::Style {
         background: Background::Color(background),
-        border: Border {
-            color: border_color,
-            width,
-            radius: radius.into(),
-        },
+        border,
         text_color,
         selected_text_color,
         selected_background: Background::Color(selected_background),
@@ -130,7 +133,10 @@ mod tests {
                 Background::Color(g.surface.raised.into_iced())
             );
             assert_eq!(s.text_color, g.text.primary.into_iced());
-            assert_eq!(s.border.color, g.rule.hairline.into_iced());
+            assert_eq!(
+                s.border.color,
+                crate::style::line_over(g.rule.hairline.into_iced(), g.surface.raised.into_iced())
+            );
             assert_eq!(s.border.width, t.geometry.stroke.hairline);
             assert_eq!(s.border.radius, t.geometry.radius.popover.into());
             assert_eq!(
