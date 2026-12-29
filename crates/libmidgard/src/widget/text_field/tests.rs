@@ -194,6 +194,123 @@ fn differ(a: [u8; 4], b: [u8; 4]) -> bool {
     a.iter().zip(b).any(|(a, b)| a.abs_diff(b) > 24)
 }
 
+type Make = fn(&Theme, Chrome, &str) -> Element<'static, Msg>;
+
+fn password(t: &Theme, cx: Chrome, value: &str) -> Element<'static, Msg> {
+    password_field(t, cx, "Name", value, Msg::Typed, Some(Msg::Entered), id())
+}
+
+fn password_disabled(t: &Theme, cx: Chrome, value: &str) -> Element<'static, Msg> {
+    password_field_disabled(t, cx, "Name", value)
+}
+
+fn mono(t: &Theme, cx: Chrome, value: &str) -> Element<'static, Msg> {
+    mono_field(t, cx, "Name", value, Msg::Typed, Some(Msg::Entered), id())
+}
+
+fn mono_disabled(t: &Theme, cx: Chrome, value: &str) -> Element<'static, Msg> {
+    mono_field_disabled(t, cx, "Name", value)
+}
+
+#[test]
+fn the_other_forms_have_the_size_and_the_messages_of_the_field() {
+    for (t, cx) in every_theme_and_chrome() {
+        let t = embedded_face(&t);
+        let place = size(field(&t, cx, "a"));
+        for make in [
+            password as Make,
+            password_disabled as Make,
+            mono as Make,
+            mono_disabled as Make,
+        ] {
+            assert_eq!(size(make(&t, cx, "a")), place);
+        }
+        for make in [password as Make, mono as Make] {
+            let mut app = App::new(ROOM, make(&t, cx, "ab"));
+            focus(&mut app);
+            assert_eq!(app.send(typing("c"), None), [Msg::Typed("abc".into())]);
+            assert_eq!(app.press(Enter), [Msg::Entered]);
+        }
+        for make in [password_disabled as Make, mono_disabled as Make] {
+            let mut app = App::new(ROOM, make(&t, cx, "ab"));
+            app.tab();
+            assert_eq!(app.stops(), (None, 0));
+        }
+    }
+}
+
+#[test]
+fn a_password_is_drawn_as_dots() {
+    let t = plain();
+    let cx = Chrome::Window;
+    for make in [password as Make, password_disabled as Make] {
+        let one = shot(&t, cx, make(&t, cx, "iiiiii"), false);
+        let other = shot(&t, cx, make(&t, cx, "WWWWWW"), false);
+        assert!(one.pixels == other.pixels);
+        let empty = shot(&t, cx, make(&t, cx, ""), false);
+        assert!(one.pixels != empty.pixels);
+    }
+    let shown = shot(&t, cx, field(&t, cx, "WWWWWW"), false);
+    let hidden = shot(&t, cx, password(&t, cx, "WWWWWW"), false);
+    assert!(shown.pixels != hidden.pixels);
+}
+
+/// A press of `letter` with Ctrl held: its text is a control character.
+fn chord(letter: &str) -> Event {
+    let mut event = typing(letter);
+    if let Event::Keyboard(keyboard::Event::KeyPressed {
+        text, modifiers, ..
+    }) = &mut event
+    {
+        let control = char::from(letter.as_bytes()[0] & 0x1f);
+        *text = Some(control.to_string().into());
+        *modifiers = Modifiers::CTRL;
+    }
+    event
+}
+
+/// What Ctrl and `letter` do to a focused field with all of its text
+/// selected: the messages, and what reaches the clipboard.
+fn shortcut(element: Element<'static, Msg>, letter: &str) -> (Vec<Msg>, Vec<String>) {
+    let mut app = App::new(ROOM, element);
+    focus(&mut app);
+    app.hold(Modifiers::CTRL);
+    let mut got = Vec::new();
+    for letter in ["a", letter] {
+        got.extend(app.send(chord(letter), None));
+    }
+    (got, app.clipboard.written)
+}
+
+#[test]
+fn a_password_cannot_be_copied_or_cut() {
+    let t = plain();
+    let cx = Chrome::Window;
+    // The same keys do copy and cut from a field that shows its text.
+    assert_eq!(shortcut(field(&t, cx, "hunter2"), "c").1, ["hunter2"]);
+    assert_eq!(shortcut(field(&t, cx, "hunter2"), "x").1, ["hunter2"]);
+    for letter in ["c", "x"] {
+        let (got, written) = shortcut(password(&t, cx, "hunter2"), letter);
+        assert!(written.is_empty(), "{letter}: {written:?}");
+        assert!(got.is_empty(), "{letter}: {got:?}");
+    }
+}
+
+#[test]
+fn mono_text_is_in_the_code_role() {
+    let cx = Chrome::Window;
+    let t = plain();
+    let mut larger = t.clone();
+    larger.typography.roles.code.size += 6.0;
+    let value = "/home/kari";
+    let before = shot(&t, cx, mono(&t, cx, value), false);
+    let after = shot(&larger, cx, mono(&larger, cx, value), false);
+    assert!(before.pixels != after.pixels);
+    let before = shot(&t, cx, field(&t, cx, value), false);
+    let after = shot(&larger, cx, field(&larger, cx, value), false);
+    assert!(before.pixels == after.pixels);
+}
+
 #[test]
 fn the_focus_ring_shows_in_every_theme_and_chrome() {
     for (t, cx) in every_theme_and_chrome() {

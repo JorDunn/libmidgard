@@ -2613,6 +2613,15 @@ impl Gallery {
                 widget::menu_row(
                     t,
                     s,
+                    Some(Icon::ExternalLink),
+                    // A label that the app builds when it draws.
+                    format!("Open with {}", "Loupe"),
+                    widget::role(t, s, Emphasis::Rest),
+                    Some(Message::DemoPressed),
+                ),
+                widget::menu_row(
+                    t,
+                    s,
                     Some(Icon::Trash2),
                     "Unavailable",
                     widget::role(t, s, Emphasis::Disabled),
@@ -3040,9 +3049,9 @@ impl Gallery {
         )
     }
 
-    /// Form fields at the end of rows (style guide §8, "Text fields"): a
-    /// text field, a pick list, a field with a unit and step buttons and a
-    /// disabled field line up. Too wide for the narrow page of the specimen above.
+    /// Form fields at the end of rows (style guide §8, "Text fields"): text,
+    /// password and mono fields, a pick list, a field with a unit and step
+    /// buttons and disabled fields line up. Too wide for the narrow page of the specimen above.
     fn form_fields(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
         let row = |label: &'static str, reason: Option<&'static str>, control| {
@@ -3093,8 +3102,40 @@ impl Gallery {
         .spacing(t.sizes.gap_tight)
         .align_y(iced::Center);
 
+        // The same text as the name, as dots.
+        let password = widget::password_field(
+            t,
+            s,
+            "Password",
+            &self.kit_text_input_value,
+            Message::KitTextInputChanged,
+            Some(Message::DemoPressed),
+            iced::widget::Id::unique(),
+        );
+        let address = widget::mono_field(
+            t,
+            s,
+            "Address",
+            &self.path_text,
+            Message::PathTextChanged,
+            None,
+            iced::widget::Id::unique(),
+        );
+
         let rows = [
             row("Name", None, name),
+            row("Password", None, password),
+            row("Folder", None, address),
+            row(
+                "Saved password",
+                Some("The server holds it"),
+                widget::password_field_disabled(t, s, "Password", "hunter2"),
+            ),
+            row(
+                "Server",
+                Some("Set by the administrator"),
+                widget::mono_field_disabled(t, s, "Address", "sftp://files.example.org/home"),
+            ),
             row("Mode", None, modes),
             row("Brightness", None, amount.into()),
             row(
@@ -3539,6 +3580,11 @@ impl Gallery {
         let empty = container(widget::empty_state(t, s, "This folder is empty"))
             .width(Fill)
             .height(90);
+        // With a message that the app builds when it draws.
+        let no_match = format!("Nothing matches “{}”", "tax");
+        let no_match = container(widget::empty_state(t, s, no_match))
+            .width(Fill)
+            .height(90);
 
         // `empty_state_row`: the same tertiary-text treatment, laid out at a
         // fixed `sizes.list_row` height instead — for a layer-shell surface
@@ -3546,7 +3592,7 @@ impl Gallery {
         // a Fill×Fill box to center in.
         let empty_row = widget::empty_state_row(t, s, "No notifications");
 
-        // `footer_strip`: the fixed-height card band a window docks its
+        // `footer_strip`: the card band a window docks its
         // transient chrome into (a progress readout, an undo toast). The
         // card is the `surface.raised` of the ground `s` names, so its
         // content is built for `s` too.
@@ -3561,6 +3607,16 @@ impl Gallery {
             .spacing(12)
             .align_y(iced::Center),
         );
+        // The strip grows with content that is taller than `ops_strip`.
+        let tall = widget::footer_strip(
+            t,
+            s,
+            column![
+                widget::text::secondary(t, s, "Moving 3 items…"),
+                widget::text::secondary(t, s, "Field notes.md to Documents"),
+                widget::text::meta(t, s, "About 2 minutes left"),
+            ],
+        );
 
         column![
             buttons,
@@ -3569,8 +3625,10 @@ impl Gallery {
             widget::quiet_row(t, s, "Media — no player"),
             widget::separator(t, s),
             empty,
+            no_match,
             empty_row,
             footer,
+            tall,
             self.status_bar_specimen(s),
         ]
         .spacing(16)

@@ -39,7 +39,8 @@ use super::{breadcrumb, text_field};
 /// came from.
 ///
 /// The bar fills the width, and is as high with the field as with the trail, so
-/// nothing moves when they change places.
+/// nothing moves when they change places. The scroll bar of a long trail is
+/// under the names, inside that height.
 ///
 /// ```no_run
 /// use std::path::{Path, PathBuf};

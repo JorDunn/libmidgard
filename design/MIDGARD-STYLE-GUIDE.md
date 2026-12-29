@@ -480,7 +480,7 @@ numbers into an app. All values are logical pixels.
 | Window | `panel_side_min` | 180 | Narrowest docked side panel |
 | Window | `panel_bottom_default` | 220 | Default height of a docked bottom panel |
 | Window | `panel_bottom_min` | 120 | Shortest docked bottom panel |
-| Window | `ops_strip` | 56 | Footer strip |
+| Window | `ops_strip` | 56 | Footer strip, at least |
 | Window | `grid_tile` | 96 | File grid tile |
 | Window | `grid_tile_label` | 34 | Label band under a grid tile |
 | Window | `grid_tile_gap` | 12 | Between grid tiles |
@@ -852,6 +852,12 @@ with the style `text_input::rest`; its text is `Body`. A field on a scrim is
 `text_input::prompt`. `text_input::rejected` and `prompt_rejected` ring it in
 `status.danger`. The search field is `widget::search_field`. The caret takes the text color.
 
+A password is typed in `widget::password_field`, which shows each character as a dot and
+lets no text be copied or cut. A form field for an address, a path, a hex value or a D-Bus
+name is `widget::mono_field`: its text is `Code`. Both have the look and size of a form
+field, and a disabled form (`widget::password_field_disabled`,
+`widget::mono_field_disabled`).
+
 The clear button of the search field is a bare `Icon::X` at the end, shown only while there
 is text. It is a stop for the Tab key after the field, and its [ring](#focus) is inside the
 field, outside or inside the button as the theme says. Where the ring is outside, the button
@@ -876,7 +882,8 @@ selected, including its metadata (`button::list_row`). In a pane of a
 [split view](#split-view) without the keyboard focus it is softer. A grid tile is the same at
 `radius.tile` (`button::selection_tile`). The keyboard cursor on a selected row or tile is a
 [ring inside it](#focus) (`widget::row_cursor_ring`, `widget::tile_cursor_ring`). In a menu, hover previews the selection
-(`button::menu_row`, `widget::menu_row`). Breadcrumbs are `widget::breadcrumb`. A list
+(`button::menu_row`, `widget::menu_row`). Breadcrumbs are `widget::breadcrumb`; the scroll
+bar of a trail that does not fit is `gap_tight` under it, never over the names. A list
 with nothing to show uses `widget::empty_state` or `widget::empty_state_row`.
 
 A file browser shows where it is with a path bar (`widget::path_bar`): breadcrumbs from
@@ -1455,7 +1462,7 @@ holds the title and the do-not-disturb toggle in a `widget::bar_row_container`.
 | Divider | `rule.hairline` | `widget::hairline`, `widget::separator` |
 | Section label | `Label` role in `text.tertiary` | `widget::section_label` |
 | Window section heading | `Section` role, with the theme's section mark | `widget::section_heading` |
-| Status band, footer strip | `ops_strip` tall | `widget::status_bar`, `widget::footer_strip` |
+| Status band, footer strip | `ops_strip` tall; a footer strip grows with taller content | `widget::status_bar`, `widget::footer_strip` |
 
 #### Icons
 
