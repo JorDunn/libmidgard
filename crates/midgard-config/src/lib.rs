@@ -75,8 +75,8 @@
 //!
 //! # Saving
 //!
-//! With the `write` feature, `Config::edit` sets and removes single keys in the
-//! user's file and leaves the rest of it as it is. `Config::save_selection`
+//! With the `write` feature, `Config::edit` sets, removes and renames single keys
+//! and items of lists in the user's file and leaves the rest of it as it is. `Config::save_selection`
 //! saves the theme, the mode and the motion setting to `theme.toml`, the file
 //! next to `config.toml`, in the same way. `Config::create_theme` and
 //! `Config::edit_theme` save the user's own themes.

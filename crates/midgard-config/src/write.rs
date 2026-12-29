@@ -16,6 +16,7 @@ use toml::ser::ValueSerializer;
 use crate::config::tables;
 use crate::{Config, ConfigError};
 
+mod check;
 mod replace;
 mod selection;
 mod text;
@@ -36,34 +37,48 @@ pub struct Edit<'a> {
 #[derive(Debug, Clone)]
 struct Change {
     key: String,
-    /// The value as TOML, or why it cannot be written. `None` removes the key.
-    value: Option<Result<String, String>>,
+    op: Op,
+}
+
+/// What to do with the key. A value is kept as TOML, or as why it cannot be
+/// written.
+#[derive(Debug, Clone)]
+enum Op {
+    Set(Result<String, String>),
+    Remove,
+    Rename(String),
+    SetItem(usize, Result<String, String>),
+    InsertItem(usize, Result<String, String>),
+    RemoveItem(usize),
+}
+
+/// `value` as TOML.
+fn to_toml(value: impl Serialize) -> Result<String, String> {
+    let mut toml = String::new();
+    let written = value
+        .serialize(ValueSerializer::new(&mut toml))
+        .map(drop)
+        .map_err(|e| e.to_string());
+    written.map(|()| toml)
+}
+
+/// The names that a key, as written in TOML, is made of.
+fn key_names(key: &str) -> Result<Vec<String>, String> {
+    let keys = toml_edit::Key::parse(key).map_err(|e| e.message().to_string())?;
+    Ok(keys.iter().map(|name| name.get().to_string()).collect())
 }
 
 impl Change {
-    fn set(key: &str, value: impl Serialize) -> Change {
-        let mut toml = String::new();
-        let written = value
-            .serialize(ValueSerializer::new(&mut toml))
-            .map(drop)
-            .map_err(|e| e.to_string());
+    fn new(key: &str, op: Op) -> Change {
         Change {
             key: key.into(),
-            value: Some(written.map(|()| toml)),
-        }
-    }
-
-    fn remove(key: &str) -> Change {
-        Change {
-            key: key.into(),
-            value: None,
+            op,
         }
     }
 
     /// The names that the key is made of.
     fn names(&self) -> Result<Vec<String>, String> {
-        let key = toml_edit::Key::parse(&self.key).map_err(|e| e.message().to_string())?;
-        Ok(key.iter().map(|name| name.get().to_string()).collect())
+        key_names(&self.key)
     }
 
     /// Make the change in `text`, in `table` or else at the top of the file.
@@ -73,10 +88,19 @@ impl Change {
             .into_iter()
             .chain(names.iter().map(String::as_str))
             .collect();
-        match &self.value {
-            Some(value) => text::set(text, &path, value.as_ref().map_err(String::clone)?),
-            None => text::remove(text, &path),
-        }
+        let new: String = match &self.op {
+            Op::Set(value) => text::set(text, &path, &value.clone()?),
+            Op::Remove => text::remove(text, &path),
+            Op::Rename(name) => match key_names(name)?.as_slice() {
+                [name] => text::rename(text, &path, name),
+                _ => Err(format!("`{name}` is more than one name")),
+            },
+            Op::SetItem(index, value) => text::set_item(text, &path, *index, &value.clone()?),
+            Op::InsertItem(index, value) => text::insert_item(text, &path, *index, &value.clone()?),
+            Op::RemoveItem(index) => text::remove_item(text, &path, *index),
+        }?;
+        check::check(text, &new, &path, &self.op)?;
+        Ok(new)
     }
 }
 
@@ -107,6 +131,11 @@ impl Config {
     /// ```
     ///
     /// `table` is the name of a top-level table, as in [`load`](Config::load).
+    /// Besides [`set`](Edit::set) and [`remove`](Edit::remove), a key can be
+    /// [renamed](Edit::rename), and single items of a list can be
+    /// [changed](Edit::set_item), [added](Edit::insert_item) and
+    /// [removed](Edit::remove_item).
+    ///
     /// A key is written as in TOML: a dot leads into a nested table, and a name
     /// with other characters than ASCII letters, digits, `-` and `_` needs
     /// quotes (`"\"a.b\""`).
@@ -123,19 +152,85 @@ impl Edit<'_> {
     /// Give `key` this value, whether it is in the file or not.
     ///
     /// The value takes the place of the old one, and comments inside an old
-    /// array go with it. If the file already says the same, it stays as it is.
-    /// A struct or a map is written as an inline table, `{ a = 1 }`.
+    /// array go with it; to keep them, change single items with
+    /// [`set_item`](Edit::set_item). If the file already says the same, it
+    /// stays as it is. A struct or a map is written as an inline table,
+    /// `{ a = 1 }`.
+    ///
+    /// A table that the user wrote under a header of its own (`[panel.clock]`)
+    /// or as dotted keys (`clock.format = "%R"`) is instead changed key by key
+    /// when the value is a struct or a map: a key that stays keeps its place
+    /// and its comments, and a key that the value does not have is removed. A
+    /// list of tables (`[[panel.launchers]]`) is changed table by table in the
+    /// same way. Any other value for them is an error; [`remove`](Edit::remove)
+    /// the key first, in the same save.
     pub fn set(mut self, key: &str, value: impl Serialize) -> Self {
-        self.changes.push(Change::set(key, value));
+        let op = Op::Set(to_toml(value));
+        self.changes.push(Change::new(key, op));
         self
     }
 
     /// Take `key` out of the file, so that the app uses its default. A key that
     /// is not there is no error.
     ///
-    /// The comments around it stay, and so does its table, even when empty.
+    /// A table or a list of tables goes with everything in it, its headers or
+    /// dotted keys included. The comments around what is removed stay, and so
+    /// does the table that held the key, even when empty.
     pub fn remove(mut self, key: &str) -> Self {
-        self.changes.push(Change::remove(key));
+        self.changes.push(Change::new(key, Op::Remove));
+        self
+    }
+
+    /// Give `key` the name `name`. Its value, its place in its table and the
+    /// comments on it and inside it stay.
+    ///
+    /// `name` is one name, written as in a key: `"clock"`, or `"\"Mod+Q\""`
+    /// with quotes. Every place that names the key gets the new name: a
+    /// header, the headers of the tables inside it and each dotted key. It is
+    /// an error if `key` is not there, or if its table has `name` already;
+    /// the same name as before changes nothing.
+    pub fn rename(mut self, key: &str, name: &str) -> Self {
+        let op = Op::Rename(name.into());
+        self.changes.push(Change::new(key, op));
+        self
+    }
+
+    /// Change one item of the list `key`. `index` counts from 0.
+    ///
+    /// The comments on the list and on its items stay; those inside an old
+    /// item that is itself an array go with it. In a list of tables
+    /// (`[[panel.launchers]]`), the value is a struct or a map, and the table
+    /// is changed key by key, as [`set`](Edit::set) says. It is an error if
+    /// there is no such item.
+    pub fn set_item(mut self, key: &str, index: usize, value: impl Serialize) -> Self {
+        let op = Op::SetItem(index, to_toml(value));
+        self.changes.push(Change::new(key, op));
+        self
+    }
+
+    /// Add an item to the list `key`, before the one at `index`. An `index` of
+    /// the length of the list adds it at the end, and `0` makes a list that is
+    /// not in the file yet. It is an error if `index` is past the end.
+    ///
+    /// The comments stay with the items that they are by. A list that is
+    /// written over several lines gets the new item on a line of its own.
+    pub fn insert_item(mut self, key: &str, index: usize, value: impl Serialize) -> Self {
+        let op = Op::InsertItem(index, to_toml(value));
+        self.changes.push(Change::new(key, op));
+        self
+    }
+
+    /// Remove one item of the list `key`. It is an error if there is no such
+    /// item.
+    ///
+    /// The comments stay, also one on the line of the removed item. The list
+    /// stays when it is empty, but a list of tables without a table is not in
+    /// the file at all.
+    ///
+    /// The changes of one save are made one after the other, so each `index`
+    /// counts in the list as the changes before it left it.
+    pub fn remove_item(mut self, key: &str, index: usize) -> Self {
+        self.changes.push(Change::new(key, Op::RemoveItem(index)));
         self
     }
 
@@ -175,9 +270,10 @@ impl Edit<'_> {
     ///
     /// The file stays as it was, and a missing one is not made, when it
     /// (or the system file to copy) cannot be read or is not valid TOML; when a
-    /// key is not a valid one, is a table with a header of its own, or leads
-    /// through something that is not a table; when a value cannot be written as
-    /// TOML; when the file is read-only; when the save would change what a
+    /// key is not a valid one or leads through something that is not a table;
+    /// when a table of its own or of dotted keys is given a value that is not
+    /// a table; when a list or an item that a change needs is not there; when
+    /// a new name is taken; when a value cannot be written as TOML; when the file is read-only; when the save would change what a
     /// system folder shows (see above; the message names the folder); when the
     /// path to it cannot lead to a file even after making what is missing, such
     /// as through a symbolic link to `config.toml/`, or with `..` after a
@@ -307,5 +403,7 @@ struct Edited {
     copied_from: Option<PathBuf>,
 }
 
+#[cfg(test)]
+mod forms_tests;
 #[cfg(test)]
 mod tests;

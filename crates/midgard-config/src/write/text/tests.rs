@@ -228,7 +228,7 @@ fn names_that_are_not_plain_get_quotes() {
 }
 
 #[test]
-fn a_table_is_not_replaced_and_not_removed() {
+fn a_table_is_not_replaced_by_a_plain_value_but_is_removed() {
     for text in [
         "[panel.title]\nmax = 3\n",
         "[panel]\ntitle.max = 3\n",
@@ -236,7 +236,8 @@ fn a_table_is_not_replaced_and_not_removed() {
         "[[panel.title]]\nmax = 3\n",
     ] {
         assert!(set(text, &["panel", "title"], "1").is_err(), "{text}");
-        assert!(remove(text, &["panel", "title"]).is_err(), "{text}");
+        let gone = remove(text, &["panel", "title"]).unwrap();
+        assert!(!gone.contains("max"), "{text}: {gone}");
     }
     // An inline table is a value.
     check_remove(

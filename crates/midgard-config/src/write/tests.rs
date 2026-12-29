@@ -166,7 +166,7 @@ fn one_bad_change_stops_all_of_them() {
         (edit().set("nothing", None::<u8>), "nothing"),
         (edit().set("title", 1), "title"),
         (edit().set("height.max", 1), "height.max"),
-        (edit().remove("title"), "title"),
+        (edit().remove("height.max"), "height.max"),
     ] {
         let error = edit.save().unwrap_err();
         let ConfigError::Change {
