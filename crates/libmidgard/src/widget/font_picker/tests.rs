@@ -464,6 +464,21 @@ fn a_letter_on_the_clear_button_does_not_reach_the_page() {
 }
 
 #[test]
+fn space_on_the_focused_button_closes_the_list() {
+    use iced::mouse::{Button::Left, Event::*};
+    let mut page = Page::new("Inter", Some(few())).open();
+    let button = page.button().center();
+    let far = Point::new(ROOM.width - 1.0, ROOM.height - 1.0);
+    page.app
+        .send(Event::Mouse(ButtonPressed(Left)), Some(button));
+    page.app.send(Event::Mouse(ButtonReleased(Left)), Some(far));
+    page.show();
+    assert_eq!(page.focus(), "button");
+    page.key(Named::Space);
+    assert!(!page.is_open());
+}
+
+#[test]
 fn a_click_on_the_clear_button_keeps_the_list_and_the_search_field() {
     let mut page = Page::new("Inter", Some(few())).open();
     page.write("noto");

@@ -881,6 +881,26 @@ fn a_press_on_the_button_let_go_elsewhere_moves_the_focus_to_it() {
 }
 
 #[test]
+fn space_on_the_focused_button_closes_the_picker() {
+    use mouse::{Button::Left, Event::*};
+    let mut page = Page::open();
+    let button = page.button(0).center();
+    let far = Point::new(ROOM.width - 1.0, ROOM.height - 1.0);
+    page.app
+        .send(Event::Mouse(ButtonPressed(Left)), Some(button));
+    page.app.send(Event::Mouse(ButtonReleased(Left)), Some(far));
+    page.show();
+    assert_eq!(page.focus(), "button");
+    page.character("q", Modifiers::empty());
+    assert!(page.captured);
+    page.app.press_with(Named::Space, Modifiers::SHIFT, false);
+    assert!(page.app.captured, "Shift+Space is not the button's");
+    assert!(page.is_open());
+    page.key(Named::Space);
+    assert!(!page.is_open());
+}
+
+#[test]
 fn escape_puts_the_picker_back_before_the_app_answers() {
     // A grey does not show its hue, but the hue comes back too.
     for start in [START, Color::rgb(128, 128, 128)] {

@@ -87,7 +87,8 @@ impl<V> Answer<V> {
 /// sets the `on_press` of `button`; Enter and Space press it too.
 ///
 /// **Typing.** In the open popover, a key that types a character without Ctrl,
-/// Alt or Super, Space included, does not reach the page.
+/// Alt or Super, Space included, does not reach the page. Space with no
+/// modifier still presses the button while that has the focus.
 ///
 /// **Closing.** Apart from the answers of the [`Choice`], a press outside, a
 /// press on the button, and the Tab key past either end of the popover close
@@ -502,6 +503,18 @@ fn types_a_character(event: &Event) -> bool {
     )
 }
 
+/// Whether `event` is Space with no modifier, which presses a focused button.
+fn is_plain_space(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key: Key::Named(Named::Space),
+            modifiers,
+            ..
+        }) if modifiers.is_empty()
+    )
+}
+
 /// The open picker.
 struct Popover<'a, 'b, C: Choice, M> {
     content: &'b mut Option<Element<'static, C::Act>>,
@@ -688,9 +701,21 @@ impl<C: Choice, M> overlay::Overlay<M, iced::Theme, iced::Renderer> for Popover<
             &layout.bounds(),
         );
         // The app would take it for a shortcut of its own, also from a part
-        // that has no use for it.
+        // that has no use for it. Space is left to a button with the focus,
+        // which it presses.
         if types_a_character(event) {
-            shell.capture_event();
+            let presses_the_button = is_plain_space(event)
+                && stop(
+                    self.button,
+                    self.button_tree,
+                    self.button_layout,
+                    renderer,
+                    None,
+                )
+                .is_some();
+            if !presses_the_button {
+                shell.capture_event();
+            }
         }
         let now = stop(content, &mut open.tree, layout, renderer, None);
         let mut stale = open.focus != now;
