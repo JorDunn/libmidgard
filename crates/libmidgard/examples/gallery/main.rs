@@ -315,17 +315,13 @@ fn main() -> iced::Result {
     let start = || {
         let fonts = FontFamilies::installed().map(Message::FontsFound);
         let thumbnails = PAINTINGS.iter().enumerate().map(|(i, (_, size, paint))| {
-            let (w, h) = *size;
-            // A fixed scale factor, sharp on most screens.
-            Thumbnail::load(THUMBNAIL, 2.0, move |_| {
-                let places = (0..h).flat_map(|y| (0..w).map(move |x| (x, y)));
-                let share = |at: u32, of: u32| at as f32 / of as f32;
-                let pixels = places.flat_map(|(x, y)| paint(share(x, w), share(y, h)));
-                Some((Size::new(w, h), pixels.collect()))
-            })
-            .map(move |thumbnail| Message::ThumbnailLoaded(i, thumbnail))
+            load_painting(THUMBNAIL, *size, *paint)
+                .map(move |thumbnail| Message::ThumbnailLoaded(i, thumbnail))
         });
-        let tasks = std::iter::once(fonts).chain(thumbnails);
+        let (w, h) = (1600, 900);
+        let preview = load_painting(large_preview(&Theme::default()), (w, h), sunset)
+            .map(Message::PreviewLoaded);
+        let tasks = [fonts, preview].into_iter().chain(thumbnails);
         (Gallery::new(), Task::batch(tasks))
     };
     iced::application(start, Gallery::update, Gallery::view)
@@ -340,8 +336,33 @@ fn main() -> iced::Result {
 /// The box of the thumbnail specimens.
 const THUMBNAIL: Size = Size::new(160.0, 100.0);
 
+/// The box of a large preview (style guide §8, "Thumbnail"): 16:9, as wide as
+/// the narrowest pane less the frame and the room of the focus ring on each side.
+fn large_preview(t: &Theme) -> Size {
+    let stroke = t.geometry.stroke;
+    let ring_space = if stroke.ring_offset > 0.0 {
+        stroke.ring_offset
+    } else {
+        stroke.ring
+    };
+    let around = t.sizes.gap_tight + ring_space + stroke.ring;
+    let width = t.sizes.pane_min_width - 2.0 * around;
+    Size::new(width, width * 9.0 / 16.0)
+}
+
 /// The color at a place in a painting, across and down from 0 to 1.
 type Paint = fn(f32, f32) -> [u8; 4];
+
+/// Paints an image of `w` by `h` pixels for `target`, as an app decodes a file.
+fn load_painting(target: Size, (w, h): (u32, u32), paint: Paint) -> Task<Thumbnail> {
+    // A fixed scale factor, sharp on most screens.
+    Thumbnail::load(target, 2.0, move |_| {
+        let places = (0..h).flat_map(|y| (0..w).map(move |x| (x, y)));
+        let share = |at: u32, of: u32| at as f32 / of as f32;
+        let pixels = places.flat_map(|(x, y)| paint(share(x, w), share(y, h)));
+        Some((Size::new(w, h), pixels.collect()))
+    })
+}
 
 /// The images of the thumbnail specimens, which stand in for decoded files: a
 /// caption, the size in pixels and the painting.
@@ -422,6 +443,8 @@ enum Message {
     ChoiceMade(usize, &'static str),
     /// One of the [`PAINTINGS`], by its index.
     ThumbnailLoaded(usize, Thumbnail),
+    /// The painting of the large preview.
+    PreviewLoaded(Thumbnail),
     /// Steps the thumbnail that can be pressed to its next state.
     ThumbnailPressed,
     /// The action of a banner specimen.
@@ -518,6 +541,8 @@ struct Gallery {
     picked_fonts: [String; 3],
     /// The [`PAINTINGS`].
     thumbnails: [Thumbnail; 5],
+    /// The painting of the large preview.
+    preview: Thumbnail,
     /// How often the thumbnail that can be pressed was pressed.
     thumbnail_presses: usize,
     /// The dismissed [`BANNERS`], and how often an action was pressed.
@@ -608,6 +633,7 @@ impl Gallery {
             fonts: None,
             picked_fonts: ["IBM Plex Sans", "Nowhere Sans", "IBM Plex Mono"].map(String::from),
             thumbnails: Default::default(),
+            preview: Thumbnail::default(),
             thumbnail_presses: 0,
             banners_dismissed: Vec::new(),
             banner_presses: 0,
@@ -661,6 +687,7 @@ impl Gallery {
             Message::FontPicked(index, family) => self.picked_fonts[index] = family,
             Message::ChoiceMade(row, choice) => self.made_choices[row] = Some(choice),
             Message::ThumbnailLoaded(index, thumbnail) => self.thumbnails[index] = thumbnail,
+            Message::PreviewLoaded(preview) => self.preview = preview,
             Message::ThumbnailPressed => self.thumbnail_presses += 1,
             Message::BannerAction => self.banner_presses += 1,
             Message::BannerDismissed(status) => self.banners_dismissed.push(status),
@@ -3283,7 +3310,9 @@ impl Gallery {
 
     /// `widget::thumbnail` (style guide §8): the loading and failed states, also
     /// in a box that is too small for words, the painted images, and one that
-    /// can be pressed. A press takes it from loading to an image to failed.
+    /// can be pressed. A press takes it from loading to an image to failed. Under
+    /// them is a large preview in a card as wide as the narrowest pane, which its
+    /// frame and focus ring fill; a press on it steps the same thumbnail.
     fn thumbnail_specimen(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
         let captioned = |label: &'static str, thumbnail| {
@@ -3311,7 +3340,18 @@ impl Gallery {
             "Press me",
             widget::thumbnail(t, s, pressed, THUMBNAIL, press),
         ));
-        row(specimens).spacing(t.sizes.grid_tile_gap).wrap().into()
+        let size = large_preview(t);
+        let press = Some(Message::ThumbnailPressed);
+        let preview = widget::thumbnail(t, s, &self.preview, size, press);
+        let pane = container(preview)
+            .width(t.sizes.pane_min_width)
+            .style(style::container::card(t, s));
+        column![
+            row(specimens).spacing(t.sizes.grid_tile_gap).wrap(),
+            captioned("Large preview in the narrowest pane", pane.into()),
+        ]
+        .spacing(t.sizes.grid_tile_gap)
+        .into()
     }
 
     /// `widget::split_view` (style guide §8): two file lists, each with its
