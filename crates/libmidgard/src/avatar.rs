@@ -35,15 +35,17 @@
 //! sits at that name in the target account's home directory — and both the
 //! greeter and the lockscreen resolve it *before* the user has authenticated.
 //! A symlink or bind-mount to `/dev/zero` would read forever and exhaust
-//! memory; a FIFO would block the caller forever; stat-then-read has a
-//! TOCTOU window and stat alone does not distinguish a device node from a
-//! regular file anyway. So `resolve` takes a `max_bytes` cap and the read
-//! itself is bounded (see `read_bounded`) — an oversize or non-regular-file
-//! candidate is rejected without blocking or growing without limit. Callers
+//! memory; an ordinary open of a named pipe with no writer waits forever;
+//! stat-then-read has a TOCTOU window and stat alone does not distinguish a
+//! device node from a regular file anyway. So `resolve` takes a `max_bytes`
+//! cap, opens without waiting, checks the open file and bounds the read
+//! itself (see `read_bounded`) — an oversize or non-regular-file candidate
+//! is rejected without blocking on a pipe or growing without limit. Callers
 //! with no stronger opinion should pass [`Avatar::MAX_BYTES_DEFAULT`].
 
-use std::fs::File;
+use std::fs::OpenOptions;
 use std::io::Read as _;
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
 use iced::advanced::renderer::{self, Headless};
@@ -154,6 +156,34 @@ impl Avatar {
     }
 }
 
+/// Linux's `O_NONBLOCK`, from `asm-generic/fcntl.h`. The standard library
+/// does not name it, and this crate does not take `libc` for one number.
+///
+/// Some architectures (MIPS, SPARC) and other systems use another value, where
+/// this one would mean another flag. So a build for a target that is not in
+/// the list stops here. To add one, check its value first.
+const O_NONBLOCK: i32 = {
+    assert!(
+        cfg!(all(
+            target_os = "linux",
+            any(
+                target_arch = "x86",
+                target_arch = "x86_64",
+                target_arch = "arm",
+                target_arch = "aarch64",
+                target_arch = "riscv32",
+                target_arch = "riscv64",
+                target_arch = "powerpc",
+                target_arch = "powerpc64",
+                target_arch = "s390x",
+                target_arch = "loongarch64",
+            )
+        )),
+        "the value of O_NONBLOCK is not confirmed for this target (see avatar.rs)"
+    );
+    0o4000
+};
+
 /// Read `path` only if it is a regular file of at most `max_bytes` bytes.
 ///
 /// Used by [`Avatar::resolve`] because every candidate path is
@@ -166,11 +196,21 @@ fn read_bounded(path: &Path, max_bytes: u64) -> Option<Vec<u8>> {
     // where the path could be swapped out from under it (e.g. for a symlink
     // to a device file). Stat-ing the handle we're about to read from closes
     // that window.
-    let file = File::open(path).ok()?;
+    //
+    // `O_NONBLOCK` is what lets the check be reached: without it, the open of
+    // a named pipe waits for a writer. It changes nothing for a file on disk.
+    // Where a file would make the open or a read wait (some files under
+    // `/proc`, a file another process holds a lease on), the call fails
+    // instead and the candidate is skipped.
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NONBLOCK)
+        .open(path)
+        .ok()?;
     let metadata = file.metadata().ok()?;
 
     // Reject anything that isn't a plain file: this is what actually keeps
-    // out FIFOs, sockets, and device nodes (a stat-only check cannot tell
+    // out FIFOs and device nodes (a socket cannot be opened at all) (a stat-only check cannot tell
     // `/dev/zero` from a real file by size alone, since some device nodes
     // report a size of zero). Oversize files are skipped here without
     // reading a single byte of them.
@@ -909,6 +949,87 @@ mod tests {
         // A char device, not a regular file — rejected the same way even
         // though it reads as empty rather than infinite.
         assert!(read_bounded(Path::new("/dev/null"), 64).is_none());
+    }
+
+    // ---- named pipes -------------------------------------------------------
+
+    /// An empty folder of this test's own.
+    #[cfg(unix)]
+    fn scratch(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("libmidgard-avatar-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create temp folder");
+        dir
+    }
+
+    /// A named pipe with no writer. An ordinary open of it never returns.
+    #[cfg(unix)]
+    fn make_pipe(path: &Path) {
+        let status = std::process::Command::new("mkfifo")
+            .arg(path)
+            .status()
+            .expect("run mkfifo");
+        assert!(status.success(), "mkfifo failed: {status}");
+    }
+
+    /// Resolve on another thread, so that a lookup that blocks fails the test
+    /// instead of hanging the suite. The blocked thread ends with the process.
+    #[cfg(unix)]
+    fn resolve_in_time(configured: Option<PathBuf>, home: PathBuf) -> Resolution {
+        let (done, result) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            done.send(Avatar::resolve(
+                configured.as_deref(),
+                "Jordan Dunn",
+                Some(&home),
+                Avatar::MAX_BYTES_DEFAULT,
+                accept_all,
+            ))
+        });
+        result
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the avatar lookup did not return")
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_at_the_configured_path_falls_through_to_dot_face() {
+        let home = scratch("pipe-configured");
+        let pipe = home.join("avatar.png");
+        make_pipe(&pipe);
+        std::fs::write(home.join(".face"), b"face").expect("write .face");
+
+        let resolution = resolve_in_time(Some(pipe.clone()), home.clone());
+        std::fs::remove_dir_all(&home).ok();
+
+        assert!(matches!(resolution.avatar, Avatar::Photo(_)));
+        assert_eq!(resolution.configured_failed, Some(pipe));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_at_dot_face_falls_through_to_initials() {
+        let home = scratch("pipe-dot-face");
+        make_pipe(&home.join(".face"));
+
+        let resolution = resolve_in_time(None, home.clone());
+        std::fs::remove_dir_all(&home).ok();
+
+        assert!(matches!(resolution.avatar, Avatar::Initials(ref i) if i == "JD"));
+        assert_eq!(resolution.configured_failed, None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_regular_file_becomes_a_photo() {
+        let home = scratch("link");
+        std::fs::write(home.join("photo.png"), b"face").expect("write photo");
+        std::os::unix::fs::symlink(home.join("photo.png"), home.join(".face")).expect("link");
+
+        let resolution = resolve_in_time(None, home.clone());
+        std::fs::remove_dir_all(&home).ok();
+
+        assert!(matches!(resolution.avatar, Avatar::Photo(_)));
     }
 
     #[test]
