@@ -223,6 +223,7 @@ never cast one. A theme may use outlines instead of shadows.
 | On, live, primary action | `interaction.active` with `interaction.on_active`; hover and press use `active_hover` and `active_pressed` |
 | Selected | `interaction.selection` with `interaction.on_selection` |
 | Focused | A ring in `interaction.focus`, `stroke.ring` wide |
+| Selected and focused, a row or tile | The selected fill, with a [ring inside it](#focus) in `interaction.on_selection` |
 | Disabled | `text.disabled` on `fill.subtle`, or no fill where the element has none at rest |
 
 - `active` is never decoration. An element in `active` is on, is running, or is what
@@ -357,6 +358,17 @@ not show. The space between the ring and the target is `stroke.ring_offset`, or
 `stroke.ring` where the offset is not above zero, and it shows the ground. That space and
 the ring's own are always reserved, so focus moves nothing. The maintainer approved the
 exception for the sidebar list on 2026-12-26 and the one for `focus_stop` on 2026-12-27.
+
+One exception changes the color. A list row, a grid tile, a launcher tile or a tree row that
+is **both selected and focused** has its ring in `interaction.on_selection`, the color of its
+text. The ring is `stroke.ring` wide and lies inside the item, `stroke.ring` in from its
+edge, so the selection shows on both sides of it. In both built-in themes `focus` and
+`selection` are the same color, so a ring in `focus` would not show there, and a ring
+outside would need space round every row. Nothing moves, and the ring lies over the content.
+`widget::disclosure_row` draws it itself. Put `widget::row_cursor_ring` round a list row and
+`widget::tile_cursor_ring` round a tile, because a button style has only one border. An item
+that has the focus and is not selected keeps its ring in `focus`, at its edge. The
+maintainer approved the exception on 2026-12-28.
 
 #### Touch
 
@@ -858,7 +870,8 @@ takes no pointer, key or focus.
 A row is `radius.row`, transparent at rest, and `selection` with `on_selection` when
 selected, including its metadata (`button::list_row`). In a pane of a
 [split view](#split-view) without the keyboard focus it is softer. A grid tile is the same at
-`radius.tile` (`button::selection_tile`). In a menu, hover previews the selection
+`radius.tile` (`button::selection_tile`). The keyboard cursor on a selected row or tile is a
+[ring inside it](#focus) (`widget::row_cursor_ring`, `widget::tile_cursor_ring`). In a menu, hover previews the selection
 (`button::menu_row`, `widget::menu_row`). Breadcrumbs are `widget::breadcrumb`. A list
 with nothing to show uses `widget::empty_state` or `widget::empty_state_row`.
 
@@ -882,7 +895,8 @@ keyboard focus, the chevron of a selected row is the undimmed `text.primary` ins
 Pressing the chevron folds or opens the row and does not select it. Its press area is the
 full row height, from the left padding to the content: 30 wide, under the
 [touch minimum](#touch). Under the pointer it takes a fill at `radius.control`: a square
-`gap_tight` wider than the glyph on every side, clear of the ring and the row's corners.
+`gap_tight` wider than the glyph on every side, clear of the ring and the row's corners. Only
+in the lowest row, 30 high, does the ring inside a selected row cross it, by 1 px.
 The fill is `fill.default` on hover and `fill.strong` when pressed. On a selected row it
 is `on_selection` at 0.12 and 0.22, and in an unfocused pane `text.primary` at the same
 two steps.
@@ -1036,7 +1050,8 @@ shows which file the keyboard acts on. The grid of an
 [embedded terminal](#embedded-terminal) is the exception: it has colors of its own. Style
 the rows with the pane's own theme
 (`PaneTheme::list_row`, `disclosure_row`, `selection_tile` and `selected_text`). The keyboard cursor, which
-is the [ring](#focus) on one row, shows in the focused pane only.
+is the [ring](#focus) on one row, shows in the focused pane only. On a selected row or tile
+it comes from `PaneTheme::row_cursor_ring` and `tile_cursor_ring`.
 
 A window needs a minimum width that holds its panes and their dividers. iced does not
 hold `pane_min_width` in a narrower one: the first pane shrinks, and the others keep
@@ -2002,3 +2017,4 @@ black draws only its dividers.
 | 2026-12-26 | The [sidebar list](#sidebar-list) draws its focus ring outside the entry in every theme, Classic included, where a negative `stroke.ring_offset` otherwise draws it inside. `focus` and `selection` are the same color there, so a ring inside the selected entry would not show. The maintainer approved the exception, for this component only |
 | 2026-12-26 | The greeter's power icons sit on a [top scrim](#scrims-over-the-wallpaper), at the existing `Boot` alpha, so they clear 3:1 on any wallpaper. The lock scrims and the icon colors do not change. Set from measured contrast |
 | 2026-12-27 | `widget::focus_stop`, and the components built on it, draw the [focus ring](#focus) outside the control in every theme, with a gap: the second exception to the rule for a negative `stroke.ring_offset`, after the sidebar list. In Classic, a ring inside a filled button or a selected row would not show. No color changes. The maintainer approved the exception |
+| 2026-12-28 | A row or tile that is selected and has the focus draws its [ring](#focus) inside itself, in `interaction.on_selection`: an exception to the rule that the ring is in `interaction.focus`, for such an item only. In both built-in themes `focus` and `selection` are the same color, so the ring did not show. No color and no layout changes. The maintainer approved the exception |

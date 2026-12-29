@@ -14,7 +14,8 @@
 //! `interaction.active` (or `interaction.selection`) with its `on_*` text;
 //! hover and press move through `fill.subtle → fill.default → fill.strong`
 //! or the resolver's finished `*_hover`/`*_pressed` colors, never new hues;
-//! keyboard focus is the `interaction.focus` ring at `stroke.ring`.
+//! keyboard focus is the `interaction.focus` ring at `stroke.ring`, and on a
+//! selected row or tile a ring in `interaction.on_selection` inside it.
 //!
 //! Every helper's return type is `impl Fn(...) -> Style + Clone`: the
 //! closures capture only `Copy` values, so the `Clone` bound is free —

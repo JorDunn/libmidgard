@@ -2338,7 +2338,8 @@ impl Gallery {
 
     /// `widget::disclosure_row`: a three-level tree with expanded, collapsed
     /// and leaf rows, one selected and one with the keyboard cursor's ring.
-    /// The chevrons fold, and a press on a row selects it.
+    /// The chevrons fold, and a press on a row selects it. The row under the
+    /// tree is always selected and has the cursor.
     fn tree_column(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
         let g = t.ground(s);
@@ -2383,11 +2384,25 @@ impl Gallery {
             };
             tree = tree.push(widget::disclosure_row(t, s, spec, content));
         }
-        container(tree).width(300).into()
+        let both = DisclosureRow {
+            depth: 0,
+            disclosure: Disclosure::Collapsed,
+            selected: true,
+            focused: true,
+            height: t.sizes.list_row,
+            on_toggle: Some(Message::DemoPressed),
+            on_press: Some(Message::DemoPressed),
+        };
+        let label = text("Selected, with the cursor")
+            .font(convert::ui_font(t))
+            .size(t.typography.role(TypeRole::Body).size);
+        let both = widget::disclosure_row(t, s, both, label);
+        column![tree, both].spacing(16).width(300).into()
     }
 
-    /// The file-manager kit: `button::list_row` rest/selected/focused side
-    /// by side, the same rows composed inside a `container::inset` panel
+    /// The file-manager kit: `button::list_row` rest, selected, focused and
+    /// both (with `widget::row_cursor_ring`) side by side, the same rows
+    /// composed inside a `container::inset` panel
     /// (the sidebar/toolbar shape — `tile`'s recipe at `radius.inset`), the
     /// grid-view `selection_tile` twins, the `menu_row` treatment (styled
     /// and bundled), and the `widget::hairline`/`vertical_hairline`
@@ -2403,14 +2418,16 @@ impl Gallery {
                 .on_press(Message::DemoPressed)
         };
 
-        // Rest, selected, and focused side by side, at their natural width.
+        // Rest, selected, focused and both, at their natural width.
         // `focused` is the keyboard cursor: iced buttons have no
         // `Status::Focused`, so the consumer tracks it and the row draws the
-        // focus ring in place of its transparent border.
+        // focus ring in place of its transparent border. That border cannot be
+        // seen on the selection, so a row that is both needs `row_cursor_ring`.
         let rows = row![
             list_row("Rest row", false, false),
             list_row("Selected row", true, false),
             list_row("Focused row", false, true),
+            widget::row_cursor_ring(t, s, true, true, list_row("Both", true, true)),
         ]
         .spacing(12);
 
@@ -2431,7 +2448,7 @@ impl Gallery {
         // `selection_tile`: `list_row`'s exact recipe at `radius.tile` — the
         // grid-view analogue of a list row, at the `grid_tile` geometry.
         let tile = |label: &'static str, selected: bool, focused: bool| {
-            button(
+            let tile = button(
                 container(text(label).size(t.typography.role(TypeRole::Secondary).size))
                     .align_x(iced::Center)
                     .align_y(iced::Center)
@@ -2441,12 +2458,14 @@ impl Gallery {
             .style(style::button::selection_tile(t, s, selected, focused))
             .width(t.sizes.grid_tile)
             .height(t.sizes.grid_tile)
-            .on_press(Message::DemoPressed)
+            .on_press(Message::DemoPressed);
+            widget::tile_cursor_ring(t, s, selected, focused, tile)
         };
         let tiles = row![
             tile("Rest", false, false),
             tile("Selected", true, false),
             tile("Focused", false, true),
+            tile("Both", true, true),
         ]
         .spacing(t.sizes.grid_tile_gap);
 
@@ -2458,7 +2477,7 @@ impl Gallery {
         // icon-bearing composite is the shell-only "Launcher grid" section
         // further down.
         let app_tile = |label: &'static str, selected: bool, focused: bool| {
-            button(
+            let tile = button(
                 container(text(label).size(t.typography.role(TypeRole::Secondary).size))
                     .align_x(iced::Center)
                     .align_y(iced::Center)
@@ -2468,12 +2487,14 @@ impl Gallery {
             .style(style::button::app_tile(t, s, selected, focused))
             .width(t.sizes.launcher_tile)
             .height(t.sizes.launcher_tile)
-            .on_press(Message::DemoPressed)
+            .on_press(Message::DemoPressed);
+            widget::tile_cursor_ring(t, s, selected, focused, tile)
         };
         let app_tiles = row![
             app_tile("Rest", false, false),
             app_tile("Selected", true, false),
             app_tile("Focused", false, true),
+            app_tile("Both", true, true),
         ]
         .spacing(t.sizes.launcher_tile_gap);
 
@@ -3144,9 +3165,10 @@ impl Gallery {
     }
 
     /// `widget::split_view` (style guide §8): two file lists, each with its
-    /// second row selected. The left pane has the keyboard focus until you
-    /// press in the right one; the other pane is dimmed and its selected row
-    /// is softer. Drag the divider.
+    /// second row selected, with the cursor on it. The left pane has the
+    /// keyboard focus until you press in the right one; the other pane is
+    /// dimmed, its selected row is softer and its cursor does not show. Drag
+    /// the divider.
     /// Every color in a row comes from the theme that `view` is given.
     fn split_view_specimen(&self, s: Chrome) -> Element<'_, Message> {
         let split = widget::split_view(
@@ -3163,7 +3185,7 @@ impl Gallery {
                     } else {
                         (g.text.primary, g.text.tertiary)
                     };
-                    button(widget::centered(
+                    let file = button(widget::centered(
                         row![
                             icon(t, *glyph, t.sizes.icon_row, label.into_iced()),
                             text(*name).size(t.typography.role(TypeRole::Body).size),
@@ -3175,12 +3197,12 @@ impl Gallery {
                         .spacing(t.sizes.pill_gap)
                         .align_y(iced::Center),
                     ))
-                    .style(t.list_row(selected, false))
+                    .style(t.list_row(selected, selected))
                     .width(Fill)
                     .height(t.sizes.list_row)
                     .padding(PADDINGS.strip)
-                    .on_press(Message::DemoPressed)
-                    .into()
+                    .on_press(Message::DemoPressed);
+                    t.row_cursor_ring(selected, selected, file)
                 });
                 // The caption sets no color, so it shows the inherited one.
                 let caption = container(text("Name").size(t.typography.role(TypeRole::Label).size))
@@ -3817,7 +3839,7 @@ impl Gallery {
     /// (`launcher_tile_icon`) over a label band (`launcher_tile_label`).
     /// The gallery bundles no app icons, so every cell shows the
     /// missing-icon fallback — `container::icon_placeholder` with
-    /// `Icon::LayoutGrid` — in its rest, selected and focused states.
+    /// `Icon::LayoutGrid` — at rest, selected, focused and both.
     fn launcher_grid_row(&self) -> Element<'_, Message> {
         let t = &self.theme;
         let caption = convert::ColorExt::into_iced(t.shell.text.tertiary);
@@ -3838,12 +3860,13 @@ impl Gallery {
             let name = container(text(label).size(t.typography.role(TypeRole::Label).size))
                 .height(t.sizes.launcher_tile_label)
                 .align_y(iced::Center);
-            button(column![placeholder, name].align_x(iced::Center).width(Fill))
+            let tile = button(column![placeholder, name].align_x(iced::Center).width(Fill))
                 .style(style::button::app_tile(t, Chrome::Shell, selected, focused))
                 .width(t.sizes.launcher_tile)
                 .height(t.sizes.launcher_tile)
                 .padding(0)
-                .on_press(Message::DemoPressed)
+                .on_press(Message::DemoPressed);
+            widget::tile_cursor_ring(t, Chrome::Shell, selected, focused, tile)
         };
 
         row![
@@ -3851,6 +3874,7 @@ impl Gallery {
                 cell("Files", false, false),
                 cell("Terminal", true, false),
                 cell("Settings", false, true),
+                cell("Monitor", true, true),
             ]
             .spacing(t.sizes.launcher_tile_gap),
             column![
