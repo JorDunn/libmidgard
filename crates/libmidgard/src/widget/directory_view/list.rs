@@ -19,7 +19,7 @@ use crate::style;
 use crate::widget::{centered, row_cursor_ring, EntryKind, SortKey};
 
 /// The widths of the last two columns. The name takes the rest.
-const SIZE_COLUMN: f32 = 84.0;
+const SIZE_COLUMN: f32 = 100.0;
 const DATE_COLUMN: f32 = 168.0;
 
 /// The heads of the columns, `width` wide. A press on one sorts by it.
@@ -90,10 +90,11 @@ fn head_cell<'a, M>(
 }
 
 /// The space at the end of a column whose values are at its right, before
-/// those of the next.
+/// those of the next. Two values in the mono family need more than the space of
+/// a letter between them, or they read as one.
 fn inset<M>(view: &DirectoryView<'_, M>, align: Horizontal) -> f32 {
     if align == Horizontal::Right {
-        view.t.sizes.pill_gap
+        3.0 * view.t.sizes.pill_gap
     } else {
         0.0
     }

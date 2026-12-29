@@ -38,6 +38,7 @@ pub enum PlaceKind {
 
 /// A directory that the user goes to often.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Place {
     /// What the sidebar shows. Bytes of a name that are not UTF-8 show as
     /// `U+FFFD`; `path` keeps them.
@@ -55,7 +56,8 @@ const FILE_LIMIT: u64 = 1 << 20;
 /// The places, from the home directory and the contents of the two files:
 /// Home, then the user directories of `user_dirs` (`user-dirs.dirs`), then the
 /// bookmarks of `bookmarks` (`gtk-3.0/bookmarks`). Pass an empty slice for a
-/// file that there is none of.
+/// file that there is none of. If `home` is not an absolute path, Home and the
+/// user directories in it are left out.
 ///
 /// It reads no file and no environment variable. It does not check that a
 /// directory exists, and it keeps two places of the same directory.
@@ -71,11 +73,14 @@ const FILE_LIMIT: u64 = 1 << 20;
 ///
 /// The files may hold any bytes. A line that cannot be read is skipped.
 pub fn places(home: &Path, user_dirs: &[u8], bookmarks: &[u8]) -> Vec<Place> {
-    let mut list = vec![Place {
-        label: "Home".to_owned(),
-        path: home.to_path_buf(),
-        kind: PlaceKind::Home,
-    }];
+    let mut list = Vec::new();
+    if home.is_absolute() {
+        list.push(Place {
+            label: "Home".to_owned(),
+            path: home.to_path_buf(),
+            kind: PlaceKind::Home,
+        });
+    }
     list.extend(user_directories(home, user_dirs));
     list.extend(bookmarks.split(|&b| b == b'\n').filter_map(bookmark));
     list
@@ -87,7 +92,8 @@ pub fn places(home: &Path, user_dirs: &[u8], bookmarks: &[u8]) -> Vec<Place> {
 /// The files are `user-dirs.dirs` and `gtk-3.0/bookmarks` in
 /// `$XDG_CONFIG_HOME`, or in `~/.config` when that is unset or empty. A file
 /// that is missing, cannot be read, is a named pipe or is over 1 MiB counts as
-/// empty. With no `HOME`, the list is empty.
+/// empty. With no `HOME`, or one that is not an absolute path, the list is
+/// empty.
 ///
 /// It reads the files each time: call it at the start of the app and keep the
 /// list, not in `view`.
@@ -100,7 +106,8 @@ pub fn places(home: &Path, user_dirs: &[u8], bookmarks: &[u8]) -> Vec<Place> {
 /// ```
 pub fn read_places(env: &Env) -> Vec<Place> {
     let set = |v: &Option<OsString>| v.clone().filter(|v| !v.is_empty());
-    let Some(home) = set(&env.home).map(PathBuf::from) else {
+    let home = set(&env.home).map(PathBuf::from);
+    let Some(home) = home.filter(|home| home.is_absolute()) else {
         return Vec::new();
     };
     let config = set(&env.xdg_config_home).map_or_else(|| home.join(".config"), PathBuf::from);
@@ -159,7 +166,7 @@ fn user_directory(home: &Path, value: &[u8]) -> Option<PathBuf> {
     let quoted = value.strip_prefix(b"\"")?;
     let (start, quoted) = match quoted.strip_prefix(b"$HOME") {
         // Not `$HOMEWORK`, which is another variable.
-        Some(rest) if matches!(rest.first(), Some(b'/' | b'"')) => {
+        Some(rest) if home.is_absolute() && matches!(rest.first(), Some(b'/' | b'"')) => {
             (home.as_os_str().as_bytes(), rest)
         }
         _ => (&[][..], quoted),

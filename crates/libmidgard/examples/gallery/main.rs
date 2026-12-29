@@ -2894,12 +2894,9 @@ impl Gallery {
                 Message::PathSubmitted,
             )
         };
-        let trash = PlacesRow {
-            title: "Trash".into(),
-            icon: Some(Icon::Trash2),
-            current: self.trash_open,
-            on_press: Message::TrashOpened,
-        };
+        let mut trash = PlacesRow::new("Trash", Message::TrashOpened);
+        trash.icon = Some(Icon::Trash2);
+        trash.current = self.trash_open;
         let places = widget::places_sidebar(
             t,
             s,
@@ -4212,6 +4209,9 @@ fn gallery_files() -> Directory {
     let odd = [
         "A film with a name that is far too long for its row and for its tile.mkv".into(),
         "two\nlines.txt".into(),
+        // It must not read as `exe.png`.
+        "\u{202e}gnp.exe".into(),
+        "מסמך חשוב.pdf".into(),
         "日本語のとても長いファイル名のドキュメント.pdf".into(),
         not_utf_8,
     ];
@@ -4219,7 +4219,7 @@ fn gallery_files() -> Directory {
     let mut link = DirectoryEntry::new("Link to Music", EntryKind::Directory);
     link.is_symlink = true;
     let numbered =
-        (1..100_000 - 12).map(|i| DirectoryEntry::new(format!("track {i}.flac"), EntryKind::File));
+        (1..100_000 - 14).map(|i| DirectoryEntry::new(format!("track {i}.flac"), EntryKind::File));
     let entries = (directories.into_iter().chain(pictures).chain(odd))
         .chain([link])
         .chain(numbered);

@@ -59,8 +59,25 @@ const ROWS_WITHOUT_LIMIT: f32 = 10.0;
 ///
 /// **Size.** The view fills its room. Give it a limited height: it scrolls by
 /// itself, and builds only the rows near the screen, so a directory can have
-/// 100,000 entries. A row is `sizes.list_row` tall whatever its name holds, and
-/// a name that does not fit ends in `…`.
+/// 100,000 entries. A row is `sizes.list_row` tall whatever its name holds.
+///
+/// **Names.** A name that does not fit ends in `…`, and so does one of more than
+/// 255 characters. Some names do not show as they are, and two of them can look
+/// the same:
+///
+/// - a control character or a line break shows as a space;
+/// - a character that sets the direction of text (`U+061C`, `U+200E`, `U+200F`,
+///   `U+202A` to `U+202E` and `U+2066` to `U+2069`) shows as `U+FFFD`, `�`.
+///   Otherwise `gnp.exe` with `U+202E` before it would read `exe.png`. Names in
+///   scripts from right to left show as usual;
+/// - bytes that are not UTF-8 show as `U+FFFD` too.
+///
+/// Other characters without a width, such as `U+200B`, stay and do not show.
+/// This changes only what is drawn: [`Directory::selected`] has the real name.
+///
+/// **Dates** are in UTC unless the app gives [`dates`](DirectoryView::dates).
+/// The app's own can also write a time before 1970, which without it shows as
+/// nothing, as an unknown one does.
 ///
 /// **Pointer.** A click selects an entry, and a double-click activates it. For
 /// Ctrl and Shift see [`SelectionMode`](super::SelectionMode). A press on a head
@@ -77,8 +94,11 @@ const ROWS_WITHOUT_LIMIT: f32 = 10.0;
 ///
 /// - Up, Down, Page Up, Page Down, Home and End move the cursor and select
 ///   what is there. In a grid Up and Down go by a row of tiles, and Left and
-///   Right by one tile. With Shift they select a range;
-/// - Enter activates what is selected;
+///   Right by one tile. If the last row is short, Down from a tile with none
+///   under it goes to the last tile. In the last row, Down stays where it is.
+///   With Shift they select a range;
+/// - Enter activates what is selected. With nothing selected it is left to the
+///   app;
 /// - letters go to the next name that starts with them.
 ///
 /// All other keys are left to the app, and so are these with another modifier.
@@ -205,7 +225,8 @@ impl<'a, M> DirectoryView<'a, M> {
 
     /// Writes the dates of a list with `write`, such as in the time zone and
     /// the language of the user. Without it they are in UTC, as
-    /// `2026-08-10 09:41`, because `libmidgard` does not know the time zone.
+    /// `2026-08-10 09:41`, because `libmidgard` does not know the time zone, and
+    /// a time before 1970 shows as nothing.
     /// The column has room for about 22 characters.
     pub fn dates(mut self, write: impl Fn(SystemTime) -> String + 'a) -> Self {
         self.dates = Some(Box::new(write));
@@ -315,7 +336,8 @@ impl<'a, M> DirectoryView<'a, M> {
             Key::Named(Named::End) => Some(Motion::Last),
             // With nothing to activate, a dialog can use the key.
             Key::Named(Named::Enter) => {
-                let enter = !extend && self.directory.has_selection();
+                let selects = state.selects || self.directory.has_selection();
+                let enter = !extend && selects;
                 return enter.then_some(Act::Enter);
             }
             _ => None,
@@ -365,6 +387,19 @@ struct Shown {
     cursor: Option<usize>,
 }
 
+/// Where the user left the view. Each change of the columns rounds to a row, so
+/// from one size to the next the first items would move away.
+#[derive(Debug, Clone, Copy)]
+struct Anchor {
+    geometry: Geometry,
+    offset: f32,
+    /// The number of entries it is for.
+    len: usize,
+    /// The offset that the last layout made of it. At another one, the user has
+    /// scrolled.
+    now: f32,
+}
+
 /// What a view keeps for itself.
 #[derive(Default)]
 struct State {
@@ -378,6 +413,11 @@ struct State {
     followed: (u64, u64),
     /// The entry of the last click, for a double-click.
     clicked: Option<(OsString, Instant)>,
+    /// Whether the app has an action to do that selects an entry, so that
+    /// `directory` does not say yet what Enter is for.
+    selects: bool,
+    /// Where the scrolling comes from after a change of size.
+    anchor: Option<Anchor>,
     /// What the app was told to be in view, and of which directory.
     told: Option<(u64, Range<usize>)>,
 }
@@ -406,25 +446,45 @@ impl State {
         })
     }
 
-    /// Where to scroll to in a new layout.
-    fn next_offset(&self, directory: &Directory, on: &Screen) -> f32 {
+    /// Where to scroll to in a new layout, as its `now`.
+    fn next_anchor(&self, directory: &Directory, on: &Screen) -> Anchor {
+        let len = directory.len();
         let same_directory = self.followed.0 == directory.epoch();
         let old = self.shown.as_ref().filter(|_| same_directory);
-        let mut offset = old.map_or(0.0, |old| on.geometry.carry(&old.on.geometry, self.offset));
+        let at = |geometry, offset| Anchor {
+            geometry,
+            offset,
+            len,
+            now: offset,
+        };
+        let mut anchor = old.map_or(at(on.geometry, 0.0), |old| {
+            let kept = self.anchor.filter(|a| a.now == self.offset && a.len == len);
+            kept.unwrap_or(at(old.on.geometry, self.offset))
+        });
+        let mut offset = match old {
+            Some(old) if old.on != *on => on.geometry.carry(&anchor.geometry, anchor.offset),
+            _ => anchor.now,
+        };
+        let mut moved = false;
         if let Some(cursor) = directory.cursor() {
             let had_cursor_in_view = old.is_some_and(|old| {
                 let Screen { geometry, view, .. } = old.on;
                 let on_screen = geometry.on_screen(self.offset, view, usize::MAX);
                 old.on != *on && old.cursor.is_some_and(|c| on_screen.contains(&c))
             });
-            let moved = self.followed != (directory.epoch(), directory.moves());
+            moved = self.followed != (directory.epoch(), directory.moves());
             if moved || had_cursor_in_view {
                 offset = on.geometry.reveal(cursor, offset, on.view);
             }
         }
         let most = on.geometry.height(directory.len()) - on.view;
         // iced scrolls to whole pixels.
-        offset.min(most).max(0.0).round()
+        let offset = offset.min(most).max(0.0).round();
+        if moved {
+            return at(on.geometry, offset);
+        }
+        anchor.now = offset;
+        anchor
     }
 
     /// The action for a click. A second one on the same entry in time is a
@@ -516,8 +576,10 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for DirectoryView<'_, M> {
         tree::State::new(State::default())
     }
 
-    fn diff(&self, _tree: &mut Tree) {
-        // `layout` does it, when the content is built.
+    fn diff(&self, tree: &mut Tree) {
+        // A new view comes after the app has handled the messages of the last.
+        tree.state.downcast_mut::<State>().selects = false;
+        // `layout` does the content, when it is built.
     }
 
     fn size(&self) -> Size<Length> {
@@ -554,7 +616,9 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for DirectoryView<'_, M> {
                 width,
                 view: body.height,
             };
-            let to = state.next_offset(self.directory, &on);
+            let anchor = state.next_anchor(self.directory, &on);
+            let to = anchor.now;
+            state.anchor = Some(anchor);
             let built = geometry.near_screen(to, on.view, self.directory.len());
             self.content = self.build(&on, built.clone(), state.focused);
             state.shown = Some(Shown {
@@ -633,8 +697,10 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for DirectoryView<'_, M> {
                     Part::Item(place) => {
                         let entry = self.directory.at(place);
                         let name = entry.map(|(entry, _)| entry.name.clone());
+                        let mut state = state.borrow_mut();
+                        state.selects = true;
                         // Only an entry can be pressed.
-                        state.borrow_mut().click(name.unwrap_or_default(), now)
+                        state.click(name.unwrap_or_default(), now)
                     }
                 })
             });
@@ -655,6 +721,7 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for DirectoryView<'_, M> {
                     if is_held_enter(event) {
                         shell.capture_event();
                     } else if let Some(act) = self.answer(state, event, now) {
+                        state.selects = true;
                         shell.publish(publish(act));
                         shell.capture_event();
                     }

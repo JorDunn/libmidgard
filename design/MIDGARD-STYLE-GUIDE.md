@@ -893,7 +893,7 @@ tiles (`widget::directory_grid`). Both are built from the parts of
 | Part | Recipe |
 |---|---|
 | Row | A list row, `list_row` tall, with an `icon_row` icon and the name in `Body` type. Then the size and the date, in `Secondary` size and the mono family |
-| Column heads | A `list_row` band over the rows, with buttons in `Label` type (`button::bare`). The one that sorts has an `ArrowDownAZ` icon, or `ArrowUpAZ` when the order is descending. The size and its head are at the right of their column |
+| Column heads | A `list_row` band over the rows, with buttons in `Label` type (`button::bare`). The one that sorts has an `ArrowDownAZ` icon, or `ArrowUpAZ` when the order is descending. The size and its head are at the right of their column, three times `pill_gap` before the date, so that the two do not read as one value |
 | Tile | A grid tile, `grid_tile` wide and `grid_tile_label` taller than that, with `grid_tile_gap` between tiles and round them. An `icon_bare` icon over the name in `Secondary` type |
 | Picture | The [thumbnail](#thumbnail) of the entry in place of its icon, if the app has one. In a tile it is `gap_tight` in from each side, so that the ring and the selection show round it |
 | Link | A `Link` icon after the name, as large as its type |
@@ -903,8 +903,14 @@ The icon shows the kind of file by its shape, never by a color. Icons are `text.
 and `on_selection` on a selected row or tile.
 
 A name stays on one line and ends in `…` where it does not fit. No name changes the height
-of a row or a tile. The grid has as many columns as the width holds, and the scrollbar is
-beside the entries.
+of a row or a tile, and none can pass for another by turning its letters round: a character
+that sets the direction of text shows as `�`, as bytes that are not UTF-8 do. A control
+character shows as a space. Names in scripts from right to left show as usual.
+
+Dates are in UTC unless the app writes them itself (`DirectoryView::dates`), such as in the
+time zone of the user.
+
+The grid has as many columns as the width holds, and the scrollbar is beside the entries.
 
 The view is one stop for the Tab key. The [ring](#focus) is on the entry with the cursor,
 as on any row or tile, and only while the view has the focus. While there is no cursor, as in

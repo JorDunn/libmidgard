@@ -31,7 +31,8 @@ pub enum EntryKind {
 #[non_exhaustive]
 pub struct DirectoryEntry {
     /// The name in its directory, in any bytes. No two entries of a directory
-    /// have the same one.
+    /// have the same one. For how a view shows it, see
+    /// [`directory_list`](crate::widget::directory_list).
     pub name: OsString,
     /// What it is. For a symbolic link this is up to the app: with the kind of
     /// what it points to, a link to a directory sorts and looks like one.

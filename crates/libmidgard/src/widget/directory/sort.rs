@@ -30,7 +30,15 @@ pub enum SortKey {
 ///
 /// Directories come first in every order. Entries that are equal by the key
 /// are in the order of their names, whatever the direction.
+///
+/// ```
+/// use midgard::widget::{Sort, SortKey};
+///
+/// let mut latest_first = Sort::new(SortKey::Modified);
+/// latest_first.descending = true;
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
 pub struct Sort {
     /// What to sort by.
     pub key: SortKey,
@@ -39,6 +47,15 @@ pub struct Sort {
 }
 
 impl Sort {
+    /// The order by `key`, the smallest, oldest or first in front. Set the
+    /// other fields after it.
+    pub fn new(key: SortKey) -> Self {
+        Self {
+            key,
+            descending: false,
+        }
+    }
+
     pub(super) fn compare(self, a: &DirectoryEntry, b: &DirectoryEntry) -> Ordering {
         let after_directories = |entry: &DirectoryEntry| entry.kind != EntryKind::Directory;
         let by_name = || natural(a.name.as_bytes(), b.name.as_bytes());

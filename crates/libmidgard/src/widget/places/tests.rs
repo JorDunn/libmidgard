@@ -182,6 +182,15 @@ fn no_bytes_make_the_parsers_panic() {
     }
 }
 
+#[test]
+fn every_place_is_absolute_whatever_the_home_directory() {
+    let dirs = b"XDG_MUSIC_DIR=\"$HOME/m\"\nXDG_VIDEOS_DIR=\"/srv/v\"\n";
+    for home in ["", "kari", "./kari", "../kari"] {
+        let got = places(Path::new(home), dirs, b"file:///srv Served");
+        assert_eq!(labels(got), ["Videos", "Served"], "{home:?}");
+    }
+}
+
 /// A temp folder, removed on drop.
 struct Tmp(PathBuf);
 
@@ -245,6 +254,8 @@ fn missing_files_give_home_only_and_no_home_gives_nothing() {
     let got = read_places(&env(&tmp.0, None));
     assert_eq!(labels(got), ["Home"]);
     assert_eq!(read_places(&Env::default()), []);
+    // The files of a relative one would depend on where the app was started.
+    assert_eq!(read_places(&env(Path::new("kari"), Some(&tmp.0))), []);
 }
 
 #[test]

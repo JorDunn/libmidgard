@@ -16,7 +16,9 @@ use super::{sidebar_list, SidebarEntry};
 use crate::icon::Icon;
 
 /// A row of the app's own in a [`places_sidebar`], such as Trash or a drive.
+/// Make one with [`PlacesRow::new`].
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PlacesRow<'a, M> {
     /// The title.
     pub title: Cow<'a, str>,
@@ -26,6 +28,19 @@ pub struct PlacesRow<'a, M> {
     pub current: bool,
     /// What the row sends when it is chosen.
     pub on_press: M,
+}
+
+impl<'a, M> PlacesRow<'a, M> {
+    /// A row without an icon that is not `current`. Set the other fields after
+    /// it.
+    pub fn new(title: impl Into<Cow<'a, str>>, on_press: M) -> Self {
+        Self {
+            title: title.into(),
+            icon: None,
+            current: false,
+            on_press,
+        }
+    }
 }
 
 /// The [`sidebar_list`](super::sidebar_list) of a file browser: an entry for
@@ -57,12 +72,8 @@ pub struct PlacesRow<'a, M> {
 /// let t = Theme::default();
 /// // An app reads the places once, and keeps them.
 /// let places = widget::read_places(&Env::from_process());
-/// let trash = PlacesRow {
-///     title: "Trash".into(),
-///     icon: Some(Icon::Trash2),
-///     current: false,
-///     on_press: Message::OpenTrash,
-/// };
+/// let mut trash = PlacesRow::new("Trash", Message::OpenTrash);
+/// trash.icon = Some(Icon::Trash2);
 /// let _sidebar = widget::places_sidebar(
 ///     &t,
 ///     Chrome::Window,

@@ -344,6 +344,30 @@ fn enter_activates_the_selection_once_and_is_else_left_to_the_app() {
 }
 
 #[test]
+fn enter_right_after_a_first_selection_is_for_that_entry() {
+    let down = |files: &mut Files| files.app.press(Named::ArrowDown);
+    let click = |files: &mut Files| files.app.click(FIRST);
+    let actions: [fn(&mut Files) -> Vec<DirectoryAction>; 2] = [down, click];
+    for select in actions {
+        let mut files = multiple(Look::List, 3);
+        files.focus();
+        // Both events come before the app handles a message.
+        let mut messages = select(&mut files);
+        messages.extend(files.app.press(Named::Enter));
+        assert!(files.app.captured, "not for the button of a dialog");
+        files.answer(messages);
+        assert_eq!(files.events, [DirectoryEvent::Activated]);
+        assert_eq!(files.selected(), ["0"]);
+
+        // What the view sent for one directory says nothing about the next.
+        files.directory = numbered(SelectionMode::Multiple, 3);
+        files.show();
+        assert_eq!(files.app.press(Named::Enter), []);
+        assert!(!files.app.captured, "nothing is selected");
+    }
+}
+
+#[test]
 fn other_keys_and_all_keys_without_the_focus_are_left_to_the_app() {
     let mut files = multiple(Look::List, 3);
     assert_eq!(files.app.press(Named::ArrowDown), []);
@@ -457,9 +481,93 @@ fn no_name_changes_the_height_of_a_row_or_a_tile() {
     }
 }
 
+/// Files with these names, in a view that is high enough for all of them.
+fn named(look: Look, names: &[&str]) -> Files {
+    let mut directory = Directory::new(SelectionMode::Single);
+    directory.set_entries((names.iter()).map(|name| DirectoryEntry::new(*name, EntryKind::File)));
+    let mut files = Files::new(look, directory);
+    files.app.resize(Size::new(500.0, 900.0));
+    assert_eq!(files.built().len(), names.len());
+    files
+}
+
+#[test]
+fn a_name_cannot_turn_its_letters_round() {
+    let controls = ['\u{61c}', '\u{200e}', '\u{200f}']
+        .into_iter()
+        .chain('\u{202a}'..='\u{202e}')
+        .chain('\u{2066}'..='\u{2069}');
+    for look in LOOKS {
+        for control in controls.clone() {
+            let name = format!("a{control}gnp.exe");
+            let mut files = named(look, &[&name]);
+            let texts = files.texts();
+            let shown = "a\u{fffd}gnp.exe".to_owned();
+            assert!(texts.contains(&shown), "{look:?}, {control:?}: {texts:?}");
+            files.focus();
+            files.key(Named::Home, NONE);
+            assert_eq!(files.selected(), [name], "the app gets the real name");
+        }
+    }
+}
+
+#[test]
+fn names_in_scripts_from_right_to_left_show_as_they_are() {
+    let names = ["שלום.txt", "مرحبا ١٢.pdf", "می\u{200c}خواهم.md"];
+    for look in LOOKS {
+        let texts = named(look, &names).texts();
+        for name in names {
+            assert!(texts.contains(&name.to_owned()), "{name}: {texts:?}");
+        }
+    }
+}
+
+#[test]
+fn a_long_name_without_any_width_is_cut_before_it_is_shaped() {
+    for look in LOOKS {
+        for letter in ["\u{301}", "\u{200b}", "\u{200d}"] {
+            // The text of the widget is what it shapes.
+            let texts = named(look, &[&letter.repeat(20_000)]).texts();
+            let name = (texts.iter().find(|text| text.contains(letter))).expect("the name");
+            assert!(name.chars().count() <= 256, "{letter:?}");
+            assert!(name.ends_with('…'), "{letter:?} is cut");
+            // As long as a name can be on Linux.
+            let whole = letter.repeat(255 / letter.len());
+            assert!(named(look, &[&whole]).texts().contains(&whole));
+        }
+    }
+}
+
+#[test]
+fn the_size_and_the_date_do_not_read_as_one_value() {
+    for (t, cx) in every_theme_and_chrome() {
+        let mut directory = Directory::new(SelectionMode::Single);
+        directory.set_entries([80_794, 1023 * 1024 + 900].map(|size| {
+            let mut entry = DirectoryEntry::new(size.to_string(), EntryKind::File);
+            entry.size = size;
+            entry.modified = Some(UNIX_EPOCH);
+            entry
+        }));
+        let texts = Files::styled(Look::List, directory, &t, cx)
+            .app
+            .seen()
+            .texts;
+        let sizes = texts.iter().filter(|(text, _)| text.ends_with(" KB"));
+        let dates = texts.iter().filter(|(text, _)| text.starts_with("1970"));
+        let pairs: Vec<_> = sizes.zip(dates).collect();
+        assert_eq!(pairs.len(), 2);
+        for ((size, at), (_, date)) in pairs {
+            let apart = date.x - (at.x + at.width);
+            // More than two letters of the mono family.
+            let least = 1.5 * t.typography.roles.secondary.size;
+            assert!(apart >= least, "{size:?} is {apart} from its date");
+        }
+    }
+}
+
 #[test]
 fn a_name_in_wide_letters_stays_in_its_column() {
-    for (look, room) in [(Look::List, 208.0), (Look::Grid, 88.0)] {
+    for (look, room) in [(Look::List, 192.0), (Look::Grid, 88.0)] {
         for is_symlink in [false, true] {
             let mut entry = DirectoryEntry::new("W".repeat(40), EntryKind::File);
             entry.is_symlink = is_symlink;
@@ -513,6 +621,36 @@ fn a_change_of_size_or_look_keeps_the_place() {
     files.look = Look::Grid;
     files.show();
     assert!(files.is_whole_in_view(first));
+}
+
+#[test]
+fn many_changes_of_size_do_not_move_the_first_items_away() {
+    let mut files = multiple(Look::Grid, 100_000);
+    /// The items of the first row on the screen.
+    fn first_row(files: &Files) -> Range<usize> {
+        let on = files.state().shown.as_ref().expect("entries").on;
+        let on_screen = (on.geometry).on_screen(files.state().offset, on.view, 100_000);
+        on_screen.start..on_screen.start + on.geometry.columns
+    }
+    files.app.wheel(Point::new(50.0, 200.0), -710_050.0);
+    // Once more from where the user scrolls to in between.
+    for room in [ROOM, Size::new(400.0, 300.0)] {
+        files.app.resize(room);
+        files.app.wheel(Point::new(50.0, 200.0), -5000.0);
+        let (top, offset) = (first_row(&files).start, files.state().offset);
+        assert!(top > 0);
+        for step in 0..160_u8 {
+            let width = 130.0 + 60.0 * f32::from(step % 13);
+            files.app.resize(Size::new(width, 300.0 + f32::from(step)));
+            let row = first_row(&files);
+            assert!(row.contains(&top), "{width} wide, step {step}: {row:?}");
+            let before = files.state().offset;
+            files.show();
+            assert_eq!(files.state().offset, before, "only a change of size moves");
+        }
+        files.app.resize(room);
+        assert_eq!(files.state().offset, offset);
+    }
 }
 
 #[test]
