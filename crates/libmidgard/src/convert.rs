@@ -716,6 +716,7 @@ mod tests {
                 checkbox(true).style(style::toggles::checkbox(&t, cx)),
                 toggler(true).style(style::toggles::toggler(&t, cx)),
                 widget::hairline(&t, cx),
+                widget::life_rule(&t, cx, 0.5, 1.0),
                 widget::focus_frame(&t, cx, true, text("focus")),
                 canvas(Capture(SelectionChrome::new(&t, cx, ScrimKind::Capture)))
                     .width(80)

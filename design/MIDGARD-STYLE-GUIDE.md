@@ -1345,7 +1345,10 @@ sit in a footer: `button::rest` to dismiss, `button::active` to confirm.
 `radius.card`, the `overlay` elevation. It holds an `icon_tile` square
 (`notification::icon_tile`: `fill.subtle`, `radius.tile`), a title in `BodyStrong` with
 the app name right-aligned in `text.tertiary`, body text, optional buttons at rest, and
-a life rule across the bottom (`notification::life_rule`, in `active`). An urgent card
+a life rule along the bottom (`widget::life_rule`, in `active` on a `fill.subtle`
+track). The rule and its track are inset from each side by `radius.card`, so they stay on
+the straight part of the edge and never show outside a rounded corner; on a square card
+they run from edge to edge. An urgent card
 is `notification_card_urgent`: a ring in `interaction.active` at `stroke.ring` and no
 life rule. The ring says "live"; the wording says how serious it is.
 
