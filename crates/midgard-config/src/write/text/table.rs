@@ -141,20 +141,7 @@ pub(super) fn insert_element(
     }
     let new = if let Some(next) = list.get(index) {
         let header = next.span().ok_or("a table has no place")?;
-        let mut at = 0;
-        let mut comments = None;
-        for line in text[..first_on_line(text, header.start)].split_inclusive('\n') {
-            if line.trim_start_matches(BOM).trim_start().starts_with('#') {
-                comments.get_or_insert(at);
-            } else {
-                comments = None;
-            }
-            at += line.len();
-        }
-        let mut at = comments.unwrap_or(at);
-        if at == 0 && text.starts_with(BOM) {
-            at = BOM.len_utf8();
-        }
+        let at = above_comments(text, &document, first_on_line(text, header.start));
         super::insert(text, at, &format!("{section}{end}"))
     } else {
         let mut found = Vec::new();
@@ -167,6 +154,34 @@ pub(super) fn insert_element(
         super::insert(text, at, &format!("{unfinished}{end}{section}"))
     };
     checked(new)
+}
+
+/// The start of the comment lines right above the header line at `header`, or
+/// `header` itself if there are none.
+fn above_comments(text: &str, document: &Document<&str>, header: usize) -> usize {
+    // Only below the last header or value before it: a line of a string can
+    // look like a comment.
+    let mut all = Vec::new();
+    // The top of the file has a place too, but no header.
+    collect_inside(text, document.as_table(), &mut all);
+    let before = all.iter().map(|cut| cut.range.end);
+    let floor = before.filter(|end| *end <= header).max();
+    let mut at = floor.map_or(0, |end| line_end(text, end));
+    let mut comments = None;
+    for line in text[at..header].split_inclusive('\n') {
+        if line.trim_start_matches(BOM).trim_start().starts_with('#') {
+            comments.get_or_insert(at);
+        } else {
+            comments = None;
+        }
+        at += line.len();
+    }
+    let at = comments.unwrap_or(header);
+    if at == 0 && text.starts_with(BOM) {
+        BOM.len_utf8()
+    } else {
+        at
+    }
 }
 
 /// A header, or a key with its value.
@@ -200,6 +215,11 @@ fn collect(text: &str, table: &toml_edit::Table, found: &mut Vec<Cut>) {
             });
         }
     }
+    collect_inside(text, table, found);
+}
+
+/// As [`collect`], without the header of the table itself.
+fn collect_inside(text: &str, table: &toml_edit::Table, found: &mut Vec<Cut>) {
     for (name, item) in table.iter() {
         match item {
             Item::Value(value) => {

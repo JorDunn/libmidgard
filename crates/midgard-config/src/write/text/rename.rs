@@ -39,29 +39,7 @@ pub(in super::super) fn rename(text: &str, path: &[&str], new: &str) -> Result<S
     for place in scan.found.into_iter().rev() {
         result = splice(&result, place, &name);
     }
-    let result = checked(result)?;
-    // A guard against a place that was missed or one too many.
-    let value = |text: &str| {
-        let text = text.trim_start_matches(super::BOM);
-        toml::from_str::<toml::Table>(text).map_err(|e| e.message().to_string())
-    };
-    if format!("{:?}", renamed(value(text)?, path, new)) != format!("{:?}", value(&result)?) {
-        return Err("the file is written in a way that cannot be renamed".into());
-    }
-    Ok(result)
-}
-
-/// `table` with the key at `path` under its new name, in the same order.
-fn renamed(table: toml::Table, path: &[&str], new: &str) -> toml::Table {
-    let entry = |(name, value): (String, toml::Value)| match path {
-        [last] if name == *last => (new.into(), value),
-        [first, rest @ ..] if name == *first => match value {
-            toml::Value::Table(inner) => (name, renamed(inner, rest, new).into()),
-            value => (name, value),
-        },
-        _ => (name, value),
-    };
-    table.into_iter().map(entry).collect()
+    checked(result)
 }
 
 struct Scan<'a> {

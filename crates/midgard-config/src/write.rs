@@ -16,6 +16,7 @@ use toml::ser::ValueSerializer;
 use crate::config::tables;
 use crate::{Config, ConfigError};
 
+mod check;
 mod replace;
 mod selection;
 mod text;
@@ -87,7 +88,7 @@ impl Change {
             .into_iter()
             .chain(names.iter().map(String::as_str))
             .collect();
-        match &self.op {
+        let new: String = match &self.op {
             Op::Set(value) => text::set(text, &path, &value.clone()?),
             Op::Remove => text::remove(text, &path),
             Op::Rename(name) => match key_names(name)?.as_slice() {
@@ -97,7 +98,9 @@ impl Change {
             Op::SetItem(index, value) => text::set_item(text, &path, *index, &value.clone()?),
             Op::InsertItem(index, value) => text::insert_item(text, &path, *index, &value.clone()?),
             Op::RemoveItem(index) => text::remove_item(text, &path, *index),
-        }
+        }?;
+        check::check(text, &new, &path, &self.op)?;
+        Ok(new)
     }
 }
 

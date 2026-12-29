@@ -87,8 +87,8 @@ Crates in a virtual workspace, plus a directory example:
   database per app in `<state>/<app>/state.db`. It is the only code that uses `rusqlite`,
   and it never uses tokio. The crate owns opening, upgrades and errors; each app owns its
   tables. The off-by-default `write` feature adds `Config::edit` (`src/write.rs` and
-  `src/write/`), which sets and removes keys in the user's `config.toml` and keeps every
-  other byte, and `Config::save_selection`, which saves the theme, mode and motion setting
+  `src/write/`), which sets, removes and renames keys and changes list items in the user's
+  `config.toml` and keeps every other byte, and `Config::save_selection`, which saves the theme, mode and motion setting
   to `theme.toml`. `Config::create_theme` and `Config::edit_theme` (`src/write/themes.rs`)
   save the user's own theme files in `<config>/themes`, and only with changes that the
   loader accepts. `src/write/text.rs` (the edit) and `src/write/replace.rs` (links, lock

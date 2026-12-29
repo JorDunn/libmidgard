@@ -450,3 +450,55 @@ fn a_list_of_tables_inside_a_table_of_a_list_can_grow() {
         "[[keys.a]]\n[[keys.a.inner]]\nproportion = 0.1\n\n[[keys.a.inner]]\nproportion = 0.2\n\n[[keys.a]]\nx = 1\n",
     );
 }
+
+/// The last lines of a multi-line string can look like comments.
+#[test]
+fn a_new_table_of_a_list_never_goes_into_a_string() {
+    for quotes in ["\"\"\"", "'''"] {
+        let string = format!("{quotes}\n\n# x{quotes}");
+        // Before the first table, between two, and after a comment.
+        for (head, tail) in [
+            (format!("[keys]\ns = {string}\n"), "[[keys.l]]\nn = 1\n"),
+            (
+                format!("[[keys.l]]\nn = 0\ncmd = {string}\n"),
+                "[[keys.l]]\nn = 1\n",
+            ),
+            (
+                format!("[keys]\ns = [ 1, {string} ] # s\n\n"),
+                "# about\n[[keys.l]]\nn = 1\n",
+            ),
+        ] {
+            let index = usize::from(head.starts_with("[["));
+            for end in ["\n", "\r\n"] {
+                let before = format!("{head}{tail}").replace('\n', end);
+                let new = "[[keys.l]]\nn = 9\n\n";
+                let after = format!("{head}{new}{tail}").replace('\n', end);
+                check(
+                    &before,
+                    |e| e.insert_item("l", index, BTreeMap::from([("n", 9)])),
+                    &after,
+                );
+            }
+        }
+    }
+}
+
+/// The table of the list is the first thing in the file.
+#[test]
+fn a_new_table_of_a_list_can_go_to_the_start_of_the_file() {
+    for bom in ["", "\u{feff}"] {
+        let tmp = Tmp::new();
+        tmp.write(USER, format!("{bom}[[keys.l]]\nn = 1\n"));
+        let config = Config::from_env(&tmp.env());
+        let item = BTreeMap::from([("n", 9)]);
+        config
+            .edit("keys")
+            .insert_item("l", 0, item)
+            .save()
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(tmp.path(USER)).unwrap(),
+            format!("{bom}[[keys.l]]\nn = 9\n\n[[keys.l]]\nn = 1\n")
+        );
+    }
+}
