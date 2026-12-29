@@ -213,6 +213,10 @@ Only true overlays cast shadows: popovers and menus (and tooltips), dialogs, the
 launcher, notification cards and windows. Plain cards, tiles, insets and controls
 never cast one. A theme may use outlines instead of shadows.
 
+A shadow cannot be seen on a dark ground. So on a dark ground, [menus and popovers](#popovers-1)
+and [dialogs](#dialogs) always have an edge, and a theme with no outline for their level does
+not remove it.
+
 ### 2. State rules
 
 | State | How it is drawn |
@@ -1385,13 +1389,30 @@ closed, the arrow keys do nothing to the value.
 
 `container::popover`: opaque `surface.raised`, `radius.popover`, the `popover`
 elevation, `popover_padding`. It sits `popover_top` from the screen top and
-`shell_edge_gap` from the near side. The [popover rules](#popovers) apply.
+`shell_edge_gap` from the near side. The [popover rules](#popovers) apply. It is also the
+surface of a context menu, `menu_width` wide.
+
+On a dark ground it has an [edge](#edge-on-a-dark-ground).
 
 #### Dialogs
 
 A `Modal` scrim, then `dialog::surface` at `dialog_width` in the centre: `surface.raised`,
 `radius.card`, the `overlay` elevation. The title uses `TypeRole::DialogTitle`. Actions
-sit in a footer: `button::rest` to dismiss, `button::active` to confirm.
+sit in a footer: `button::rest` to dismiss, `button::active` to confirm. On a dark ground
+it has an [edge](#edge-on-a-dark-ground).
+
+#### Edge on a dark ground
+
+A ground is dark when its `text.primary` is lighter than its `surface.base`. It is the
+ground that counts, not the mode: the Classic shell is a dark ground in both modes, and
+the Classic window is one in dark mode only.
+
+On a dark ground a menu, a popover and a dialog have an edge. Where the theme's elevation
+level has an outline, as in Index, that outline is the edge. Where it has none, as in
+Classic, the edge is `rule.hairline` laid over `surface.raised`, `stroke.hairline` wide. On
+a light ground the theme's outline and shadow stand as they are. Tooltips and
+notification cards get no added edge. The menu of a [pick list](#pick-lists) and of a
+combo box has a `rule.hairline` outline on every ground. An app sets nothing.
 
 #### Notification card
 
