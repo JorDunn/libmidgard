@@ -1058,11 +1058,11 @@ impl Gallery {
                 self.labeled_surface_row(Chrome::Shell, self.avatar_row()),
                 text("Selection chrome").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(Chrome::Shell, self.selection_chrome_pane()),
-                // The modal dialog kit: a dialog only ever floats over its
-                // scrim, so — like Scrims/Marquee/Avatar/Selection chrome
-                // above — this specimen exists only in shell chrome.
+                // The modal dialog kit, on both grounds: the shell and apps
+                // both open dialogs, and the edge differs by ground.
                 text("Dialog").size(t.typography.role(TypeRole::Section).size),
-                self.labeled_surface_row(Chrome::Shell, self.dialog_column()),
+                self.labeled_surface_row(primary, self.dialog_column(primary)),
+                self.labeled_surface_row(secondary, self.dialog_column(secondary)),
                 // The toast internals: like Dialog above, a toast only ever
                 // floats on the shell layer, so this section is
                 // shell-only too.
@@ -2007,16 +2007,14 @@ impl Gallery {
     /// (`sizes.dialog_width`) centered on top of it — title at
     /// `size.dialog_title` in the display face, body text, and a
     /// `widget::footer_strip` holding `button::rest` (Cancel) /
-    /// `button::active` (Discard) actions. Shell chrome only: a dialog only
-    /// ever floats over its scrim, so unlike most Widgets sections there is
-    /// no window-chrome twin.
-    fn dialog_column(&self) -> Element<'_, Message> {
+    /// `button::active` (Discard) actions.
+    fn dialog_column(&self, s: Chrome) -> Element<'_, Message> {
         let t = &self.theme;
         let size = t.typography.role(TypeRole::Body).size;
 
         let title = widget::text::role(
             t,
-            Chrome::Shell,
+            s,
             TypeRole::DialogTitle,
             widget::text::TextTier::Primary,
             "Discard changes?",
@@ -2024,19 +2022,19 @@ impl Gallery {
 
         let body = text("This file has unsaved edits. Discarding them can't be undone.")
             .size(size)
-            .color(convert::ColorExt::into_iced(t.shell.text.secondary));
+            .color(convert::ColorExt::into_iced(t.ground(s).text.secondary));
 
         let footer = widget::footer_strip(
             t,
-            Chrome::Shell,
+            s,
             row![
                 button(text("Cancel").size(size))
-                    .style(style::button::rest(t, Chrome::Shell))
+                    .style(style::button::rest(t, s))
                     .padding(PADDINGS.dialog_button)
                     .on_press(Message::DemoPressed),
                 Space::new().width(Fill),
                 button(text("Discard").size(size))
-                    .style(style::button::active(t, Chrome::Shell))
+                    .style(style::button::active(t, s))
                     .padding(PADDINGS.dialog_button)
                     .on_press(Message::DemoPressed),
             ]
@@ -2044,7 +2042,7 @@ impl Gallery {
         );
 
         let dialog = container(column![title, body, footer].spacing(16))
-            .style(style::dialog::surface(t, Chrome::Shell))
+            .style(style::dialog::surface(t, s))
             .padding(t.sizes.popover_padding)
             .width(t.sizes.dialog_width);
 
@@ -2053,7 +2051,7 @@ impl Gallery {
         // guide's 7px compositor blur (`sizes.scrim_blur_modal`) has no
         // iced-side render step — see `style::dialog`'s module docs.
         container(dialog)
-            .style(style::container::scrim(t, Chrome::Shell, ScrimKind::Modal))
+            .style(style::container::scrim(t, s, ScrimKind::Modal))
             .width(Fill)
             .height(320)
             .align_x(iced::Center)
@@ -2623,6 +2621,8 @@ impl Gallery {
             ]
             .spacing(2),
         )
+        .style(style::container::popover(t, s))
+        .padding(t.sizes.popover_padding)
         .width(t.sizes.menu_width);
 
         // The vertical hairline needs a bounded height to fill (a shrink

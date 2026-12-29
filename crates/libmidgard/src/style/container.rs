@@ -143,14 +143,16 @@ pub fn bar_pill(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone
     move |_| filled(background, text, radius)
 }
 
-/// A popover: `surface.raised` at `radius.popover` with `text.primary`,
-/// outlined and shadowed by the ground's `popover` elevation level.
+/// A popover or a menu: `surface.raised` at `radius.popover` with
+/// `text.primary`, outlined and shadowed by the ground's `popover` elevation
+/// level. On a dark ground, a level with no outline gets an edge in
+/// `rule.hairline` at `stroke.hairline`, laid over the surface.
 pub fn popover(t: &Theme, cx: Chrome) -> impl Fn(&iced::Theme) -> Style + Clone {
     let g = t.ground(cx);
     let background = g.surface.raised.into_iced();
     let text = g.text.primary.into_iced();
     let radius = t.geometry.radius.popover;
-    let border = super::elevation_outline(t, g.elevation.popover, radius);
+    let border = super::overlay_edge(t, g, g.elevation.popover, radius);
     let shadow = super::elevation_shadow(g.elevation.popover);
     move |_| Style {
         border,
@@ -856,16 +858,27 @@ mod tests {
     fn popover_and_tooltip_are_raised_with_the_popover_elevation() {
         each(|t, cx, g| {
             let r = &t.geometry.radius;
-            for (s, radius) in [
-                (popover(t, cx)(&TH), r.popover),
-                (tooltip(t, cx)(&TH), r.tile),
+            let level = g.elevation.popover;
+            let (outline, shadow) = elevation(t, level, r.popover);
+            // A popover on a dark ground has an edge where the theme has no
+            // outline; a tooltip has none.
+            let dark = g.surface.base.relative_luminance() < 0.5;
+            let edge = if dark && level.outline.a == 0 {
+                Border {
+                    color: g.rule.hairline.over(g.surface.raised).into_iced(),
+                    width: t.geometry.stroke.hairline,
+                    ..outline
+                }
+            } else {
+                outline
+            };
+            for (s, border) in [
+                (popover(t, cx)(&TH), edge),
+                (tooltip(t, cx)(&TH), elevation(t, level, r.tile).0),
             ] {
                 assert_eq!(s.background, flat(g.surface.raised));
                 assert_eq!(s.text_color, Some(g.text.primary.into_iced()));
-                assert_eq!(
-                    (s.border, s.shadow),
-                    elevation(t, g.elevation.popover, radius)
-                );
+                assert_eq!((s.border, s.shadow), (border, shadow));
             }
         });
     }
