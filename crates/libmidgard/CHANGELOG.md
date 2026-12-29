@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.1](https://github.com/MidgardDesktop/libmidgard/compare/libmidgard-v2.7.0...libmidgard-v2.7.1) - 2026-12-29
+
+### Fixed
+
+- *(style)* remove the see-through edge on surfaces with no outline ([#336](https://github.com/MidgardDesktop/libmidgard/pull/336))
+- *(avatar)* skip a named pipe at the avatar path instead of hanging ([#334](https://github.com/MidgardDesktop/libmidgard/pull/334))
+- *(widget)* stop a click on a disabled field reaching the layer under it ([#333](https://github.com/MidgardDesktop/libmidgard/pull/333))
+
 ## [2.7.0](https://github.com/MidgardDesktop/libmidgard/compare/libmidgard-v2.6.0...libmidgard-v2.7.0) - 2026-12-28
 
 ### Added
