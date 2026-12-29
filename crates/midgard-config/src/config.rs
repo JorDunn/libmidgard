@@ -3,6 +3,7 @@ use std::io::{ErrorKind, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use midgard_theme::open_without_waiting;
 use midgard_theme::paths::Env;
 use serde::de::DeserializeOwned;
 use toml::de::{DeTable, ValueDeserializer};
@@ -116,7 +117,7 @@ impl Config {
     /// Open the first file that exists.
     pub(crate) fn open(&self) -> Result<Option<OpenFile>, ConfigError> {
         for path in &self.files {
-            match File::open(path) {
+            match open_without_waiting(path) {
                 Ok(file) => {
                     return Ok(Some(OpenFile {
                         path: path.clone(),

@@ -72,7 +72,7 @@ impl ThemeSource {
     /// file stem.
     pub fn from_path(path: impl AsRef<Path>) -> Result<Self, ThemeError> {
         let path = path.as_ref();
-        let source = ThemeSource::from_toml_str(&std::fs::read_to_string(path)?)?;
+        let source = ThemeSource::from_toml_str(&crate::open::read_to_string(path)?)?;
         let stem = path
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())

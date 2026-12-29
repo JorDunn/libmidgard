@@ -31,6 +31,7 @@ mod chrome;
 mod color;
 pub mod export;
 mod loader;
+mod open;
 pub mod paths;
 mod resolved;
 pub mod rules;
@@ -43,6 +44,8 @@ pub use catalog::Catalog;
 pub use chrome::{Chrome, GradientStop, ScrimGradient};
 pub use color::{Color, ColorParseError};
 pub use loader::{load, load_with, Loaded};
+#[doc(hidden)]
+pub use open::open_without_waiting;
 // The resolved theme types live in `resolved` only to keep the source tree
 // tidy; the spec (section 5.4) gives their paths at the crate root.
 pub use resolved::*;
