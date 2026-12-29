@@ -18,6 +18,8 @@ const LEFT: &str = "[panel]\nposition = \"left\"\n";
 const EXPECT: Duration = Duration::from_secs(60);
 /// How long a test listens to prove that no event comes: past the debounce.
 const QUIET: Duration = Duration::from_millis(300);
+/// How long [`assert_quick_once`] goes on trying.
+const PATIENCE: Duration = Duration::from_secs(30);
 
 /// A moment around one read of the file, on the watcher's own thread.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -35,6 +37,8 @@ pub(super) struct Hook {
     /// Set: [`Doubt`] counts this as the time of the first read, and each
     /// later read as [`DEBOUNCE`] after the one before.
     paced: Option<Instant>,
+    /// Set: gets each wait on [`Doubt`], and says how long its timer runs.
+    timer: Option<Box<dyn FnMut(Duration) -> Duration + Send>>,
 }
 
 impl<T> Follower<T>
@@ -54,9 +58,25 @@ where
         hook.paced.map(|start| start + DEBOUNCE * reads)
     }
 
+    pub(super) fn hooked_timer(&mut self, wait: Duration) -> Option<Duration> {
+        let timer = self.hook.as_mut()?.timer.as_mut()?;
+        Some(timer(wait))
+    }
+
     fn reload(&mut self) -> Option<Event<T>> {
         let read = self.read();
         self.news(read.found)
+    }
+}
+
+impl Hook {
+    fn new(call: impl FnMut(usize, Moment) + Send + 'static) -> Hook {
+        Hook {
+            reads: 0,
+            call: Box::new(call),
+            paced: None,
+            timer: None,
+        }
     }
 }
 
@@ -82,7 +102,7 @@ impl App {
         loaded: &Loaded<Panel>,
         call: impl FnMut(usize, Moment) + Send + 'static,
     ) -> App {
-        App::hooked(config, loaded, None, call)
+        App::hooked(config, loaded, Hook::new(call))
     }
 
     /// Like [`start_hooked`](App::start_hooked), for a save that is done
@@ -93,22 +113,15 @@ impl App {
         loaded: &Loaded<Panel>,
         call: impl FnMut(usize, Moment) + Send + 'static,
     ) -> App {
-        App::hooked(config, loaded, Some(Instant::now()), call)
+        let mut hook = Hook::new(call);
+        hook.paced = Some(Instant::now());
+        App::hooked(config, loaded, hook)
     }
 
-    fn hooked(
-        config: &Config,
-        loaded: &Loaded<Panel>,
-        paced: Option<Instant>,
-        call: impl FnMut(usize, Moment) + Send + 'static,
-    ) -> App {
+    fn hooked(config: &Config, loaded: &Loaded<Panel>, hook: Hook) -> App {
         let (out, events) = mpsc::channel(8);
         let mut follower = Follower::new(config, "panel", loaded);
-        follower.hook = Some(Hook {
-            reads: 0,
-            call: Box::new(call),
-            paced,
-        });
+        follower.hook = Some(hook);
         start(config, follower, out).unwrap();
         App::with(Watcher { events })
     }
@@ -643,6 +656,9 @@ fn a_system_file_caught_halfway_gives_one_event() {
     app.expect_quiet();
 }
 
+/// The pause is real, but the wait that it falls in does not run out before the
+/// save is done, however slow the machine is. That the wait is long enough for
+/// a writer's pause is what the test reads from the timer.
 #[test]
 fn a_writer_that_pauses_after_emptying_the_file_gives_one_event() {
     let tmp = Tmp::new();
@@ -650,19 +666,85 @@ fn a_writer_that_pauses_after_emptying_the_file_gives_one_event() {
     let config = Config::from_env(&tmp.env());
     let loaded = config.load("panel");
     let mut writer = File::create(tmp.path(USER)).unwrap();
-    let (seen, first_read) = std::sync::mpsc::channel();
-    let mut app = App::start_hooked(&config, &loaded, move |read, moment| {
-        if (read, moment) == (1, Moment::AfterRead) {
-            seen.send(()).unwrap();
+    let (asked, waits) = std::sync::mpsc::channel();
+    let mut first = true;
+    let mut hook = Hook::new(|_, _| {});
+    hook.timer = Some(Box::new(move |wait| {
+        if std::mem::take(&mut first) {
+            let _ = asked.send(wait);
+            EXPECT * 2
+        } else {
+            wait
         }
-    });
-    first_read.recv().unwrap();
+    }));
+    let mut app = App::hooked(&config, &loaded, hook);
+    assert_eq!(waits.recv_timeout(EXPECT), Ok(HALF_SAVED));
     let pause = app.wait(HALF_SAVED / 3);
     assert!(pause.is_none(), "{pause:?}");
     writer.write_all(LEFT.as_bytes()).unwrap();
     drop(writer);
     app.expect_change(&panel("left"));
     app.expect_quiet();
+}
+
+// How soon the news comes. Only real time can tell.
+
+/// Passes as soon as one `attempt` takes less than `limit`. A busy machine
+/// makes some attempts slow, but a watcher that waits too long makes every one
+/// slow.
+#[track_caller]
+fn assert_quick_once(limit: Duration, mut attempt: impl FnMut() -> Duration) {
+    let end = Instant::now() + PATIENCE;
+    let mut best = Duration::MAX;
+    for tries in 1.. {
+        best = best.min(attempt());
+        if best < limit {
+            return;
+        }
+        // A few tries even if one of them took all the time.
+        assert!(
+            tries < 3 || Instant::now() < end,
+            "the quickest of {tries} tries took {best:?}, not under {limit:?}"
+        );
+    }
+}
+
+/// How long after `save` the app gets `want`. The time that the save takes is
+/// not counted.
+#[track_caller]
+fn time_to(app: &mut App, want: &Panel, save: impl FnOnce()) -> Duration {
+    save();
+    let saved = Instant::now();
+    app.expect_change(want);
+    saved.elapsed()
+}
+
+#[test]
+fn a_save_is_reported_soon() {
+    let tmp = Tmp::new();
+    tmp.write(USER, BOTTOM);
+    let mut app = App::start(&tmp);
+    let mut next = ["left", "bottom"].into_iter().cycle();
+    assert_quick_once(DEBOUNCE * 4, || {
+        let position = next.next().unwrap();
+        let text = BOTTOM.replace("bottom", position);
+        time_to(&mut app, &panel(position), || tmp.save_atomic(USER, &text))
+    });
+}
+
+#[test]
+fn an_empty_file_is_reported_soon() {
+    let tmp = Tmp::new();
+    tmp.write(USER, BOTTOM);
+    let mut app = App::start(&tmp);
+    let mut first = true;
+    assert_quick_once(HALF_SAVED * 2, || {
+        if !std::mem::take(&mut first) {
+            tmp.save_atomic(USER, BOTTOM);
+            app.expect_change(&panel("bottom"));
+        }
+        time_to(&mut app, &Panel::default(), || tmp.write(USER, ""))
+    });
 }
 
 #[test]

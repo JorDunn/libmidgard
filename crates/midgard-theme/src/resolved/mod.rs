@@ -73,14 +73,14 @@ impl Theme {
     /// would crash an app or make it use all its memory:
     ///
     /// - a scrim alpha outside 0 to 1;
-    /// - a text size outside 1 to [`MAX_TEXT_SIZE`], a line height that is
-    ///   not above 0 and at most 1000, or a line (size times line height)
-    ///   under 1 px high;
+    /// - a text size outside [`MIN_TEXT_SIZE`] to [`MAX_TEXT_SIZE`], a line
+    ///   height that is not above 0 and at most 1000, or a line (size times
+    ///   line height) under 1 px high;
     /// - a radius that is not a finite number of 0 or more;
-    /// - a stroke (`icon` apart), a shadow `y` or a `travel` outside -1000
-    ///   to 1000;
-    /// - a shadow `blur` outside -200 to 200;
-    /// - a `scale` outside -10 to 10.
+    /// - a stroke (`icon` apart), a shadow `y` or a `travel` longer than
+    ///   [`MAX_LENGTH`] in either direction;
+    /// - a shadow `blur` past [`MAX_SHADOW_BLUR`] in either direction;
+    /// - a `scale` past [`MAX_SCALE`] in either direction.
     ///
     /// Contrast is not checked here: the advisory rules run separately and
     /// never refuse a theme.
@@ -185,10 +185,24 @@ fn required<T>(value: Option<T>, path: impl FnOnce() -> String) -> Result<T, The
     value.ok_or_else(|| ThemeError::MissingKey { path: path() })
 }
 
-/// The smallest text size, in logical px. A text editor that an app leaves
-/// at iced's own line height then has lines of 1 px or more. Rule A10 warns
-/// about a small size long before this.
-const MIN_TEXT_SIZE: f32 = 1.0;
+// ---- Limits -------------------------------------------------------------
+//
+// The public ones are for an app that edits a theme, to hold its controls to
+// them. [`Theme::resolve`] refuses a value outside some; the loader
+// ([`crate::load`]) then gives Index, and `midgard-config` does not save it.
+// The advisory rules only warn about others.
+
+/// The smallest size, in logical px, that a theme may give a type role: the
+/// `size` of every table under `[type]`, the clock included. The limit itself
+/// is allowed. A smaller size, zero, a negative one or `nan` is refused:
+/// [`Theme::resolve`] returns [`ThemeError::InvalidValue`].
+///
+/// The `bar` size has a larger advisory minimum, [`MIN_BAR_TEXT_SIZE`], and
+/// rule A10 warns about any other role under 11 px. A size must also give,
+/// with `type.metrics.line_height`, a line of 1 px or more.
+// So a text editor that an app leaves at iced's own line height has lines of
+// 1 px or more.
+pub const MIN_TEXT_SIZE: f32 = 1.0;
 
 /// The largest line height, as a ratio of the text size. Lines millions of
 /// pixels high panic a renderer.
@@ -199,19 +213,58 @@ const MAX_LINE_HEIGHT: f32 = 1000.0;
 /// line under 1 px makes Page Up and Page Down divide by zero.
 const MIN_LINE_PX: f32 = 1.0;
 
-/// The largest stroke, shadow offset or travel, in logical px, in either
-/// direction. A renderer panics on a length that is not finite, and sums of
-/// huge lengths are not finite.
-const MAX_LENGTH: f32 = 1000.0;
+/// The largest length, in logical px and in either direction, of these keys:
+///
+/// - `geometry.stroke.hairline`, `rule_strong`, `ring`, `ring_offset`,
+///   `window_border`, `control_border` and `checkbox_border` (not `icon`);
+/// - the `y` of a shadow under `grounds.<name>.elevation`;
+/// - the `travel` of every transition under `[motion]`.
+///
+/// Each must be from `-MAX_LENGTH` to `MAX_LENGTH`, both allowed. Any other
+/// number, `nan` and the infinities included, is refused:
+/// [`Theme::resolve`] returns [`ThemeError::InvalidValue`], for a `travel`
+/// with reduced motion on too.
+// A renderer panics on a length that is not finite, and sums of huge lengths
+// are not finite.
+pub const MAX_LENGTH: f32 = 1000.0;
 
-/// The largest shadow blur, in either direction. The software renderer makes
-/// a picture of the shadow as large as the widget plus twice the blur, so a
-/// large one can use all the memory of an app.
-const MAX_SHADOW_BLUR: f32 = 200.0;
+/// The largest blur, in logical px and in either direction, of a shadow: the
+/// `blur` under `grounds.<name>.elevation`. It must be from `-MAX_SHADOW_BLUR`
+/// to `MAX_SHADOW_BLUR`, both allowed. Any other number, `nan` and the
+/// infinities included, is refused: [`Theme::resolve`] returns
+/// [`ThemeError::InvalidValue`]. A negative blur is accepted, but an editor
+/// has no reason to offer one.
+// The software renderer makes a picture of the shadow as large as the widget
+// plus twice the blur, so a large one can use all the memory of an app.
+pub const MAX_SHADOW_BLUR: f32 = 200.0;
 
-/// The largest start scale, in either direction. Text drawn at a huge scale
-/// panics the text engine.
-const MAX_SCALE: f32 = 10.0;
+/// The largest start scale, in either direction: the `scale` of every
+/// transition under `[motion]`. It is a factor, not a length. It must be from
+/// `-MAX_SCALE` to `MAX_SCALE`, both allowed, zero too. Any other number,
+/// `nan` and the infinities included, is refused: [`Theme::resolve`] returns
+/// [`ThemeError::InvalidValue`], with reduced motion on too.
+// Text drawn at a huge scale panics the text engine.
+pub const MAX_SCALE: f32 = 10.0;
+
+/// The smallest advised width, in logical px, of `geometry.stroke.ring` and
+/// `geometry.stroke.window_border`. The limit itself is allowed. A smaller
+/// width, zero and negative ones included, still loads and is not changed:
+/// rule A9 in [`crate::rules`] gives a [`crate::Warning`]. A width
+/// outside [`MAX_LENGTH`] is refused.
+pub const MIN_RING_WIDTH: f32 = 2.0;
+
+/// The smallest advised size, in logical px, of `type.bar.size`. The limit
+/// itself is allowed. A smaller size still loads and is not changed: rule A10
+/// in [`crate::rules`] gives a [`crate::Warning`]. Under [`MIN_TEXT_SIZE`]
+/// the theme is refused.
+pub const MIN_BAR_TEXT_SIZE: f32 = 13.0;
+
+/// The radius that the built-in themes write under `[geometry.radius]` for a
+/// pill or a circle. It is not a limit: a radius has no largest value, and
+/// must only be finite and 0 or more. A renderer cuts a radius to half of the
+/// widget, so any value that large draws a pill; an editor offers "pill" by
+/// writing this one.
+pub const PILL_RADIUS: f32 = 999.0;
 
 /// A number from `-limit` to `limit`; `nan` and the infinities are outside.
 fn within_limit(value: f32, limit: f32, path: impl FnOnce() -> String) -> Result<f32, ThemeError> {
@@ -228,8 +281,10 @@ fn within_limit(value: f32, limit: f32, path: impl FnOnce() -> String) -> Result
 // ---- Typography ---------------------------------------------------------
 
 /// The largest size, in logical px, that a theme may give a type role, the
-/// clock included. A theme with a larger one is refused: drawing very large
-/// text can use all the memory of an app.
+/// clock included: the `size` of every table under `[type]`. The limit itself
+/// is allowed. A larger size, `nan` or infinity is refused:
+/// [`Theme::resolve`] returns [`ThemeError::InvalidValue`].
+// Drawing very large text can use all the memory of an app.
 pub const MAX_TEXT_SIZE: f32 = 200.0;
 
 /// A required text size from [`MIN_TEXT_SIZE`] to [`MAX_TEXT_SIZE`].

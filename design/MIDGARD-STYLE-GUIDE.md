@@ -213,6 +213,10 @@ Only true overlays cast shadows: popovers and menus (and tooltips), dialogs, the
 launcher, notification cards and windows. Plain cards, tiles, insets and controls
 never cast one. A theme may use outlines instead of shadows.
 
+A shadow cannot be seen on a dark ground. So on a dark ground, [menus and popovers](#popovers-1)
+and [dialogs](#dialogs) always have an edge, and a theme with no outline for their level does
+not remove it.
+
 ### 2. State rules
 
 | State | How it is drawn |
@@ -875,6 +879,40 @@ selected, including its metadata (`button::list_row`). In a pane of a
 (`button::menu_row`, `widget::menu_row`). Breadcrumbs are `widget::breadcrumb`. A list
 with nothing to show uses `widget::empty_state` or `widget::empty_state_row`.
 
+A file browser shows where it is with a path bar (`widget::path_bar`): breadcrumbs from
+the root, or in their place a [text field](#text-fields) with the path, for typing one.
+The bar is as high in both, so nothing moves, and the trail starts in line with the edge
+of the field.
+
+#### Directory list and grid
+
+The entries of a directory in a file browser, as a list (`widget::directory_list`) or as
+tiles (`widget::directory_grid`). Both are built from the parts of
+[lists and grids](#lists-menus-and-grids), and show the same `widget::Directory`.
+
+| Part | Recipe |
+|---|---|
+| Row | A list row, `list_row` tall, with an `icon_row` icon and the name in `Body` type. Then the size and the date, in `Secondary` size and the mono family |
+| Column heads | A `list_row` band over the rows, with buttons in `Label` type (`button::bare`). The one that sorts has an `ArrowDownAZ` icon, or `ArrowUpAZ` when the order is descending. The size and its head are at the right of their column |
+| Tile | A grid tile, `grid_tile` wide and `grid_tile_label` taller than that, with `grid_tile_gap` between tiles and round them. An `icon_bare` icon over the name in `Secondary` type |
+| Picture | The [thumbnail](#thumbnail) of the entry in place of its icon, if the app has one. In a tile it is `gap_tight` in from each side, so that the ring and the selection show round it |
+| Link | A `Link` icon after the name, as large as its type |
+| Nothing to show | `widget::empty_state`: "Loading…", "This folder is empty", "No items to show" when all are hidden, or the app's error |
+
+The icon shows the kind of file by its shape, never by a color. Icons are `text.primary`,
+and `on_selection` on a selected row or tile.
+
+A name stays on one line and ends in `…` where it does not fit. No name changes the height
+of a row or a tile. The grid has as many columns as the width holds, and the scrollbar is
+beside the entries.
+
+The view is one stop for the Tab key. The [ring](#focus) is on the entry with the cursor,
+as on any row or tile, and only while the view has the focus. While there is no cursor, as in
+an empty folder, the ring is round the inside of the view.
+
+Rows and tiles are for a pointer and the keyboard. `list_row` is under the
+[touch minimum](#touch).
+
 #### Tree rows
 
 A tree row is a list row with an indent and a chevron (`widget::disclosure_row`). It
@@ -931,6 +969,10 @@ in view.
 
 The entries are for a pointer and the keyboard: `list_row` is under the
 [touch minimum](#touch).
+
+The places sidebar of a file browser (`widget::places_sidebar`) is this list: Home, the
+user's directories and bookmarks, then the app's own rows, such as Trash. The selected
+entry is where the user is.
 
 #### Settings row
 
@@ -1254,8 +1296,23 @@ The icons are `icon_menu` and the words `Secondary` type, both in `text.secondar
 of the [zoom steps](#zoom-steps) has the icon only; the two differ in shape. Nothing moves
 while the image loads.
 
-A tile in a file grid takes the `grid_tile` of its zoom step. A large preview has no size
-token yet.
+A tile in a file grid takes the `grid_tile` of its zoom step. In a
+[directory grid](#directory-list-and-grid) the box is inset from that.
+
+A large preview is an image that is the main thing on a page, such as the chosen wallpaper on
+a settings page. It has no size token of its own. It is as wide as the narrowest pane,
+`pane_min_width`, less the space around a control, so that it fits, and its shape is 16:9.
+The space around a control is, on each side:
+
+- the frame of a thumbnail that can be pressed, `gap_tight`;
+- the space between a control and its [focus ring](#focus): `stroke.ring_offset`, or
+  `stroke.ring` where the offset is not above zero;
+- the ring itself, `stroke.ring`.
+
+The width is `pane_min_width` less twice the sum of the three, and the height is the width
+times 9 / 16. In both built-in themes that is 224 by 126. A preview that cannot be pressed
+has the same size. The strokes come from `theme.geometry`, so a theme with a wider ring has
+a smaller preview: compute the size from the tokens, and do not copy the numbers into an app.
 
 A thumbnail that can be pressed is a stop for the Tab key in every state, and Enter or Space
 presses it. It has a frame of `gap_tight` round the box: `fill.subtle` on hover and
@@ -1332,13 +1389,30 @@ closed, the arrow keys do nothing to the value.
 
 `container::popover`: opaque `surface.raised`, `radius.popover`, the `popover`
 elevation, `popover_padding`. It sits `popover_top` from the screen top and
-`shell_edge_gap` from the near side. The [popover rules](#popovers) apply.
+`shell_edge_gap` from the near side. The [popover rules](#popovers) apply. It is also the
+surface of a context menu, `menu_width` wide.
+
+On a dark ground it has an [edge](#edge-on-a-dark-ground).
 
 #### Dialogs
 
 A `Modal` scrim, then `dialog::surface` at `dialog_width` in the centre: `surface.raised`,
 `radius.card`, the `overlay` elevation. The title uses `TypeRole::DialogTitle`. Actions
-sit in a footer: `button::rest` to dismiss, `button::active` to confirm.
+sit in a footer: `button::rest` to dismiss, `button::active` to confirm. On a dark ground
+it has an [edge](#edge-on-a-dark-ground).
+
+#### Edge on a dark ground
+
+A ground is dark when its `text.primary` is lighter than its `surface.base`. It is the
+ground that counts, not the mode: the Classic shell is a dark ground in both modes, and
+the Classic window is one in dark mode only.
+
+On a dark ground a menu, a popover and a dialog have an edge. Where the theme's elevation
+level has an outline, as in Index, that outline is the edge. Where it has none, as in
+Classic, the edge is `rule.hairline` laid over `surface.raised`, `stroke.hairline` wide. On
+a light ground the theme's outline and shadow stand as they are. Tooltips and
+notification cards get no added edge. The menu of a [pick list](#pick-lists) and of a
+combo box has a `rule.hairline` outline on every ground. An app sets nothing.
 
 #### Notification card
 
@@ -2022,3 +2096,4 @@ black draws only its dividers.
 | 2026-12-26 | The greeter's power icons sit on a [top scrim](#scrims-over-the-wallpaper), at the existing `Boot` alpha, so they clear 3:1 on any wallpaper. The lock scrims and the icon colors do not change. Set from measured contrast |
 | 2026-12-27 | `widget::focus_stop`, and the components built on it, draw the [focus ring](#focus) outside the control in every theme, with a gap: the second exception to the rule for a negative `stroke.ring_offset`, after the sidebar list. In Classic, a ring inside a filled button or a selected row would not show. No color changes. The maintainer approved the exception |
 | 2026-12-28 | A row or tile that is selected and has the focus draws its [ring](#focus) inside itself, in `interaction.on_selection`: an exception to the rule that the ring is in `interaction.focus`, for such an item only. In both built-in themes `focus` and `selection` are the same color, so the ring did not show. No color and no layout changes. The maintainer approved the exception |
+| 2026-12-29 | A large image preview has no size token. It is as wide as the narrowest pane (`pane_min_width`) less the space around a control, in the shape 16:9: [thumbnail](#thumbnail) |

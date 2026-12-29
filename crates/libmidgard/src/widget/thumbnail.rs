@@ -127,7 +127,12 @@ async fn decoded(
 ///
 /// **Size.** The box has the same size in all three states, so nothing moves
 /// when the image arrives. For a tile in a file grid take `grid_tile` of a
-/// [zoom step](midgard_theme::Sizes::zoom_step). Decode the image for the box
+/// [zoom step](midgard_theme::Sizes::zoom_step). A large preview, the main image
+/// of a page, is 16:9 and as wide as
+/// [`pane_min_width`](midgard_theme::Sizes::pane_min_width) less the space around
+/// a control, which is `sizes.gap_tight` and the room of the focus ring on each
+/// side (see [`focus_stop`](super::focus_stop)). The style guide has the sum
+/// (section 8, "Thumbnail"). Decode the image for the box
 /// and the scale factor of the window, with [`Thumbnail::load`] or
 /// [`ThumbnailImage::pixels_for`]. One that was decoded for a smaller box stays
 /// at that size in a larger box. A side that is negative, infinite or

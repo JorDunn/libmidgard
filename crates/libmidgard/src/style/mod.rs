@@ -223,6 +223,34 @@ pub(crate) fn elevation_outline(t: &Theme, level: ElevationLevel, radius: f32) -
     }
 }
 
+/// Whether a ground is dark: its text is lighter than its surface. Read
+/// from the colors, so it needs no theme name and no setting.
+fn is_dark(g: &Ground) -> bool {
+    let base = g.surface.base;
+    g.text.primary.over(base).relative_luminance() > base.relative_luminance()
+}
+
+/// The border of a menu or a dialog: the theme's outline of its elevation
+/// level. A level with no outline gets a hairline edge in `rule.hairline` on
+/// a dark ground, where a shadow cannot be seen. The line is laid over the
+/// surface's own fill, because iced's GPU renderer paints a border color in
+/// place of the fill.
+pub(crate) fn overlay_edge(
+    t: &Theme,
+    g: &Ground,
+    level: ElevationLevel,
+    radius: f32,
+) -> iced::Border {
+    if level.outline.a > 0 || !is_dark(g) {
+        return elevation_outline(t, level, radius);
+    }
+    iced::Border {
+        color: g.rule.hairline.over(g.surface.raised).into_iced(),
+        width: t.geometry.stroke.hairline,
+        radius: radius.into(),
+    }
+}
+
 /// Every built-in theme and mode, paired with both chromes, for role
 /// tests that must hold everywhere.
 #[cfg(test)]
@@ -271,17 +299,85 @@ mod tests {
     }
 
     /// iced's GPU renderer paints the border color in place of the fill, so
-    /// a level with no outline must draw no border at all.
+    /// a level with no outline must draw no border at all. Menus and dialogs
+    /// on a dark ground are the exception: they get a hairline edge. In
+    /// Classic the only light ground is the window in light mode.
     #[test]
     fn a_level_with_no_outline_draws_no_border() {
         for mode in [Mode::Light, Mode::Dark] {
             for cx in [Chrome::Shell, Chrome::Window] {
                 let classic = Theme::classic(mode);
-                assert_eq!(outline_widths(&classic, cx, 1.0), [0.0; 5]);
+                let edge = if (mode, cx) == (Mode::Light, Chrome::Window) {
+                    0.0
+                } else {
+                    classic.geometry.stroke.hairline
+                };
+                assert_eq!(
+                    outline_widths(&classic, cx, 1.0),
+                    [0.0, edge, 0.0, edge, 0.0],
+                    "{mode:?} {cx:?}"
+                );
                 // Index outlines popovers and overlays, not windows.
                 let index = Theme::index(mode);
                 assert_eq!(outline_widths(&index, cx, 1.0), [0.0, 1.0, 1.0, 1.0, 1.0]);
             }
+        }
+    }
+
+    /// The border colors of the menu surface and the dialog surface.
+    fn menu_and_dialog_borders(t: &Theme, cx: Chrome) -> [iced::Border; 2] {
+        use super::{container, dialog};
+        let th = iced::Theme::Dark;
+        [
+            container::popover(t, cx)(&th).border,
+            dialog::surface(t, cx)(&th).border,
+        ]
+    }
+
+    /// The edge is `rule.hairline` laid over the surface's own fill, so that
+    /// it is opaque on both of iced's renderers.
+    #[test]
+    fn menus_and_dialogs_on_a_dark_ground_have_an_opaque_hairline_edge() {
+        for (mode, cx) in [
+            (Mode::Light, Chrome::Shell),
+            (Mode::Dark, Chrome::Shell),
+            (Mode::Dark, Chrome::Window),
+        ] {
+            let t = Theme::classic(mode);
+            let g = t.ground(cx);
+            let edge = g.rule.hairline.over(g.surface.raised);
+            assert_eq!(edge.a, u8::MAX);
+            assert_ne!(edge, g.surface.raised);
+            for border in menu_and_dialog_borders(&t, cx) {
+                assert_eq!(border.color, edge.into_iced(), "{mode:?} {cx:?}");
+                assert_eq!(border.width, t.geometry.stroke.hairline);
+            }
+        }
+    }
+
+    /// "Dark" is read from the ground's colors, so a theme of the user's own
+    /// gets the edge too, whatever its mode is called.
+    #[test]
+    fn a_ground_is_dark_when_its_text_is_lighter_than_its_surface() {
+        let mut t = Theme::classic(Mode::Light);
+        let width = t.geometry.stroke.hairline;
+        t.window.surface.base = Color::rgb(0x20, 0x24, 0x30);
+        t.window.surface.raised = Color::rgb(0x20, 0x24, 0x30);
+        t.window.text.primary = Color::rgb(0xE0, 0xE0, 0xE0);
+        for border in menu_and_dialog_borders(&t, Chrome::Window) {
+            assert_eq!(border.width, width);
+        }
+    }
+
+    /// A theme's own outline stays as it is: no second edge replaces it.
+    #[test]
+    fn an_outline_of_the_theme_wins_over_the_dark_ground_edge() {
+        let mut t = Theme::classic(Mode::Dark);
+        let outline = Color::rgb(0x80, 0x20, 0x20);
+        t.window.elevation.popover.outline = outline;
+        t.window.elevation.overlay.outline = outline;
+        for border in menu_and_dialog_borders(&t, Chrome::Window) {
+            assert_eq!(border.color, outline.into_iced());
         }
     }
 

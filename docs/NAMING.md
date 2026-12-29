@@ -50,12 +50,31 @@ D-Bus or as an app-id; see "Forms" above.
 | Launcher | `gungnir` | `midgard-launcher` |
 | Keyboard | `rista` | `midgard-keyboard` |
 | Settings | `ivaldi` | `midgard-settings` |
+| Portal | `bifrost` | `midgard-portal` |
 
 Until an app is renamed, its repository, program and package are still called
 `saola-<function>`.
 
 An app that starts another app uses the alias, so that a new name for that app cannot
 break it. The session app starts `midgard-lockscreen`, for example.
+
+### The portal's names
+
+bifrost is Midgard's portal backend: it answers the requests that apps make through
+xdg-desktop-portal. Its other names are:
+
+| What | Name |
+|---|---|
+| Function | `Portal` |
+| D-Bus bus name | `io.nodetwo.Midgard.Portal1` |
+| App-id | `io.nodetwo.Midgard.Portal` |
+| systemd user unit | `midgard-portal.service` |
+| Settings table | `[portal]` |
+| Environment variables | `MIDGARD_PORTAL_<NAME>` |
+
+A portal backend keeps the Midgard prefix in its bus name, as vordr's
+`io.nodetwo.Midgard.Appearance1` did, because the `DBusName` key of its `.portal` file
+can name any bus name.
 
 ## Variables, folders and services
 

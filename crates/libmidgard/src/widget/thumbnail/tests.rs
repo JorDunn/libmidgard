@@ -363,6 +363,35 @@ fn the_box_keeps_its_size_in_every_state() {
     }
 }
 
+/// The style guide's size for a large preview (section 8, "Thumbnail").
+#[test]
+fn a_large_preview_fits_the_narrowest_pane_with_its_focus_ring() {
+    for (t, cx) in every_theme_and_chrome() {
+        let stroke = t.geometry.stroke;
+        let ring_space = if stroke.ring_offset > 0.0 {
+            stroke.ring_offset
+        } else {
+            stroke.ring
+        };
+        let around = t.sizes.gap_tight + ring_space + stroke.ring;
+        let width = t.sizes.pane_min_width - 2.0 * around;
+        let size = Size::new(width, width * 9.0 / 16.0);
+        assert_eq!(size, Size::new(224.0, 126.0), "{}", t.id);
+
+        let shown = plain(1600, 900);
+        let preview = thumbnail(&t, cx, &shown, size, Some(Pressed));
+        // More room than a pane has, so that nothing is squeezed into it.
+        let app = App::new(Size::new(400.0, 400.0), preview);
+        // The frame and the ring's room take all of the rest, and no more.
+        assert_eq!(
+            app.node.size().width,
+            t.sizes.pane_min_width,
+            "{} {cx:?}",
+            t.id
+        );
+    }
+}
+
 #[test]
 fn a_box_of_no_size_draws_no_image() {
     let t = Theme::default();

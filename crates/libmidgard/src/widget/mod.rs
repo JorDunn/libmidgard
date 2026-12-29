@@ -43,12 +43,17 @@ mod banner;
 mod clearable;
 mod color_picker;
 mod cursor_ring;
+mod directory;
+mod directory_view;
 mod disclosure_row;
 mod focus;
 mod font_picker;
 mod panel;
+mod path_bar;
 mod pick_list;
 mod picker;
+mod places;
+mod places_sidebar;
 mod settings_row;
 mod sidebar_list;
 mod split_view;
@@ -65,13 +70,21 @@ pub use agent::{agent_badge, agent_tile};
 pub use banner::{banner, Banner};
 pub use color_picker::color_picker;
 pub use cursor_ring::{row_cursor_ring, tile_cursor_ring};
+pub use directory::{
+    Directory, DirectoryAction, DirectoryEntry, DirectoryEvent, EntryKind, SelectionMode, Sort,
+    SortKey,
+};
+pub use directory_view::{directory_grid, directory_list, DirectoryView};
 pub(crate) use disclosure_row::build as disclosure_row_with;
 pub use disclosure_row::{disclosure_row, Disclosure, DisclosureRow};
 pub(crate) use focus::button_stop;
 pub use focus::{focus_stop, keep_focus_in_view, show_in_view, stop_room};
 pub use font_picker::font_picker;
 pub use panel::{panel, Dock, PanelSpec};
+pub use path_bar::path_bar;
 pub use pick_list::pick_list;
+pub use places::{places, read_places, Place, PlaceKind};
+pub use places_sidebar::{places_sidebar, PlacesRow};
 pub use settings_row::{
     settings_group, settings_group_with, settings_row, SettingsGroup, SettingsRow,
 };

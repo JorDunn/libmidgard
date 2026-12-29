@@ -858,6 +858,10 @@ A shadow is `{ color, y, blur }` or `"none"`; an outline is a color or `"none"`,
 at `stroke.hairline`. Shadows only on true overlays stays a Midgard rule; a theme may
 use outlines instead (Index does).
 
+On a dark ground, a popover, a menu and a dialog whose level has no outline still get a
+`rule.hairline` edge, because a shadow cannot be seen there. The style guide says how it
+is drawn.
+
 ### 3.5 Motion
 
 **Themeable** (`[motion]`): `hover`, `popover` (with `travel` px and `scale`), `wake`

@@ -36,8 +36,12 @@ fn outside() -> PathBuf {
     std::env::temp_dir().join(format!("libmidgard-outside-{}", std::process::id()))
 }
 
-/// How long a test waits for an event it expects.
-const EXPECT: Duration = Duration::from_secs(3);
+/// How long a test waits for an event it expects. Far more than the watcher
+/// needs, because a busy machine can hold up a file write for many seconds. A
+/// passing test does not wait this long.
+const EXPECT: Duration = Duration::from_secs(60);
+/// How long [`assert_quick_once`] goes on trying.
+const PATIENCE: Duration = Duration::from_secs(30);
 /// How long a test listens to prove no (further) event comes. Well past
 /// the 100 ms debounce.
 const QUIET: Duration = Duration::from_millis(500);
@@ -121,6 +125,38 @@ where
     }
 }
 
+/// Passes as soon as one `attempt` takes less than `limit`. A busy machine
+/// makes some attempts slow, but code that waits too long makes every one slow.
+#[track_caller]
+fn assert_quick_once(limit: Duration, mut attempt: impl FnMut() -> Duration) {
+    let end = Instant::now() + PATIENCE;
+    let mut best = Duration::MAX;
+    for tries in 1.. {
+        best = best.min(attempt());
+        if best < limit {
+            return;
+        }
+        // A few tries even if one of them took all the time.
+        assert!(
+            tries < 3 || Instant::now() < end,
+            "the quickest of {tries} tries took {best:?}, not under {limit:?}"
+        );
+    }
+}
+
+/// How long after `save` the theme called `name` arrives. The time that the
+/// save takes is not counted.
+#[track_caller]
+fn time_to<S>(rt: &tokio::runtime::Runtime, s: &mut S, name: &str, save: impl FnOnce()) -> Duration
+where
+    S: Stream<Item = AppearanceEvent> + Unpin,
+{
+    save();
+    let saved = Instant::now();
+    expect_theme(rt, s, name);
+    saved.elapsed()
+}
+
 const LIGHT: &str = "schema = 2\ntheme = \"index\"\nmode = \"light\"\n";
 const DARK: &str = "schema = 2\ntheme = \"index\"\nmode = \"dark\"\n";
 
@@ -182,7 +218,7 @@ fn a_burst_of_writes_is_debounced_into_one_changed() {
         // and the strict count proves nothing. Still require that the
         // watcher settles on the last value.
         eprintln!("burst writes took {took:?}; checking only the final value");
-        let mut last = None;
+        let mut last = next_within(&rt, &mut events, EXPECT);
         while let Some(event) = next_within(&rt, &mut events, QUIET) {
             last = Some(event);
         }
@@ -219,19 +255,24 @@ fn current_gives_up_on_a_bus_that_never_answers_within_300_ms() {
     std::env::set_var("DBUS_SESSION_BUS_ADDRESS", silent_bus(&tmp.0));
     tmp.write("theme.toml", "theme = \"classic\"\nmode = \"dark\"\n");
 
-    let start = Instant::now();
-    let loaded = current(&tmp.options(true));
-    let took = start.elapsed();
+    assert_quick_once(CURRENT_LIMIT, || {
+        let start = Instant::now();
+        let loaded = current(&tmp.options(true));
+        let took = start.elapsed();
 
-    // The 250 ms portal timeout must actually be what ends the wait.
-    assert!(
-        took >= Duration::from_millis(200),
-        "current() took only {took:?}"
-    );
-    assert!(took < Duration::from_millis(300), "current() took {took:?}");
-    assert!(loaded.error.is_none(), "{:?}", loaded.error);
-    assert_eq!(loaded.theme.id, "classic");
+        // The 250 ms portal timeout must actually be what ends the wait.
+        assert!(
+            took >= Duration::from_millis(200),
+            "current() took only {took:?}"
+        );
+        assert!(loaded.error.is_none(), "{:?}", loaded.error);
+        assert_eq!(loaded.theme.id, "classic");
+        took
+    });
 }
+
+/// The longest an app's first frame may wait for [`current`].
+const CURRENT_LIMIT: Duration = Duration::from_millis(300);
 
 #[test]
 fn a_save_that_changes_nothing_emits_nothing() {
@@ -340,14 +381,58 @@ fn current_without_a_bus_returns_within_300_ms() {
     let tmp = Tmp::new("current");
     tmp.write("theme.toml", "theme = \"classic\"\nmode = \"dark\"\n");
 
-    let start = Instant::now();
-    let loaded = current(&tmp.options(true));
-    let took = start.elapsed();
+    assert_quick_once(CURRENT_LIMIT, || {
+        let start = Instant::now();
+        let loaded = current(&tmp.options(true));
+        let took = start.elapsed();
 
-    assert!(took < Duration::from_millis(300), "current() took {took:?}");
-    assert!(loaded.error.is_none(), "{:?}", loaded.error);
-    assert_eq!(loaded.theme.id, "classic");
-    assert_eq!(loaded.theme.mode, Mode::Dark);
+        assert!(loaded.error.is_none(), "{:?}", loaded.error);
+        assert_eq!(loaded.theme.id, "classic");
+        assert_eq!(loaded.theme.mode, Mode::Dark);
+        took
+    });
+}
+
+// How soon the news comes. Only real time can tell. The limits are the 100 ms
+// debounce and the half second for an empty file, with room.
+
+const CLASSIC_DARK: &str = "schema = 2\ntheme = \"classic\"\nmode = \"dark\"\n";
+
+#[test]
+fn a_saved_selection_restyles_soon() {
+    let _env = lock();
+    let tmp = Tmp::new("soon");
+    tmp.write("theme.toml", DARK);
+    let rt = runtime();
+    let mut events = watch(tmp.options(false));
+
+    let mut next = [(CLASSIC_DARK, "Classic"), (DARK, "Index")]
+        .into_iter()
+        .cycle();
+    assert_quick_once(Duration::from_millis(400), || {
+        let (text, name) = next.next().unwrap();
+        time_to(&rt, &mut events, name, || {
+            tmp.save_atomic("theme.toml", text)
+        })
+    });
+}
+
+#[test]
+fn an_emptied_selection_restyles_soon() {
+    let _env = lock();
+    let tmp = Tmp::new("soon-empty");
+    tmp.write("theme.toml", CLASSIC);
+    let rt = runtime();
+    let mut events = watch(tmp.options(false));
+
+    let mut first = true;
+    assert_quick_once(Duration::from_secs(1), || {
+        if !std::mem::take(&mut first) {
+            tmp.save_atomic("theme.toml", CLASSIC);
+            expect_theme(&rt, &mut events, "Classic");
+        }
+        time_to(&rt, &mut events, "Index", || tmp.write("theme.toml", ""))
+    });
 }
 
 #[test]

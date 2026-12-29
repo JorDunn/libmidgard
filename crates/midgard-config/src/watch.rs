@@ -248,7 +248,8 @@ where
             }
             change(&mut inotify, &folders).await?;
         } else {
-            match tokio::time::timeout(wait, change(&mut inotify, &folders)).await {
+            let timer = follower.timer(wait);
+            match tokio::time::timeout(timer, change(&mut inotify, &folders)).await {
                 Ok(changed) => changed?,
                 Err(_no_event) => {
                     doubt.still += wait;
@@ -396,6 +397,16 @@ where
             return now;
         }
         Instant::now()
+    }
+
+    /// How long the timer for a wait on [`Doubt`] runs. A test can give its
+    /// own, so that the wait cannot run out before the test has saved.
+    fn timer(&mut self, wait: Duration) -> Duration {
+        #[cfg(test)]
+        if let Some(timer) = self.hooked_timer(wait) {
+            return timer;
+        }
+        wait
     }
 
     /// Read the file again.
