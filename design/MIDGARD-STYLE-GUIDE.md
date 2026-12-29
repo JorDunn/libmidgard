@@ -1293,8 +1293,22 @@ of the [zoom steps](#zoom-steps) has the icon only; the two differ in shape. Not
 while the image loads.
 
 A tile in a file grid takes the `grid_tile` of its zoom step. In a
-[directory grid](#directory-list-and-grid) the box is inset from that. A large preview has no size
-token yet.
+[directory grid](#directory-list-and-grid) the box is inset from that.
+
+A large preview is an image that is the main thing on a page, such as the chosen wallpaper on
+a settings page. It has no size token of its own. It is as wide as the narrowest pane,
+`pane_min_width`, less the space around a control, so that it fits, and its shape is 16:9.
+The space around a control is, on each side:
+
+- the frame of a thumbnail that can be pressed, `gap_tight`;
+- the space between a control and its [focus ring](#focus): `stroke.ring_offset`, or
+  `stroke.ring` where the offset is not above zero;
+- the ring itself, `stroke.ring`.
+
+The width is `pane_min_width` less twice the sum of the three, and the height is the width
+times 9 / 16. In both built-in themes that is 224 by 126. A preview that cannot be pressed
+has the same size. The strokes come from `theme.geometry`, so a theme with a wider ring has
+a smaller preview: compute the size from the tokens, and do not copy the numbers into an app.
 
 A thumbnail that can be pressed is a stop for the Tab key in every state, and Enter or Space
 presses it. It has a frame of `gap_tight` round the box: `fill.subtle` on hover and
@@ -2061,3 +2075,4 @@ black draws only its dividers.
 | 2026-12-26 | The greeter's power icons sit on a [top scrim](#scrims-over-the-wallpaper), at the existing `Boot` alpha, so they clear 3:1 on any wallpaper. The lock scrims and the icon colors do not change. Set from measured contrast |
 | 2026-12-27 | `widget::focus_stop`, and the components built on it, draw the [focus ring](#focus) outside the control in every theme, with a gap: the second exception to the rule for a negative `stroke.ring_offset`, after the sidebar list. In Classic, a ring inside a filled button or a selected row would not show. No color changes. The maintainer approved the exception |
 | 2026-12-28 | A row or tile that is selected and has the focus draws its [ring](#focus) inside itself, in `interaction.on_selection`: an exception to the rule that the ring is in `interaction.focus`, for such an item only. In both built-in themes `focus` and `selection` are the same color, so the ring did not show. No color and no layout changes. The maintainer approved the exception |
+| 2026-12-29 | A large image preview has no size token. It is as wide as the narrowest pane (`pane_min_width`) less the space around a control, in the shape 16:9: [thumbnail](#thumbnail) |
