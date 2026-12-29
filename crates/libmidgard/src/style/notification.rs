@@ -27,6 +27,9 @@ use crate::convert::ColorExt;
 /// [`crate::style::rule::rest`]'s shape rather than
 /// [`super::progress::bar`]'s).
 ///
+/// On a card, use [`crate::widget::life_rule`], which also keeps the rule
+/// inside rounded corners. This style alone does not.
+///
 /// A style closure can't express a *shrinking fraction* — that's the
 /// `progress_bar` widget's own `value` — so pair this with
 /// [`crate::motion::life_fraction`] as the value, and set the girth from

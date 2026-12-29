@@ -24,9 +24,9 @@ use std::time::Duration;
 
 use iced::keyboard::{self, key::Named};
 use iced::widget::{
-    button, canvas, checkbox, column, combo_box, container, pane_grid, pick_list, progress_bar,
-    radio, row, scrollable, slider, table, text, text_editor, text_input, toggler, tooltip,
-    vertical_slider, Space,
+    button, canvas, checkbox, column, combo_box, container, pane_grid, pick_list, radio, row,
+    scrollable, slider, table, text, text_editor, text_input, toggler, tooltip, vertical_slider,
+    Space,
 };
 use iced::{Element, Fill, Point, Rectangle, Size, Task};
 use midgard::canvas::SelectionChrome;
@@ -1981,7 +1981,7 @@ impl Gallery {
     }
 
     /// The notification toast internals: `notification_card` +
-    /// `notification::icon_tile` + `notification::life_rule`, as a
+    /// `notification::icon_tile` + `widget::life_rule`, as a
     /// fixed-elapsed-times filmstrip — the gallery has no animation clock
     /// (same device as [`Self::marquee_column`]'s sweep and
     /// [`Self::session_status_column`]'s breath), so three frames stand in
@@ -2047,10 +2047,7 @@ impl Gallery {
             let body =
                 container(row![tile, texts].spacing(12).align_y(iced::Center)).padding([14, 18]);
 
-            let rule = progress_bar(0.0..=1.0, life)
-                .length(Fill)
-                .girth(t.sizes.life_rule)
-                .style(style::notification::life_rule(t, Chrome::Shell, alpha));
+            let rule = widget::life_rule(t, Chrome::Shell, life, alpha);
 
             container(column![body, rule])
                 .style(style::container::notification_card(t, Chrome::Shell, alpha))

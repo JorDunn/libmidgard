@@ -206,6 +206,43 @@ pub fn capacity_meter<'a>(t: &Theme, cx: Chrome, used_fraction: f32) -> Progress
         .style(style::progress::meter(t, cx))
 }
 
+/// A notification card's bottom-edge life rule: an iced `progress_bar` at
+/// `value` (`0.0..=1.0`, from [`crate::motion::life_fraction`]), styled by
+/// [`style::notification::life_rule`] at `sizes.life_rule`.
+///
+/// The rule runs along the straight part of the card's bottom edge: it is
+/// inset from each side by `radius.card`, so that neither the bar nor its
+/// track shows outside a rounded corner. A square card has no inset. iced
+/// clips only to rectangles, so clipping the card does not do this.
+///
+/// Make it the last child of a
+/// [`style::container::notification_card`] that has no padding. As there,
+/// the urgent card gets no rule.
+///
+/// ```no_run
+/// use midgard::{motion, style, widget, Chrome, Theme};
+/// use std::time::Duration;
+///
+/// let t = Theme::default();
+/// let life = motion::life_fraction(&t, Duration::from_millis(400));
+/// let _card: iced::Element<'_, ()> = iced::widget::container(iced::widget::column![
+///     "Screenshot saved",
+///     widget::life_rule(&t, Chrome::Shell, life, 1.0),
+/// ])
+/// .style(style::container::notification_card(&t, Chrome::Shell, 1.0))
+/// .width(t.sizes.notification_card_width)
+/// .into();
+/// ```
+pub fn life_rule<'a, M: 'a>(t: &Theme, cx: Chrome, value: f32, alpha: f32) -> Element<'a, M> {
+    let rule = iced::widget::progress_bar(0.0..=1.0, value)
+        .length(Fill)
+        .girth(t.sizes.life_rule)
+        .style(style::notification::life_rule(t, cx, alpha));
+    container(rule)
+        .padding([0.0, t.geometry.radius.card])
+        .into()
+}
+
 // ---------------------------------------------------------------------------
 // Centering & envelopes
 // ---------------------------------------------------------------------------
@@ -2581,6 +2618,93 @@ mod tests {
                 let below = end * WALLPAPER.width as usize * 4;
                 assert!(with[below..] == without[below..], "{kind:?}");
             }
+        }
+    }
+
+    /// The pixels of a notification card with `last` as its bottom child.
+    fn card_pixels(t: &Theme, cx: Chrome, last: Element<'static, ()>) -> Vec<u8> {
+        use iced::advanced::{renderer, Layout, Renderer as _};
+        use iced::{mouse, Rectangle, Size};
+
+        let body = iced::widget::Space::new().width(Fill).height(80);
+        let card = container(iced::widget::column![body, last])
+            .style(style::container::notification_card(t, cx, 1.0))
+            .width(CARD.0);
+        let room = Size::new(CARD.0 as f32, CARD.1 as f32);
+        let mut app = testing::App::new(room, card);
+        app.renderer.reset(Rectangle::with_size(room));
+        app.element.as_widget().draw(
+            &app.tree,
+            &mut app.renderer,
+            &iced::Theme::Dark,
+            &renderer::Style {
+                text_color: iced::Color::WHITE,
+            },
+            Layout::new(&app.node),
+            mouse::Cursor::Unavailable,
+            &Rectangle::with_size(room),
+        );
+        iced::advanced::renderer::Headless::screenshot(
+            &mut app.renderer,
+            Size::new(CARD.0, CARD.1),
+            1.0,
+            iced::Color::BLACK,
+        )
+    }
+
+    /// Width and height of the card in [`card_pixels`]: an 80 px body over
+    /// the 3 px rule.
+    const CARD: (u32, u32) = (300, 83);
+
+    /// The pixels the life rule changes on the card, as `(x, y)`.
+    fn rule_pixels(t: &Theme, cx: Chrome, value: f32) -> Vec<(u32, u32)> {
+        let space = iced::widget::Space::new()
+            .width(Fill)
+            .height(t.sizes.life_rule);
+        let bare = card_pixels(t, cx, space.into());
+        let ruled = card_pixels(t, cx, life_rule(t, cx, value, 1.0));
+        bare.chunks(4)
+            .zip(ruled.chunks(4))
+            .enumerate()
+            .filter(|(_, (a, b))| a != b)
+            .map(|(i, _)| (i as u32 % CARD.0, i as u32 / CARD.0))
+            .collect()
+    }
+
+    #[test]
+    fn life_rule_stays_inside_a_rounded_cards_corners() {
+        for mode in [Mode::Light, Mode::Dark] {
+            let t = Theme::classic(mode);
+            let r = t.geometry.radius.card;
+            assert!(r > 0.0);
+            for value in [1.0, 0.98, 0.5, 0.02, 0.0] {
+                let drawn = rule_pixels(&t, Chrome::Shell, value);
+                assert!(!drawn.is_empty(), "{value}: no rule drawn");
+                for (x, y) in drawn {
+                    let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                    // Distance past the corner circle's centre, towards the corner.
+                    let dx = (r - px).max(px - (CARD.0 as f32 - r)).max(0.0);
+                    let dy = (py - (CARD.1 as f32 - r)).max(0.0);
+                    assert!(
+                        dx.hypot(dy) <= r,
+                        "{mode:?} at {value}: ({x}, {y}) is outside the card"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn life_rule_spans_a_square_card_edge_to_edge() {
+        let t = Theme::index(Mode::Light);
+        assert_eq!(t.geometry.radius.card, 0.0);
+        let drawn = rule_pixels(&t, Chrome::Shell, 0.5);
+        for y in CARD.1 - 3..CARD.1 {
+            assert!(drawn.contains(&(0, y)), "no rule at the left edge, row {y}");
+            assert!(
+                drawn.contains(&(CARD.0 - 1, y)),
+                "no track at the right edge, row {y}"
+            );
         }
     }
 }
