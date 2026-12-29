@@ -1,12 +1,13 @@
 //! Checking a database and running the app's upgrades.
 
 use std::ffi::c_int;
-use std::fs::File;
 use std::io::{self, ErrorKind, Read};
+use std::os::unix::fs::FileTypeExt as _;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use midgard_theme::open_without_waiting;
 use rusqlite::config::DbConfig;
 use rusqlite::{ffi, Connection, ErrorCode, Transaction, TransactionBehavior};
 
@@ -20,6 +21,7 @@ pub(super) fn inspect(path: &Path, known: usize, wait: Duration) -> Result<Conne
     if has_lost_its_database(path).map_err(|source| file_error(path, source))? {
         return Err(damaged(path));
     }
+    refuse_pipe_as_journal(path).map_err(|source| file_error(path, source))?;
     let conn = Connection::open(path).map_err(error)?;
     conn.busy_timeout(wait).map_err(error)?;
     // Closing would otherwise write a `-wal` file that is left into the
@@ -196,9 +198,9 @@ fn is_failed_read(finding: &str) -> bool {
 /// Whether a `-journal` file is left that SQLite has to undo a write with. It
 /// does that before it looks at the database, and then the file is gone. So it
 /// did not get that far, and it has closed the file, with the error.
-fn has_unused_journal(path: &Path) -> io::Result<bool> {
+pub(super) fn has_unused_journal(path: &Path) -> io::Result<bool> {
     let mut first = [0];
-    match File::open(companion(path, "-journal")) {
+    match open_without_waiting(&companion(path, "-journal")) {
         // A finished one starts with a zero.
         Ok(mut file) => Ok(file.read(&mut first)? > 0 && first != [0]),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
@@ -218,6 +220,21 @@ fn has_lost_its_database(path: &Path) -> io::Result<bool> {
     // The `-wal` first: a new database gets it only after its own first page.
     let wal = size(&companion(path, "-wal"))?;
     Ok(wal > Some(0) && size(path)? == Some(0))
+}
+
+/// SQLite opens a `-journal` file that it finds by its name, and waits for a
+/// writer when that is a named pipe. It takes no open file from here, so only
+/// a pipe that appears after this look can still make it wait.
+fn refuse_pipe_as_journal(path: &Path) -> io::Result<()> {
+    match std::fs::metadata(companion(path, "-journal")) {
+        Ok(found) if found.file_type().is_fifo() => {
+            let message = "the -journal file is a named pipe";
+            Err(io::Error::new(ErrorKind::InvalidInput, message))
+        }
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 /// Take the write lock and give it back. This finds a `-wal` file that cannot

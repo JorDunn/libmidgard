@@ -138,3 +138,34 @@ fn a_file_that_never_rests_is_believed_after_a_limit() {
     let row = repeat_n(true, 29).chain([false]).chain(repeat(true));
     assert_eq!(reads_until_believed(row), 60);
 }
+
+/// A pipe can take the file's place after the look for a file, so this goes
+/// past that look.
+#[test]
+fn a_named_pipe_is_an_error_not_a_wait() {
+    let tmp = Tmp::new("pipe");
+    let pipe = tmp.0.join("theme.toml");
+    let status = std::process::Command::new("mkfifo")
+        .arg(&pipe)
+        .status()
+        .expect("run mkfifo");
+    assert!(status.success(), "mkfifo failed: {status}");
+
+    let (done, result) = std::sync::mpsc::channel();
+    let path = pipe.clone();
+    let thread = std::thread::spawn(move || done.send(read_file(&path, || {}).selection));
+    let found = result.recv_timeout(Duration::from_secs(10));
+    if found.is_err() {
+        // A writer lets the thread end. Read and write never waits on a pipe.
+        while !thread.is_finished() {
+            let _ = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&pipe);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    let _ = thread.join().expect("the read panicked");
+    let found = found.expect("the read waited on the named pipe");
+    assert!(matches!(found, Err(ThemeError::Io(_))), "{found:?}");
+}

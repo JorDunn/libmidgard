@@ -1,10 +1,11 @@
 //! Saving the user's own theme files, in `<config>/themes`.
 
 use std::fs;
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use midgard_theme::open_without_waiting;
 use midgard_theme::paths::RESERVED_IDS;
 use midgard_theme::schema::{is_theme_id, SCHEMA};
 use midgard_theme::{
@@ -282,7 +283,9 @@ impl ThemeEdit<'_> {
         if RESERVED_IDS.contains(&self.id.as_str()) {
             return Err(missing());
         }
-        let bytes = fs::read(target).map_err(|e| {
+        let mut bytes = Vec::new();
+        let read = open_without_waiting(target).and_then(|mut file| file.read_to_end(&mut bytes));
+        read.map_err(|e| {
             if is_missing(&e) {
                 return missing();
             }
