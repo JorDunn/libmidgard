@@ -10,10 +10,12 @@ holds only the facts that differ per repo.
 -   Owner: MidgardDesktop
 -   Project: 1
 -   Repo: MidgardDesktop/libmidgard
+-   Waiting: #74
 
 The "Saola" organization Project (<https://github.com/orgs/MidgardDesktop/projects/1>)
-spans several Midgard repos. Never create a second project. The owner is
-in legacy mode: epics and bugs are the `epic` and `bug` labels, not issue types.
+spans several Midgard repos. Never create a second project. Every issue has
+an issue type (`Epic`, `Task`, `Bug`, `Decision` or `Feature`); the old `epic`
+and `bug` labels stay only on closed issues.
 
 ## Branches
 
@@ -72,7 +74,7 @@ X11 session) and look at the PR's specimens on both surfaces. Screenshots
 stay in the local scratchpad; never attach them to GitHub (public repo).
 Comment a worded result on the closed issue. If no graphical session is
 available, say so in that comment instead of skipping silently. A failed
-check becomes a `bug` issue described in words.
+check becomes an issue of type `Bug`, described in words.
 
 ## Procedures
 
