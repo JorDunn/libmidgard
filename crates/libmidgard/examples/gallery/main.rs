@@ -37,7 +37,8 @@ use midgard::live::system::sync_color_scheme_change;
 use midgard::marquee::marquee;
 use midgard::style::container::{DashState, ScrimKind, SessionStatus};
 use midgard::widget::{
-    Banner, BannerStatus, Disclosure, DisclosureRow, Dock, Emphasis, PanelSpec, Place, PlacesRow,
+    Banner, BannerStatus, Directory, DirectoryAction, DirectoryEntry, DirectoryEvent, Disclosure,
+    DisclosureRow, Dock, Emphasis, EntryKind, PanelSpec, Place, PlacesRow, SelectionMode,
     SettingsGroup, SettingsRow, SidebarEntry, TabSpec, Thumbnail,
 };
 use midgard::{
@@ -455,6 +456,8 @@ enum Message {
     PathSubmitted,
     /// The app's own Trash row of the places sidebar specimens.
     TrashOpened,
+    /// Something done in a directory list or grid specimen.
+    Files(DirectoryAction),
     /// Tab, or Shift+Tab when `true`: iced leaves both to the app.
     TabPressed(bool),
     /// A press in a pane of a split view specimen, which share one state.
@@ -541,6 +544,10 @@ struct Gallery {
     path_text: String,
     /// Whether the Trash row of the places specimens is where they are.
     trash_open: bool,
+    /// The directory of the list and grid specimens, which all show it.
+    files: Directory,
+    /// What was opened in them last.
+    files_opened: String,
     /// The folded and the selected rows of the tree specimens.
     tree_folded: Vec<usize>,
     tree_selected: usize,
@@ -617,6 +624,8 @@ impl Gallery {
             directory: PathBuf::from(GALLERY_HOME).join("Music"),
             path_text: format!("{GALLERY_HOME}/Music"),
             trash_open: false,
+            files: gallery_files(),
+            files_opened: "Double-click, or press Enter".to_owned(),
             tree_folded: vec![4],
             tree_selected: 2,
             split,
@@ -676,6 +685,12 @@ impl Gallery {
                 self.trash_open = false;
             }
             Message::TrashOpened => self.trash_open = true,
+            Message::Files(action) => {
+                if self.files.perform(action) == Some(DirectoryEvent::Activated) {
+                    let names = self.files.selected().map(|e| e.name.to_string_lossy());
+                    self.files_opened = format!("Opened {}", names.collect::<Vec<_>>().join(", "));
+                }
+            }
             Message::TabPressed(back) => {
                 return if back {
                     iced::widget::operation::focus_previous()
@@ -959,6 +974,9 @@ impl Gallery {
                 text("Path bar and places").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.files_specimen(primary)),
                 self.labeled_surface_row(secondary, self.files_specimen(secondary)),
+                text("Directory list and grid").size(t.typography.role(TypeRole::Section).size),
+                self.labeled_surface_row(primary, self.directory_specimen(primary)),
+                self.labeled_surface_row(secondary, self.directory_specimen(secondary)),
                 text("Settings rows").size(t.typography.role(TypeRole::Section).size),
                 self.labeled_surface_row(primary, self.settings_specimen(primary)),
                 self.labeled_surface_row(secondary, self.settings_specimen(secondary)),
@@ -2877,6 +2895,48 @@ impl Gallery {
         .into()
     }
 
+    /// `widget::directory_list` and `widget::directory_grid` (style guide §8) of
+    /// one directory of 100,000 entries, so the selection and the order are the
+    /// same in all of them. The pictures have the thumbnails of the thumbnail
+    /// specimens. The last three have nothing to show.
+    fn directory_specimen(&self, s: Chrome) -> Element<'_, Message> {
+        let t = &self.theme;
+        let (list, grid) = match s {
+            Chrome::Shell => ("gallery-list-shell", "gallery-grid-shell"),
+            Chrome::Window => ("gallery-list-window", "gallery-grid-window"),
+        };
+        let image = |entry: &DirectoryEntry| {
+            let mut paintings = PAINTINGS.iter().zip(&self.thumbnails);
+            let (_, image) = paintings.find(|((name, ..), _)| entry.name == *name)?;
+            match image {
+                Thumbnail::Ready(image) => Some(image),
+                _ => None,
+            }
+        };
+        let list = widget::directory_list(t, s, list, &self.files, Message::Files);
+        let grid = widget::directory_grid(t, s, grid, &self.files, Message::Files);
+        let caption = |label| widget::text::label(t, s, label);
+        let notice = |id: &'static str, directory: &'static Directory| {
+            let view = widget::directory_list(t, s, id, directory, Message::Files);
+            container(view).height(80)
+        };
+        let [loading, empty, error] = &*NOTICES;
+        column![
+            caption(self.files_opened.as_str()),
+            container(list.thumbnails(image)).height(340),
+            container(grid.thumbnails(image)).height(340),
+            caption("Loading, empty, and an error from the app"),
+            row![
+                notice("gallery-files-loading", loading),
+                notice("gallery-files-empty", empty),
+                notice("gallery-files-error", error),
+            ]
+            .spacing(12),
+        ]
+        .spacing(12)
+        .into()
+    }
+
     /// `widget::settings_row` and `settings_group` (style guide §8), with every
     /// kind of control, live and disabled, beside the same rows in a narrow
     /// window. Each side is `keep_focus_in_view` round a page that scrolls:
@@ -4099,6 +4159,47 @@ fn gallery_places() -> Vec<Place> {
         file:///srv/photos Photos from the summer in the mountains\n";
     widget::places(Path::new(GALLERY_HOME), user_dirs, bookmarks)
 }
+
+/// The directory of the list and grid specimens: a few names of each kind, and
+/// many files.
+fn gallery_files() -> Directory {
+    use std::os::unix::ffi::OsStringExt as _;
+
+    let directories = ["Documents", "Music", "Pictures"];
+    let directories = directories.map(|name| DirectoryEntry::new(name, EntryKind::Directory));
+    let pictures = PAINTINGS.map(|(name, ..)| DirectoryEntry::new(name, EntryKind::File));
+    let not_utf_8 = std::ffi::OsString::from_vec(b"caf\xe9.txt".to_vec());
+    let odd = [
+        "A film with a name that is far too long for its row and for its tile.mkv".into(),
+        "two\nlines.txt".into(),
+        "日本語のとても長いファイル名のドキュメント.pdf".into(),
+        not_utf_8,
+    ];
+    let odd = odd.map(|name| DirectoryEntry::new(name, EntryKind::File));
+    let mut link = DirectoryEntry::new("Link to Music", EntryKind::Directory);
+    link.is_symlink = true;
+    let numbered =
+        (1..100_000 - 12).map(|i| DirectoryEntry::new(format!("track {i}.flac"), EntryKind::File));
+    let entries = (directories.into_iter().chain(pictures).chain(odd))
+        .chain([link])
+        .chain(numbered);
+    let mut files = Directory::new(SelectionMode::Multiple);
+    files.set_entries(entries.zip(1u64..).map(|(mut entry, i)| {
+        entry.size = i * i * 997;
+        let age = Duration::from_secs(1_786_354_860 - i * 7919);
+        entry.modified = Some(std::time::UNIX_EPOCH + age);
+        entry
+    }));
+    files
+}
+
+/// Directories with nothing to show.
+static NOTICES: std::sync::LazyLock<[Directory; 3]> = std::sync::LazyLock::new(|| {
+    let mut notices = [(); 3].map(|()| Directory::new(SelectionMode::Single));
+    notices[1].set_entries([]);
+    notices[2].set_error("You don't have permission to open this folder");
+    notices
+});
 
 #[cfg(test)]
 mod tests {
