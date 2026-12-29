@@ -27,11 +27,13 @@ use type_ahead::TypeAhead;
 
 /// How many entries of a [`Directory`] can be selected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum SelectionMode {
     /// One at most.
     Single,
     /// Any number. Ctrl and a click adds an entry or takes it out, and Shift
-    /// with a click or a key that moves the cursor selects a range.
+    /// with a click or a key that moves the cursor selects a range. A click
+    /// with both does what it does with Ctrl alone.
     Multiple,
 }
 
@@ -41,7 +43,9 @@ pub enum SelectionMode {
 pub struct DirectoryAction(pub(super) Act);
 
 /// What [`Directory::perform`] leaves to the app.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// It is not [`Copy`], so that a later event can hold a name.
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DirectoryEvent {
     /// A double-click on an entry, or Enter: open or accept what is
