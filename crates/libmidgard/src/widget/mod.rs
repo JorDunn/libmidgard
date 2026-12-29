@@ -58,6 +58,7 @@ mod picker;
 mod places;
 mod places_sidebar;
 mod settings_row;
+mod shown_name;
 mod sidebar_list;
 mod split_view;
 mod still;
@@ -933,6 +934,9 @@ pub fn menu_row<'a, M: Clone + 'a>(
 /// array literal) rather than the slice the rest of this module favors. One
 /// label type per call: `L` is monomorphic, so a trail mixing `&str` and
 /// `String` converts everything to one of them first.
+///
+/// Labels are drawn as they are. For the names of a path, which can hold
+/// characters that turn their letters round, use [`path_bar`].
 ///
 /// ## The width budget
 ///

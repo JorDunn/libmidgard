@@ -40,8 +40,10 @@ pub enum PlaceKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Place {
-    /// What the sidebar shows. Bytes of a name that are not UTF-8 show as
-    /// `U+FFFD`; `path` keeps them.
+    /// The name of the place. Bytes of a name that are not UTF-8 are `U+FFFD`
+    /// here; `path` keeps them. It can hold characters that set the direction
+    /// of text: [`places_sidebar`](super::places_sidebar) draws those as
+    /// `U+FFFD`, and an app that draws the label itself must see to them.
     pub label: String,
     /// The directory, which is always an absolute path.
     pub path: PathBuf,

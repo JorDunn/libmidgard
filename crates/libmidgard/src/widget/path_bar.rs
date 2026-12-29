@@ -4,7 +4,6 @@
 //! commit `536d6cc` (`MIT OR Apache-2.0`). Later fixes there do not reach this
 //! copy by themselves.
 
-use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use iced::widget::{container, Id};
@@ -12,7 +11,7 @@ use iced::{Center, Element, Fill};
 use midgard_theme::{Chrome, Theme};
 
 use super::focus::ring_reach;
-use super::tab_bar::one_line;
+use super::shown_name::shown;
 use super::{breadcrumb, text_field};
 
 /// Where the user is, as a [`breadcrumb`] of directories, or as a field with
@@ -21,10 +20,16 @@ use super::{breadcrumb, text_field};
 /// **The trail** (`edit` is `None`) has a crumb for the root and for each
 /// directory of `path`. A press of a crumb sends `on_open` with that
 /// directory. The last one is where the user is, and cannot be pressed. A
-/// trail that does not fit scrolls sideways and keeps its end in view. Names
-/// that are not UTF-8 show with `U+FFFD`; the path that is sent keeps their
-/// bytes. `path` is a local path, taken as it is: `..` is a crumb of its own.
-/// The crumbs are for a pointer; with the keyboard, open the field.
+/// trail that does not fit scrolls sideways and keeps its end in view. `path`
+/// is a local path, taken as it is: `..` is a crumb of its own. The crumbs are
+/// for a pointer; with the keyboard, open the field.
+///
+/// **Names** are drawn as the directory views draw them. No name can turn its
+/// letters round: a character that sets the direction of text shows as
+/// `U+FFFD`, as bytes that are not UTF-8 do, and names in scripts from right
+/// to left show as usual. A control character shows as a space, and a name of
+/// more than 255 characters is cut. Only the drawing changes: the path that is
+/// sent is the real one.
 ///
 /// **The field** (`edit` is `Some`, with its text) is a
 /// [`text_field`](super::text_field). `on_input` gets the new text after each
@@ -37,6 +42,13 @@ use super::{breadcrumb, text_field};
 /// is up to the app. A path that is not UTF-8 cannot be text: if the app fills
 /// the field with `to_string_lossy`, take an unchanged text to mean the path it
 /// came from.
+///
+/// The field draws the app's text as it is, so a character that sets the
+/// direction of text still turns the letters round there: what the user reads
+/// can differ from the path. An app that fills the field from a name it does
+/// not trust can look for such characters and tell the user. If it replaces
+/// them in the text, take an unchanged text to mean the path it came from, as
+/// above.
 ///
 /// The bar fills the width, and is as high with the field as with the trail, so
 /// nothing moves when they change places. The scroll bar of a long trail is
@@ -112,8 +124,7 @@ fn segments(path: &Path) -> Vec<(String, PathBuf)> {
         .filter_map(|directory| {
             // The root for the root, and `..` for a parent reference.
             let name = directory.components().next_back()?.as_os_str();
-            let label = one_line(Cow::Owned(name.to_string_lossy().into_owned()));
-            Some((label.into_owned(), directory.to_path_buf()))
+            Some((shown(name), directory.to_path_buf()))
         })
         .collect();
     segments.reverse();
