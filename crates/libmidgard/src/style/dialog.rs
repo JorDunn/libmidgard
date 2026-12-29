@@ -82,7 +82,12 @@ mod tests {
             );
             assert_eq!(s.text_color, Some(g.text.primary.into_iced()));
             assert_eq!(s.border.color, level.outline.into_iced());
-            assert_eq!(s.border.width, t.geometry.stroke.hairline);
+            let width = if level.outline.a > 0 {
+                t.geometry.stroke.hairline
+            } else {
+                0.0
+            };
+            assert_eq!(s.border.width, width);
             assert_eq!(s.border.radius, t.geometry.radius.card.into());
             assert_eq!(
                 s.shadow,
